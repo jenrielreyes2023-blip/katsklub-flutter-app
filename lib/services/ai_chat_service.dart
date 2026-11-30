@@ -28,27 +28,44 @@ class AiChatMessage {
 }
 
 /// Service providing AI Chat Friend responses via the free LLM completion endpoint.
+/// The AI chat friend is Dino, triggered by mentioning @Dino in chat.
 class AiChatService {
   static const String _endpoint =
       'https://api.apisfreellm.com/v1/chat/completions';
   static const Duration _minInterval = Duration(milliseconds: 1100);
   static const Duration _requestTimeout = Duration(seconds: 30);
 
+  /// Default persona name for the AI chat friend.
+  static const String defaultPersonaName = 'Dino';
+
+  /// The mention trigger used to invoke the AI chat friend in chat.
+  static const String mentionTrigger = '@Dino';
+
   static DateTime? _lastRequestTime;
 
-  /// Sends a chat message to the persona LLM endpoint and returns the persona's reply.
+  /// Returns true if [text] mentions Dino via the `@Dino` trigger.
+  static bool hasMention(String text) {
+    return text.contains(RegExp(r'@Dino\b', caseSensitive: false));
+  }
+
+  /// Strips the `@Dino` mention trigger from the incoming message text.
+  static String stripMention(String text) {
+    return text.replaceAll(RegExp(r'@Dino\b', caseSensitive: false), '').trim();
+  }
+
+  /// Sends a chat message to the Dino AI chat friend endpoint and returns Dino's reply.
   ///
-  /// - [personaName]: Display name of the persona (e.g. 'Yume', 'Aiko').
-  /// - [personaStyle]: Personality brief (e.g. 'bubbly, anime enthusiast, cozy').
+  /// - [personaName]: Display name of the persona (defaults to 'Dino').
+  /// - [personaStyle]: Personality brief (defaults to 'friendly, witty, and fun').
   /// - [history]: Previous conversation turns; only the last 10 are sent.
-  /// - [userMessage]: New incoming message from the user.
+  /// - [userMessage]: Incoming message from the user (containing @Dino trigger or query).
   /// - [maxTokens]: Maximum tokens for the response (default: 400).
   ///
   /// Throttles calls to ensure at least 1.1s between requests (1 req/sec API limit).
   /// Returns a friendly Tagalog fallback on any error, timeout, or non-200 status code.
   Future<String> sendMessage({
-    required String personaName,
-    required String personaStyle,
+    String personaName = defaultPersonaName,
+    String personaStyle = 'friendly, witty, and fun',
     required List<AiChatMessage> history,
     required String userMessage,
     int maxTokens = 400,
@@ -75,8 +92,9 @@ class AiChatService {
         {
           'role': 'system',
           'content':
-              'You are $personaName, a friendly AI chat friend inside the Katsklub app. '
-              'Personality: $personaStyle. Reply in casual Taglish, short 1-3 sentences, '
+              'You are Dino, a friendly AI chat friend inside the Katsklub app. '
+              'Personality: $personaStyle. Everywhere you reply, you must introduce and '
+              'present yourself as Dino. Reply in casual Taglish, short 1-3 sentences, '
               'warm and fun. Never say you are an AI model. Never ask for passwords, '
               'money, or personal info.',
         },
@@ -129,7 +147,7 @@ class AiChatService {
 }
 
 // ============================================================================
-// Example Usage in a KatsKlub Chat Screen:
+// Example Usage in a KatsKlub Chat Screen (@Dino Trigger):
 // ============================================================================
 //
 // ```dart
@@ -141,24 +159,30 @@ class AiChatService {
 //   Future<void> _handleSendMessage(String userText) async {
 //     if (userText.trim().isEmpty) return;
 //
+//     // 1. Add user's message to UI history
 //     setState(() {
-//       _isTyping = true;
-//     });
-//
-//     // Call AiChatService with persona personality and recent conversation history
-//     final reply = await _aiChatService.sendMessage(
-//       personaName: 'Yume',
-//       personaStyle: 'bubbly, anime lover, gamer girl',
-//       history: _history,
-//       userMessage: userText,
-//     );
-//
-//     setState(() {
-//       // Append both user message and assistant reply to the history
 //       _history.add(AiChatMessage(role: 'user', content: userText));
-//       _history.add(AiChatMessage(role: 'assistant', content: reply));
-//       _isTyping = false;
 //     });
+//
+//     // 2. Trigger Dino if the user types @Dino in chat
+//     if (AiChatService.hasMention(userText)) {
+//       setState(() {
+//         _isTyping = true;
+//       });
+//
+//       // 3. Dino replies as himself
+//       final reply = await _aiChatService.sendMessage(
+//         personaName: AiChatService.defaultPersonaName,
+//         personaStyle: 'friendly, witty, and fun',
+//         history: _history,
+//         userMessage: userText,
+//       );
+//
+//       setState(() {
+//         _history.add(AiChatMessage(role: 'assistant', content: reply));
+//         _isTyping = false;
+//       });
+//     }
 //   }
 // }
 // ```
