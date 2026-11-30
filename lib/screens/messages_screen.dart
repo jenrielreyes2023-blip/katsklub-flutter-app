@@ -31,6 +31,7 @@ import '../services/auth_service.dart';
 import '../services/conversation_theme.dart';
 import '../services/feed_service.dart';
 import '../widgets/user_avatar_with_frame.dart';
+import '../services/ai_chat_service.dart';
 import '../services/message_sound_service.dart';
 import '../utils/emoji_presentation.dart';
 import '../widgets/loading_skeletons.dart';
@@ -109,6 +110,17 @@ class _MessagesScreenState extends State<MessagesScreen>
   static const int _maxAttachmentBytes = 20 * 1024 * 1024;
 
   final FeedService _feedService = FeedService();
+  final AiChatService _aiChatService = AiChatService();
+  static const User _dinoUser = User(
+    id: 'dino',
+    username: 'Dino',
+    fullName: 'Dino',
+    roleTitle: 'AI Chat Friend',
+    isVerified: true,
+    raw: <String, dynamic>{},
+  );
+  bool _isDinoTyping = false;
+  int _dinoLocalId = -1000;
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final ImagePicker _imagePicker = ImagePicker();
@@ -2628,6 +2640,27 @@ class _MessagesScreenState extends State<MessagesScreen>
       );
     }
 
+    if (_isDinoTyping && t != null) {
+      chatMessages.add(
+        SfDirectChatMessage(
+          directMessage: DirectMessage(
+            id: -997, // Special ID for Dino typing indicator
+            conversationId: t.id,
+            body: '',
+            createdAt: DateTime.now().toIso8601String(),
+            sender: _dinoUser,
+            sentByMe: false,
+          ),
+          text: '',
+          time: DateTime.now(),
+          author: const ChatAuthor(
+            id: 'dino',
+            name: 'Dino',
+          ),
+        ),
+      );
+    }
+
     final chatWidget = SfChat(
       key: ValueKey('sfchat_${t?.id}_${theme.id}_${_chatWallpaperPath}_${Theme.of(context).brightness}'),
       messages: chatMessages,
@@ -2677,6 +2710,15 @@ class _MessagesScreenState extends State<MessagesScreen>
               child: Padding(
                 padding: const EdgeInsets.only(top: 6, bottom: 8),
                 child: _TypingRow(otherUser: t.otherUser),
+              ),
+            );
+          }
+
+          if (message.id == -997) {
+            return RepaintBoundary(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 8),
+                child: _TypingRow(otherUser: message.sender),
               ),
             );
           }
@@ -4835,6 +4877,56 @@ class _MessagesScreenState extends State<MessagesScreen>
     }
     if (failed) {
       _showComposerMessage('Unable to send attachment.');
+    }
+
+    if (!failed && AiChatService.hasMention(body)) {
+      _triggerDinoReply(thread.id, body);
+    }
+  }
+
+  Future<void> _triggerDinoReply(int threadId, String userText) async {
+    if (_isDinoTyping || !mounted) return;
+    setState(() {
+      _isDinoTyping = true;
+    });
+    _scrollToBottomSoon();
+
+    final history = _messages
+        .where((m) => m.body.trim().isNotEmpty)
+        .map((m) => AiChatMessage(
+              role: m.sentByMe ? 'user' : 'assistant',
+              content: m.body,
+            ))
+        .toList();
+    final prompt = AiChatService.stripMention(userText);
+    final reply = await _aiChatService.sendMessage(
+      history: history,
+      userMessage: prompt.isEmpty ? userText : prompt,
+    );
+
+    if (!mounted) return;
+    final currentThread = _thread;
+    final stillOnThread =
+        currentThread != null && currentThread.id == threadId;
+    setState(() {
+      _isDinoTyping = false;
+      if (stillOnThread) {
+        _messages = [
+          ..._messages,
+          DirectMessage(
+            id: _dinoLocalId--,
+            conversationId: threadId,
+            body: reply,
+            createdAt: DateTime.now().toIso8601String(),
+            sender: _dinoUser,
+            sentByMe: false,
+          ),
+        ];
+      }
+    });
+    if (stillOnThread) {
+      _scrollToBottomSoon();
+      MessageSoundService.playIncoming();
     }
   }
 }
