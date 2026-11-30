@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.4",
-  "latestBuildNumber": 5,
+  "latestVersion": "1.0.12",
+  "latestBuildNumber": 2053,
   "downloadUrl": "https://katsklub.top/katsklub-latest.apk",
-  "releaseNotes": "We've added clickable followers and following lists on profiles, and new privacy options in account settings to set followers or following lists as private.",
-  "forceUpdate": true
+  "releaseNotes": "Meet Dino, your AI chat friend — just type @Dino in chat. Plus chat bubble skin fixes.",
+  "forceUpdate": false
 }
