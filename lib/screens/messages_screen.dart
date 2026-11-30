@@ -5846,13 +5846,23 @@ class _MessageBubble extends StatelessWidget {
     final imageOnly =
         attachments.length == 1 && attachments.first.isImage && body.isEmpty;
 
-    final senderBubbleSkin = (sentByMe
-            ? (ConversationThemeStore.activeBubbleThemeId.isNotEmpty
-                ? ConversationThemeStore.activeBubbleThemeId
-                : (message.sender.bubbleTheme ?? ''))
-            : (message.sender.bubbleTheme ?? ''))
-        .trim()
-        .toLowerCase();
+    // An explicit per-conversation skin choice wins over the globally
+    // equipped Store skin for your own messages in that thread.
+    final perThreadSkin = sentByMe
+        ? ConversationThemeStore.perThreadSelection(message.conversationId)
+            .trim()
+            .toLowerCase()
+        : '';
+    final String senderBubbleSkin;
+    if (perThreadSkin.isNotEmpty) {
+      senderBubbleSkin = perThreadSkin;
+    } else if (sentByMe &&
+        ConversationThemeStore.activeBubbleThemeId.isNotEmpty) {
+      senderBubbleSkin =
+          ConversationThemeStore.activeBubbleThemeId.trim().toLowerCase();
+    } else {
+      senderBubbleSkin = (message.sender.bubbleTheme ?? '').trim().toLowerCase();
+    }
 
     final isSagittarius = senderBubbleSkin == 'sagittarius' ||
         (sentByMe && theme.id == 'sagittarius');

@@ -355,6 +355,13 @@ class ConversationThemeStore {
     }
   }
 
+  /// Returns the raw per-thread skin selection for [threadId], or '' if none.
+  /// Used by the bubble renderer so an explicit per-conversation choice
+  /// takes precedence over the globally equipped Store skin.
+  static String perThreadSelection(int threadId) {
+    return _selections.value[threadId] ?? '';
+  }
+
   static ConversationTheme themeFor(int threadId) {
     final id = _selections.value[threadId];
     if (id != null && id.isNotEmpty) {
