@@ -13,6 +13,7 @@ import '../models/story.dart';
 import '../models/user.dart';
 import '../models/user_note.dart';
 import 'auth_service.dart';
+import 'conversation_theme.dart';
 import 'message_sound_service.dart';
 import 'presence_service.dart';
 
@@ -665,6 +666,18 @@ class DirectMessageEditedEvent {
   final String? editedAt;
 }
 
+class UserBubbleThemeEvent {
+  const UserBubbleThemeEvent({
+    required this.userId,
+    this.username = '',
+    this.bubbleTheme,
+  });
+
+  final String userId;
+  final String username;
+  final String? bubbleTheme;
+}
+
 class FeedService {
   static const String _cachedDiscoverPostsKey = 'cached_discover_posts';
   static const String _cachedHomePostsKey = 'cached_home_posts';
@@ -720,6 +733,9 @@ class FeedService {
       StreamController<DirectMessageEditedEvent>.broadcast();
   static final StreamController<void> _notesUpdatedController =
       StreamController<void>.broadcast();
+  static final StreamController<UserBubbleThemeEvent>
+      _userBubbleThemeController =
+      StreamController<UserBubbleThemeEvent>.broadcast();
   static final StreamController<Map<String, dynamic>>
       _notificationReceivedController =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -781,6 +797,24 @@ class FeedService {
   Stream<DirectMessageEditedEvent> get onDmMessageEdited =>
       _dmEditedController.stream;
   static Stream<void> get notesUpdatedStream => _notesUpdatedController.stream;
+  static Stream<UserBubbleThemeEvent> get userBubbleThemeStream =>
+      _userBubbleThemeController.stream;
+
+  static void _emitUserBubbleThemeChange({
+    required String userId,
+    String username = '',
+    String? bubbleTheme,
+  }) {
+    if (userId.isEmpty) return;
+    final normalized = (bubbleTheme ?? '').trim().toLowerCase();
+    _userBubbleThemeController.add(
+      UserBubbleThemeEvent(
+        userId: userId,
+        username: username,
+        bubbleTheme: normalized.isEmpty ? null : normalized,
+      ),
+    );
+  }
   static Stream<Map<String, dynamic>> get notificationReceivedStream =>
       _notificationReceivedController.stream;
 
@@ -1169,17 +1203,59 @@ class FeedService {
       _notesUpdatedController.add(null);
     });
 
+    socket.on('user:bubble-theme-updated', (payload) async {
+      try {
+        if (payload is! Map) return;
+        final map = Map<String, dynamic>.from(
+          payload.map((key, value) => MapEntry(key.toString(), value)),
+        );
+        final userId = map['userId']?.toString() ?? '';
+        if (userId.isEmpty) return;
+        final username = map['username']?.toString() ?? '';
+        final rawTheme = map['bubbleTheme']?.toString() ?? '';
+        final normalized = rawTheme.trim().toLowerCase();
+
+        _emitUserBubbleThemeChange(
+          userId: userId,
+          username: username,
+          bubbleTheme: normalized,
+        );
+
+        final currentSaved = await AuthService().getSavedUser();
+        final myId = currentSaved?.id ?? AuthService.currentUserIdSync;
+        if (myId.isNotEmpty && myId == userId) {
+          await ConversationThemeStore.setGlobalBubbleTheme(normalized);
+          if (currentSaved != null) {
+            await AuthService().saveCurrentUser(
+              currentSaved.copyWith(bubbleTheme: normalized),
+            );
+          }
+        }
+      } catch (_) {}
+    });
+
     socket.on('user:updated', (payload) async {
       try {
         if (payload is Map) {
-          final userMap = payload['user'];
-          if (userMap is Map<String, dynamic>) {
+          final rawUser = payload['user'];
+          if (rawUser is Map) {
+            final userMap = Map<String, dynamic>.from(
+              rawUser.map((key, value) => MapEntry(key.toString(), value)),
+            );
             final user = User.fromJson(userMap);
             final currentSaved = await AuthService().getSavedUser();
             if (currentSaved != null &&
                 currentSaved.username?.trim().toLowerCase() == user.username?.trim().toLowerCase()) {
               await AuthService().saveCurrentUser(user);
+              await ConversationThemeStore.setGlobalBubbleTheme(
+                (user.bubbleTheme ?? '').trim().toLowerCase(),
+              );
             }
+            _emitUserBubbleThemeChange(
+              userId: user.id ?? '',
+              username: user.username ?? '',
+              bubbleTheme: user.bubbleTheme,
+            );
             FeedService.notifyProfileStatsChanged(username: user.username ?? '', user: user);
           }
         }
@@ -1979,6 +2055,11 @@ class FeedService {
 
     final updatedUser = User.fromJson(user);
     await _authService.saveCurrentUser(updatedUser);
+    _emitUserBubbleThemeChange(
+      userId: updatedUser.id ?? AuthService.currentUserIdSync,
+      username: updatedUser.username ?? '',
+      bubbleTheme: updatedUser.bubbleTheme,
+    );
 
     final username = updatedUser.username?.trim().toLowerCase() ?? '';
     if (username.isNotEmpty) {

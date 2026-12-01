@@ -173,6 +173,7 @@ class _MessagesScreenState extends State<MessagesScreen>
   StreamSubscription<DirectMessageDeletedEvent>? _dmDeletedSub;
   StreamSubscription<DirectMessageEditedEvent>? _dmEditedSub;
   StreamSubscription<void>? _notesUpdatedSub;
+  StreamSubscription<UserBubbleThemeEvent>? _userBubbleThemeSub;
 
   final Map<int, Set<String>> _typingByThread = <int, Set<String>>{};
   final Map<String, Timer> _typingExpireTimers = <String, Timer>{};
@@ -207,6 +208,8 @@ class _MessagesScreenState extends State<MessagesScreen>
     _dmDeletedSub = FeedService.onDmMessageDeleted.listen(_onDmMessageDeleted);
     _dmEditedSub = _feedService.onDmMessageEdited.listen(_onDmMessageEdited);
     _notesUpdatedSub = FeedService.notesUpdatedStream.listen((_) => _loadNotes());
+    _userBubbleThemeSub =
+        FeedService.userBubbleThemeStream.listen(_onUserBubbleThemeUpdated);
 
     _loadCurrentUser();
     _loadWallpaperSettings();
@@ -222,6 +225,57 @@ class _MessagesScreenState extends State<MessagesScreen>
 
   void _onThemeChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onUserBubbleThemeUpdated(UserBubbleThemeEvent event) {
+    if (!mounted || event.userId.isEmpty) return;
+    final nextBubbleTheme = (event.bubbleTheme ?? '').trim().toLowerCase();
+
+    User patchUser(User u) {
+      if (u.id != event.userId) return u;
+      return u.copyWith(bubbleTheme: nextBubbleTheme);
+    }
+
+    MessageThread patchThread(MessageThread th) {
+      final patchedOther = patchUser(th.otherUser);
+      final patchedMembers = th.members
+          .map(patchUser)
+          .toList(growable: false);
+      final lastMsg = th.lastMessage;
+      final patchedLastMsg = lastMsg != null && lastMsg.sender.id == event.userId
+          ? lastMsg.copyWith(sender: patchUser(lastMsg.sender))
+          : lastMsg;
+      return th.copyWith(
+        otherUser: patchedOther,
+        members: patchedMembers,
+        lastMessage: patchedLastMsg,
+      );
+    }
+
+    setState(() {
+      if (_currentUser?.id == event.userId) {
+        _currentUser = _currentUser!.copyWith(bubbleTheme: nextBubbleTheme);
+      }
+      if (_otherUserProfile?.id == event.userId) {
+        _otherUserProfile =
+            _otherUserProfile!.copyWith(bubbleTheme: nextBubbleTheme);
+      }
+      if (_messages.isNotEmpty) {
+        _messages = _messages
+            .map(
+              (m) => m.sender.id == event.userId
+                  ? m.copyWith(sender: patchUser(m.sender))
+                  : m,
+            )
+            .toList(growable: false);
+      }
+      if (_thread != null) {
+        _thread = patchThread(_thread!);
+      }
+      if (_threads.isNotEmpty) {
+        _threads = _threads.map(patchThread).toList(growable: false);
+      }
+    });
   }
 
   void _onDmRead(DirectMessageReadEvent event) {
@@ -317,6 +371,7 @@ class _MessagesScreenState extends State<MessagesScreen>
     _dmDeletedSub?.cancel();
     _dmEditedSub?.cancel();
     _notesUpdatedSub?.cancel();
+    _userBubbleThemeSub?.cancel();
     unawaited(_audioRecorder.dispose());
     _searchController.dispose();
     _searchDebounce?.cancel();
@@ -5840,7 +5895,6 @@ class _MessageBubble extends StatelessWidget {
       bottomRight: Radius.circular(sentByMe ? bottomRadius : _bubbleRadius),
     );
 
-    final useGradient = sentByMe && theme.ownBubbleGradient != null;
     final attachments = message.attachments;
     final body = message.body.trim();
     final imageOnly =
@@ -5877,18 +5931,44 @@ class _MessageBubble extends StatelessWidget {
         ? const Color(0xFFF0FDFA)
         : (isBoba ? const Color(0xFF5B3A29) : const Color(0xFF381E00));
 
+    final resolvedSenderTheme = (!sentByMe &&
+            !isSagittarius &&
+            !isBoba &&
+            !isCyberpunk &&
+            senderBubbleSkin.isNotEmpty &&
+            senderBubbleSkin != 'classic')
+        ? ConversationTheme.byId(senderBubbleSkin)
+            .resolveForBrightness(Theme.of(context).brightness)
+        : null;
+    final ConversationTheme? senderColorSkinTheme =
+        (resolvedSenderTheme != null && resolvedSenderTheme.id != 'classic')
+            ? resolvedSenderTheme
+            : null;
+    final hasSenderColorSkin =
+        !useCustomAsset && !isCyberpunkCustom && senderColorSkinTheme != null;
+    final activeGradient = hasSenderColorSkin
+        ? senderColorSkinTheme.ownBubbleGradient
+        : (sentByMe ? theme.ownBubbleGradient : null);
+    final useGradient = activeGradient != null;
+    final bubbleBgColor = hasSenderColorSkin
+        ? senderColorSkinTheme.ownBubble
+        : (sentByMe ? theme.ownBubble : theme.otherBubble);
+    final bubbleTextColor = hasSenderColorSkin
+        ? senderColorSkinTheme.ownBubbleText
+        : (sentByMe ? theme.ownBubbleText : theme.otherBubbleText);
+    final effectiveBubbleTheme = senderColorSkinTheme ?? theme;
+    final bubbleUsesColoredStyle = sentByMe || hasSenderColorSkin;
+
     final bubbleDecoration = BoxDecoration(
       color: useCustomAsset
           ? null
-          : (useGradient
-              ? null
-              : (sentByMe ? theme.ownBubble : theme.otherBubble)),
+          : (useGradient ? null : bubbleBgColor),
       gradient: (useCustomAsset || !useGradient)
           ? null
           : LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: theme.ownBubbleGradient!,
+              colors: activeGradient,
             ),
       image: useCustomAsset
           ? DecorationImage(
@@ -5913,15 +5993,15 @@ class _MessageBubble extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 6),
             child: _QuotedReplyChip(
               reply: message.replyTo!,
-              sentByMe: sentByMe,
-              theme: theme,
+              sentByMe: bubbleUsesColoredStyle,
+              theme: effectiveBubbleTheme,
             ),
           ),
         if (attachments.isNotEmpty)
           _MessageAttachmentsView(
             attachments: attachments,
-            sentByMe: sentByMe,
-            theme: theme,
+            sentByMe: bubbleUsesColoredStyle,
+            theme: effectiveBubbleTheme,
           ),
         if (attachments.isNotEmpty && body.isNotEmpty)
           const SizedBox(height: 7),
@@ -5929,8 +6009,8 @@ class _MessageBubble extends StatelessWidget {
           if (body.startsWith('📞'))
             _CallLogChip(
               body: body,
-              sentByMe: sentByMe,
-              theme: theme,
+              sentByMe: bubbleUsesColoredStyle,
+              theme: effectiveBubbleTheme,
             )
           else
             LinkifiedText(
@@ -5939,9 +6019,7 @@ class _MessageBubble extends StatelessWidget {
                 fontFamily: 'SF Pro Rounded',
                 color: isCyberpunkCustom
                     ? const Color(0xFFF0FDFA)
-                    : (useCustomAsset
-                        ? customAssetTextColor
-                        : (sentByMe ? theme.ownBubbleText : theme.otherBubbleText)),
+                    : (useCustomAsset ? customAssetTextColor : bubbleTextColor),
                 fontSize: 13.sp,
                 fontWeight: FontWeight.w500,
                 height: 1.33,
@@ -5970,10 +6048,10 @@ class _MessageBubble extends StatelessWidget {
                       fontWeight: FontWeight.w400,
                       color: isCyberpunkCustom
                           ? const Color(0xFF00F0FF).withValues(alpha: 0.75)
-                          : (sentByMe
+                          : (bubbleUsesColoredStyle
                               ? (useCustomAsset
                                   ? customAssetTextColor.withValues(alpha: 0.65)
-                                  : Colors.white.withValues(alpha: 0.7))
+                                  : bubbleTextColor.withValues(alpha: 0.7))
                               : (useCustomAsset
                                   ? customAssetTextColor.withValues(alpha: 0.65)
                                   : (isDark ? const Color(0xFF9CA3AF) : const Color(0xFF9CA3AF)))),
