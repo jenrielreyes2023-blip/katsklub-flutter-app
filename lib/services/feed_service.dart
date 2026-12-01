@@ -14,6 +14,7 @@ import '../models/user.dart';
 import '../models/user_note.dart';
 import 'auth_service.dart';
 import 'conversation_theme.dart';
+import 'dynamic_bubble_skin_store.dart';
 import 'message_sound_service.dart';
 import 'presence_service.dart';
 
@@ -925,6 +926,7 @@ class FeedService {
 
     // Pre-load message ping sounds so the first message doesn't miss the cue.
     MessageSoundService.ensureInitialized();
+    unawaited(DynamicBubbleSkinStore.ensureInitialized());
 
     final socketOptions = io.OptionBuilder()
         .setTransports(['websocket'])
@@ -1042,6 +1044,20 @@ class FeedService {
           thread: thread,
         ),
       );
+
+      final senderSkin = (message.sender.bubbleTheme ?? '').trim().toLowerCase();
+      if (senderSkin.isNotEmpty && DynamicBubbleSkinStore.byKey(senderSkin) == null) {
+        DynamicBubbleSkinStore.ensureKeyLoaded(senderSkin).then((_) {
+          if (DynamicBubbleSkinStore.byKey(senderSkin) != null &&
+              (message.sender.id ?? '').isNotEmpty) {
+            _emitUserBubbleThemeChange(
+              userId: message.sender.id!,
+              username: message.sender.username ?? '',
+              bubbleTheme: senderSkin,
+            );
+          }
+        });
+      }
 
       if (!message.sentByMe) {
         MessageSoundService.playIncoming();
@@ -1203,6 +1219,10 @@ class FeedService {
       _notesUpdatedController.add(null);
     });
 
+    socket.on('bubble-skins:updated', (_) {
+      unawaited(DynamicBubbleSkinStore.refresh(force: true));
+    });
+
     socket.on('user:bubble-theme-updated', (payload) async {
       try {
         if (payload is! Map) return;
@@ -1214,6 +1234,10 @@ class FeedService {
         final username = map['username']?.toString() ?? '';
         final rawTheme = map['bubbleTheme']?.toString() ?? '';
         final normalized = rawTheme.trim().toLowerCase();
+
+        if (normalized.isNotEmpty) {
+          await DynamicBubbleSkinStore.ensureKeyLoaded(normalized);
+        }
 
         _emitUserBubbleThemeChange(
           userId: userId,
@@ -2055,6 +2079,114 @@ class FeedService {
 
     final updatedUser = User.fromJson(user);
     await _authService.saveCurrentUser(updatedUser);
+    _emitUserBubbleThemeChange(
+      userId: updatedUser.id ?? AuthService.currentUserIdSync,
+      username: updatedUser.username ?? '',
+      bubbleTheme: updatedUser.bubbleTheme,
+    );
+
+    final username = updatedUser.username?.trim().toLowerCase() ?? '';
+    if (username.isNotEmpty) {
+      notifyProfileStatsChanged(username: username, user: updatedUser);
+    }
+
+    return updatedUser;
+  }
+
+  Future<({User user, double? newBalance})> buyDynamicBubbleSkin(
+    String skinKey,
+  ) async {
+    final token = await _authService.getToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('Please sign in to unlock this chat bubble skin.');
+    }
+
+    final normalizedKey = skinKey.trim().toLowerCase();
+    final response = await _client.post(
+      ApiConfig.uri('/api/bubble-skins/buy'),
+      headers: _authHeaders(token, includeJsonContentType: true),
+      body: jsonEncode({'skinKey': normalizedKey}),
+    );
+
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map
+        ? Map<String, dynamic>.from(
+            decoded.map((k, v) => MapEntry(k.toString(), v)),
+          )
+        : <String, dynamic>{};
+
+    final rawUser = data['user'];
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        data['ok'] != true ||
+        rawUser is! Map) {
+      throw StateError(
+        _readErrorMessage(data) ?? 'Failed to purchase chat bubble skin.',
+      );
+    }
+
+    final updatedUser = User.fromJson(
+      Map<String, dynamic>.from(
+        rawUser.map((k, v) => MapEntry(k.toString(), v)),
+      ),
+    );
+    await _authService.saveCurrentUser(updatedUser);
+    DynamicBubbleSkinStore.markOwnedLocally(normalizedKey);
+    await ConversationThemeStore.setGlobalBubbleTheme(normalizedKey);
+    _emitUserBubbleThemeChange(
+      userId: updatedUser.id ?? AuthService.currentUserIdSync,
+      username: updatedUser.username ?? '',
+      bubbleTheme: updatedUser.bubbleTheme,
+    );
+
+    final username = updatedUser.username?.trim().toLowerCase() ?? '';
+    if (username.isNotEmpty) {
+      notifyProfileStatsChanged(username: username, user: updatedUser);
+    }
+
+    final newBalance = (data['newBalance'] as num?)?.toDouble();
+    return (user: updatedUser, newBalance: newBalance);
+  }
+
+  Future<User> equipDynamicBubbleSkin(String skinKey) async {
+    final token = await _authService.getToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('Please sign in to equip this chat bubble skin.');
+    }
+
+    final normalizedKey = skinKey.trim().toLowerCase();
+    final response = await _client.post(
+      ApiConfig.uri('/api/bubble-skins/equip'),
+      headers: _authHeaders(token, includeJsonContentType: true),
+      body: jsonEncode({'skinKey': normalizedKey}),
+    );
+
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map
+        ? Map<String, dynamic>.from(
+            decoded.map((k, v) => MapEntry(k.toString(), v)),
+          )
+        : <String, dynamic>{};
+
+    final rawUser = data['user'];
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        data['ok'] != true ||
+        rawUser is! Map) {
+      throw StateError(
+        _readErrorMessage(data) ?? 'Failed to equip chat bubble skin.',
+      );
+    }
+
+    final updatedUser = User.fromJson(
+      Map<String, dynamic>.from(
+        rawUser.map((k, v) => MapEntry(k.toString(), v)),
+      ),
+    );
+    await _authService.saveCurrentUser(updatedUser);
+    await ConversationThemeStore.setGlobalBubbleTheme(
+      (updatedUser.bubbleTheme ?? '').trim().toLowerCase(),
+    );
     _emitUserBubbleThemeChange(
       userId: updatedUser.id ?? AuthService.currentUserIdSync,
       username: updatedUser.username ?? '',

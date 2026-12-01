@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'auth_service.dart';
+import 'dynamic_bubble_skin_store.dart';
 
 @immutable
 class ConversationTheme {
@@ -273,7 +274,18 @@ class ConversationTheme {
           ownBubbleGradient: [Color(0xFF818CF8), Color(0xFF4F46E5)],
         );
       default:
-        return this;
+        return ConversationTheme(
+          id: id,
+          label: label,
+          background: const Color(0xFF18191A),
+          ownBubble: ownBubble,
+          ownBubbleText: ownBubbleText,
+          otherBubble: const Color(0xFF242526),
+          otherBubbleText: Colors.white,
+          accent: accent,
+          ownBubbleGradient: ownBubbleGradient,
+          isCustomAsset: isCustomAsset,
+        );
     }
   }
 
@@ -291,8 +303,26 @@ class ConversationTheme {
   ];
 
   static ConversationTheme byId(String? id) {
+    final normalized = (id ?? '').trim().toLowerCase();
     for (final t in presets) {
-      if (t.id == id) return t;
+      if (t.id == normalized) return t;
+    }
+    final dynamicSkin = DynamicBubbleSkinStore.byKey(normalized);
+    if (dynamicSkin != null) {
+      return ConversationTheme(
+        id: dynamicSkin.key,
+        label: dynamicSkin.name,
+        background: const Color(0xFFF7F8FA),
+        ownBubble: dynamicSkin.bubbleColor,
+        ownBubbleText: dynamicSkin.textColor,
+        otherBubble: const Color(0xFFE4E6EB),
+        otherBubbleText: const Color(0xFF1C1E21),
+        accent: dynamicSkin.bubbleColor,
+        ownBubbleGradient: dynamicSkin.gradientColors.length >= 2
+            ? dynamicSkin.gradientColors
+            : null,
+        isCustomAsset: dynamicSkin.isImageSkin,
+      );
     }
     return classic;
   }

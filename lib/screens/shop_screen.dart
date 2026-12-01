@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/auth_service.dart';
 import '../services/conversation_theme.dart';
+import '../services/dynamic_bubble_skin_store.dart';
 import '../services/feed_service.dart';
 import '../models/user.dart';
 import '../widgets/user_avatar_with_frame.dart';
@@ -20,6 +21,7 @@ export '../models/theme_product.dart';
 import '../models/theme_product.dart';
 import '../config/postcard_nameplates_data.dart';
 import '../widgets/cyberpunk_bubble.dart';
+import '../widgets/create_bubble_skin_sheet.dart';
 
 const List<ThemeProductData> themeProducts = [
   ThemeProductData(
@@ -179,7 +181,18 @@ class _ShopScreenState extends State<ShopScreen> {
   // Owned Cosmetics Inventory State
   List<Map<String, dynamic>> _ownedCosmetics = [];
   bool _isLoadingInventory = false;
-  String _selectedOwnedCategory = 'All'; // 'All', 'Frames', 'Postcards', 'Effects', 'Catalog (Admin)'
+  String _selectedOwnedCategory = 'All'; // 'All', 'Frames', 'Postcards', 'Effects', 'Bubbles', 'Catalog (Admin)'
+
+  // Dynamic Chat Bubble Skins (OTA from backend + R2)
+  List<DynamicBubbleSkin> _dynamicBubbleSkins = const <DynamicBubbleSkin>[];
+  Set<String> _ownedDynamicBubbleKeys = const <String>{};
+  DynamicBubbleSkin? _selectedDynamicBubble;
+  bool _isPurchasingDynamicBubble = false;
+
+  bool get _isAdminOrJayriel =>
+      _currentUsername == 'jayriel' ||
+      _currentUser?.id == '2' ||
+      (_currentUser?.isAdmin ?? false);
 
   Future<void> _fetchInventory() async {
     setState(() => _isLoadingInventory = true);
@@ -211,6 +224,9 @@ class _ShopScreenState extends State<ShopScreen> {
             }
             if (equipped['profileEffect'] != null) {
               _equippedProfileEffect = equipped['profileEffect']?.toString() ?? 'none';
+            }
+            if (equipped['bubbleTheme'] != null) {
+              _appliedBubbleTheme = (equipped['bubbleTheme']?.toString() ?? '').trim().toLowerCase();
             }
           });
         }
@@ -707,6 +723,12 @@ class _ShopScreenState extends State<ShopScreen> {
   @override
   void initState() {
     super.initState();
+    _dynamicBubbleSkins = DynamicBubbleSkinStore.skins;
+    _ownedDynamicBubbleKeys = DynamicBubbleSkinStore.ownedKeys;
+    DynamicBubbleSkinStore.skinsNotifier.addListener(_onDynamicBubbleCatalogChanged);
+    DynamicBubbleSkinStore.ownedKeysNotifier.addListener(_onDynamicBubbleCatalogChanged);
+    unawaited(DynamicBubbleSkinStore.ensureInitialized());
+    unawaited(DynamicBubbleSkinStore.refresh(force: true));
     _loadThemeState();
     _fetchDynamicFrames();
     _fetchWalletBalance();
@@ -714,8 +736,26 @@ class _ShopScreenState extends State<ShopScreen> {
     _fetchInventory();
   }
 
+  void _onDynamicBubbleCatalogChanged() {
+    if (!mounted) return;
+    setState(() {
+      _dynamicBubbleSkins = DynamicBubbleSkinStore.skins;
+      _ownedDynamicBubbleKeys = DynamicBubbleSkinStore.ownedKeys;
+      if (_selectedDynamicBubble != null) {
+        final match = _dynamicBubbleSkins
+            .where((s) => s.key == _selectedDynamicBubble!.key)
+            .toList();
+        _selectedDynamicBubble = match.isNotEmpty
+            ? match.first
+            : (_dynamicBubbleSkins.isNotEmpty ? _dynamicBubbleSkins.first : null);
+      }
+    });
+  }
+
   @override
   void dispose() {
+    DynamicBubbleSkinStore.skinsNotifier.removeListener(_onDynamicBubbleCatalogChanged);
+    DynamicBubbleSkinStore.ownedKeysNotifier.removeListener(_onDynamicBubbleCatalogChanged);
     _frameSearchController.dispose();
     super.dispose();
   }
@@ -754,18 +794,33 @@ class _ShopScreenState extends State<ShopScreen> {
         }
       } else if (index == 3) {
         // Tab 3: Chat Bubbles
-        ThemeProductData? selected;
-        for (final p in _visibleProducts) {
-          if (_isBubbleProduct(p) && _themeKeyFor(p) == _appliedBubbleTheme) {
-            selected = p;
-            break;
+        unawaited(DynamicBubbleSkinStore.refresh(force: true));
+        final matchingDynamic = _dynamicBubbleSkins
+            .where((s) => s.key == _appliedBubbleTheme)
+            .toList();
+        if (matchingDynamic.isNotEmpty) {
+          _selectedDynamicBubble = matchingDynamic.first;
+        } else {
+          ThemeProductData? selected;
+          for (final p in _visibleProducts) {
+            if (_isBubbleProduct(p) && _themeKeyFor(p) == _appliedBubbleTheme) {
+              selected = p;
+              break;
+            }
           }
-        }
-        _selectedTheme = selected ??
-            _visibleProducts.firstWhere(
+          if (selected != null) {
+            _selectedDynamicBubble = null;
+            _selectedTheme = selected;
+          } else if (_dynamicBubbleSkins.isNotEmpty) {
+            _selectedDynamicBubble = _dynamicBubbleSkins.first;
+          } else {
+            _selectedDynamicBubble = null;
+            _selectedTheme = _visibleProducts.firstWhere(
               (p) => _isBubbleProduct(p),
               orElse: () => _visibleProducts.first,
             );
+          }
+        }
       } else if (index == 4) {
         // Tab 4: Owned Items
         _fetchInventory();
@@ -1108,8 +1163,595 @@ class _ShopScreenState extends State<ShopScreen> {
 
   void _onSelectTheme(ThemeProductData theme) {
     setState(() {
+      _selectedDynamicBubble = null;
       _selectedTheme = theme;
     });
+  }
+
+  void _onSelectDynamicBubble(DynamicBubbleSkin skin) {
+    setState(() {
+      _selectedDynamicBubble = skin;
+    });
+  }
+
+  bool _isDynamicBubbleOwned(DynamicBubbleSkin skin) {
+    return _isAdminOrJayriel ||
+        skin.price <= 0 ||
+        _ownedDynamicBubbleKeys.contains(skin.key);
+  }
+
+  Future<void> _equipDynamicBubble(String key, {String? displayName}) async {
+    if (_isPurchasingDynamicBubble) return;
+    setState(() => _isPurchasingDynamicBubble = true);
+    try {
+      final updatedUser = await _feedService.equipDynamicBubbleSkin(key);
+      if (!mounted) return;
+      setState(() {
+        _currentUser = updatedUser;
+        _appliedBubbleTheme = (updatedUser.bubbleTheme ?? '').trim().toLowerCase();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            key.isEmpty
+                ? 'Chat bubble skin deactivated.'
+                : '${displayName ?? key} equipped!',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPurchasingDynamicBubble = false);
+    }
+  }
+
+  Future<void> _buyAndEquipDynamicBubble(DynamicBubbleSkin skin) async {
+    if (_isPurchasingDynamicBubble) return;
+    if (!_isDynamicBubbleOwned(skin) && _coinsBalance < skin.price) {
+      _showInsufficientCoinsDialog(skin.price, _coinsBalance);
+      return;
+    }
+
+    setState(() => _isPurchasingDynamicBubble = true);
+    try {
+      final res = await _feedService.buyDynamicBubbleSkin(skin.key);
+      if (!mounted) return;
+      setState(() {
+        _currentUser = res.user;
+        _appliedBubbleTheme = (res.user.bubbleTheme ?? '').trim().toLowerCase();
+        if (res.newBalance != null) {
+          _coinsBalance = res.newBalance!;
+        }
+        _ownedDynamicBubbleKeys =
+            Set<String>.from(_ownedDynamicBubbleKeys)..add(skin.key);
+      });
+      unawaited(_fetchInventory());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${skin.name} is now active on your chat bubbles!'),
+          backgroundColor: const Color(0xFF16A34A),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Bad state: ', ''))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPurchasingDynamicBubble = false);
+    }
+  }
+
+  Future<void> _deleteDynamicBubble(DynamicBubbleSkin skin) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Bubble Skin?'),
+        content: Text('Remove "${skin.name}" from KatShop?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    try {
+      final token = await _authService.getToken();
+      if (token == null || token.isEmpty) return;
+      final res = await http.delete(
+        ApiConfig.uri('/api/admin/bubble-skins/${skin.id}'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        await DynamicBubbleSkinStore.refresh(authToken: token, force: true);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Deleted "${skin.name}".')),
+          );
+        }
+      }
+    } catch (_) {}
+  }
+
+  Widget _buildDynamicBubblePreviewCard(DynamicBubbleSkin skin) {
+    final accentColor = skin.bubbleColor;
+    final hasGradient = !skin.isImageSkin && skin.gradientColors.length >= 2;
+
+    return Container(
+      width: double.infinity,
+      height: 240,
+      decoration: BoxDecoration(
+        color: skin.previewBgColor,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: skin.previewHeaderColor,
+              border: Border(
+                bottom: BorderSide(color: Colors.grey.shade200),
+              ),
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 14,
+                  backgroundColor: accentColor.withValues(alpha: 0.16),
+                  child: Text(
+                    'G',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: accentColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Gemini',
+                  style: TextStyle(
+                    color: skin.previewOtherTextColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const Spacer(),
+                Icon(Icons.more_horiz, size: 18, color: Colors.grey.shade500),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: skin.previewOtherBubbleColor,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: accentColor.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Text(
+                        '${skin.name} skin looks awesome! 💬✨',
+                        style: TextStyle(
+                          color: skin.previewOtherTextColor,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: DynamicBubbleOrnamentStack(
+                      skin: skin,
+                      sentByMe: true,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: skin.isImageSkin ? 16 : 12,
+                          vertical: skin.isImageSkin ? 10 : 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: skin.isImageSkin
+                              ? null
+                              : (hasGradient ? null : skin.bubbleColor),
+                          gradient: hasGradient
+                              ? LinearGradient(
+                                  colors: skin.gradientColors,
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                )
+                              : null,
+                          image: skin.isImageSkin
+                              ? DecorationImage(
+                                  image: CachedNetworkImageProvider(
+                                      skin.bubbleImageUrl),
+                                  centerSlice: skin.centerSlice,
+                                  fit: BoxFit.fill,
+                                )
+                              : null,
+                          borderRadius: skin.isImageSkin
+                              ? null
+                              : BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          'Live across all chats now! 😍',
+                          style: TextStyle(
+                            color: skin.textColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            color: skin.previewHeaderColor,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Type a message...',
+                      style:
+                          TextStyle(color: Colors.grey.shade400, fontSize: 11),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.send, color: accentColor, size: 18),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDynamicBubbleActionBar(
+    BuildContext context,
+    DynamicBubbleSkin skin,
+  ) {
+    final isApplied = _appliedBubbleTheme == skin.key;
+    final isOwned = _isDynamicBubbleOwned(skin);
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        16 + MediaQuery.of(context).padding.bottom,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.9),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border.all(color: Colors.white.withOpacity(0.5), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  skin.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF111827),
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  isApplied
+                      ? 'Currently active on your chat bubbles'
+                      : (isOwned
+                          ? 'Unlocked • Ready to equip'
+                          : 'Balance: ${_coinsBalance.toStringAsFixed(0)} KC'),
+                  style: TextStyle(
+                    color: isApplied
+                        ? const Color(0xFF15803D)
+                        : Colors.grey.shade600,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          InkWell(
+            onTap: _isPurchasingDynamicBubble
+                ? null
+                : () {
+                    if (isApplied) {
+                      _equipDynamicBubble('');
+                    } else if (isOwned && skin.price > 0) {
+                      _equipDynamicBubble(skin.key, displayName: skin.name);
+                    } else {
+                      _buyAndEquipDynamicBubble(skin);
+                    }
+                  },
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+              decoration: BoxDecoration(
+                gradient: isApplied
+                    ? null
+                    : const LinearGradient(
+                        colors: [Color(0xFF0EA5E9), Color(0xFFA855F7)],
+                      ),
+                color: isApplied ? const Color(0xFFFEE2E2) : null,
+                borderRadius: BorderRadius.circular(14),
+                border: isApplied
+                    ? Border.all(color: const Color(0xFFFCA5A5))
+                    : null,
+              ),
+              child: _isPurchasingDynamicBubble
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
+                  : Text(
+                      isApplied
+                          ? 'Deactivate'
+                          : (isOwned
+                              ? 'Apply Skin'
+                              : 'Unlock (${skin.price.toStringAsFixed(0)} KC)'),
+                      style: TextStyle(
+                        color: isApplied
+                            ? const Color(0xFF991B1B)
+                            : Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDynamicBubbleListItem(DynamicBubbleSkin skin) {
+    final isSelected = _selectedDynamicBubble?.key == skin.key;
+    final isApplied = _appliedBubbleTheme == skin.key;
+    final isOwned = _isDynamicBubbleOwned(skin);
+    final hasGradient = !skin.isImageSkin && skin.gradientColors.length >= 2;
+
+    return GestureDetector(
+      onTap: () => _onSelectDynamicBubble(skin),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? Colors.white.withOpacity(0.95)
+              : Colors.white.withOpacity(0.6),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected
+                ? const Color(0xFFA855F7).withOpacity(0.65)
+                : Colors.white.withOpacity(0.4),
+            width: isSelected ? 1.8 : 1.2,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
+                width: 70,
+                height: 70,
+                decoration: BoxDecoration(
+                  color: skin.previewBgColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.grey.shade200),
+                ),
+                child: Center(
+                  child: Container(
+                    width: 52,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: skin.isImageSkin
+                          ? null
+                          : (hasGradient ? null : skin.bubbleColor),
+                      gradient: hasGradient
+                          ? LinearGradient(colors: skin.gradientColors)
+                          : null,
+                      image: skin.isImageSkin
+                          ? DecorationImage(
+                              image: CachedNetworkImageProvider(
+                                  skin.bubbleImageUrl),
+                              fit: BoxFit.fill,
+                            )
+                          : null,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: skin.topRightUrl.isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl: skin.topRightUrl,
+                            width: 22,
+                            height: 22,
+                            fit: BoxFit.contain,
+                          )
+                        : Text(
+                            'Hi!',
+                            style: TextStyle(
+                              color: skin.textColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            skin.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF111827),
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        if (skin.price > 0 && !isOwned) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${skin.price.toStringAsFixed(0)} KC',
+                              style: const TextStyle(
+                                color: Color(0xFFB45309),
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ] else if (skin.price <= 0 && !isApplied) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2FE),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'FREE',
+                              style: TextStyle(
+                                color: Color(0xFF0369A1),
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (isApplied) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDCFCE7),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'Active',
+                              style: TextStyle(
+                                color: Color(0xFF15803D),
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (_isAdminOrJayriel) ...[
+                          const SizedBox(width: 4),
+                          GestureDetector(
+                            onTap: () => _deleteDynamicBubble(skin),
+                            child: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: Color(0xFFEF4444),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      skin.description.isNotEmpty
+                          ? skin.description
+                          : 'Custom live chat bubble skin',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.grey.shade600,
+                        fontSize: 12,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildLivePreviewCard(ThemeProductData? selected) {
@@ -2125,6 +2767,9 @@ class _ShopScreenState extends State<ShopScreen> {
     } else if (itemType == 'profile_effect') {
       isEquipped = (_equippedProfileEffect == itemKey ||
           _currentUser?.profileEffect == itemKey);
+    } else if (itemType == 'bubble_skin') {
+      isEquipped = (_appliedBubbleTheme.toLowerCase() == itemKey.toLowerCase() ||
+          (_currentUser?.bubbleTheme?.toLowerCase() ?? '') == itemKey.toLowerCase());
     }
 
     // Type Badge details
@@ -2136,6 +2781,9 @@ class _ShopScreenState extends State<ShopScreen> {
     } else if (itemType == 'postcard_theme') {
       typeBadge = 'POSTCARD THEME';
       typeGradient = const [Color(0xFF06B6D4), Color(0xFF3B82F6)];
+    } else if (itemType == 'bubble_skin') {
+      typeBadge = 'BUBBLE SKIN';
+      typeGradient = const [Color(0xFF8B5CF6), Color(0xFFEC4899)];
     } else {
       typeBadge = 'PROFILE EFFECT';
       typeGradient = const [Color(0xFF10B981), Color(0xFF059669)];
@@ -2227,6 +2875,51 @@ class _ShopScreenState extends State<ShopScreen> {
                         errorWidget: (_, __, ___) => const Icon(Icons.style_outlined, color: Colors.white),
                       )
                     : const Icon(Icons.style_outlined, color: Colors.white),
+              );
+            })
+          else if (itemType == 'bubble_skin')
+            Builder(builder: (context) {
+              final skin = DynamicBubbleSkinStore.byKey(itemKey);
+              final hasGradient =
+                  skin != null && !skin.isImageSkin && skin.gradientColors.length >= 2;
+              return Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.grey.shade200),
+                  color: skin?.previewBgColor ?? const Color(0xFFF5F3FF),
+                ),
+                child: Center(
+                  child: Container(
+                    width: 44,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: (skin != null && skin.isImageSkin)
+                          ? null
+                          : (hasGradient
+                              ? null
+                              : (skin?.bubbleColor ?? const Color(0xFF8B5CF6))),
+                      gradient: hasGradient
+                          ? LinearGradient(colors: skin.gradientColors)
+                          : null,
+                      image: (skin != null && skin.isImageSkin)
+                          ? DecorationImage(
+                              image: CachedNetworkImageProvider(
+                                  skin.bubbleImageUrl),
+                              fit: BoxFit.fill,
+                            )
+                          : null,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.chat_bubble_rounded,
+                      size: 13,
+                      color: skin?.textColor ?? Colors.white,
+                    ),
+                  ),
+                ),
               );
             })
           else
@@ -2337,6 +3030,8 @@ class _ShopScreenState extends State<ShopScreen> {
                             await _setApplied(itemKey, false);
                           } else if (itemType == 'profile_effect') {
                             await _toggleEquipEffect('none', itemName);
+                          } else if (itemType == 'bubble_skin') {
+                            await _equipDynamicBubble('');
                           }
                           await _fetchInventory();
                         },
@@ -2373,6 +3068,8 @@ class _ShopScreenState extends State<ShopScreen> {
                             await _setApplied(itemKey, true);
                           } else if (itemType == 'profile_effect') {
                             await _toggleEquipEffect(itemKey, itemName);
+                          } else if (itemType == 'bubble_skin') {
+                            await _equipDynamicBubble(itemKey, displayName: itemName);
                           }
                           await _fetchInventory();
                         },
@@ -2622,7 +3319,7 @@ class _ShopScreenState extends State<ShopScreen> {
     final initials = _currentUser?.initials ?? 'U';
 
     // Sub-categories for inventory
-    final categories = ['All', 'Frames 🖼️', 'Postcards 💌', 'Effects ✨'];
+    final categories = ['All', 'Frames 🖼️', 'Postcards 💌', 'Effects ✨', 'Bubbles 💬'];
     if (isAdmin) {
       categories.add('Catalog (Admin) 🛠️');
     }
@@ -2638,6 +3335,9 @@ class _ShopScreenState extends State<ShopScreen> {
       }
       if (_selectedOwnedCategory == 'Effects ✨' || _selectedOwnedCategory == 'Effects') {
         return type == 'profile_effect';
+      }
+      if (_selectedOwnedCategory == 'Bubbles 💬' || _selectedOwnedCategory == 'Bubbles') {
+        return type == 'bubble_skin';
       }
       return true; // 'All'
     }).toList();
@@ -6510,7 +7210,10 @@ case 'angelic_intervention':
                         ),
                       ),
                       const SizedBox(height: 8),
-                      _buildLivePreviewCard(_selectedTheme),
+                      if (_selectedDynamicBubble != null)
+                        _buildDynamicBubblePreviewCard(_selectedDynamicBubble!)
+                      else
+                        _buildLivePreviewCard(_selectedTheme),
                     ],
                   ),
                 ),
@@ -6521,6 +7224,8 @@ case 'angelic_intervention':
                     final bubbles = _visibleProducts
                         .where((p) => _isBubbleProduct(p.type))
                         .toList();
+                    final totalCount =
+                        bubbles.length + _dynamicBubbleSkins.length;
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
@@ -6535,8 +7240,49 @@ case 'angelic_intervention':
                             ),
                           ),
                           const Spacer(),
+                          if (_isAdminOrJayriel) ...[
+                            GestureDetector(
+                              onTap: () => CreateBubbleSkinSheet.show(
+                                context,
+                                onPublished: () => setState(() {
+                                  _dynamicBubbleSkins =
+                                      DynamicBubbleSkinStore.skins;
+                                }),
+                              ),
+                              child: Container(
+                                margin: const EdgeInsets.only(right: 8),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFF7C3AED),
+                                      Color(0xFFEC4899)
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.add_rounded,
+                                        color: Colors.white, size: 14),
+                                    SizedBox(width: 2),
+                                    Text(
+                                      'New Skin',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                           Text(
-                            '${bubbles.length} skins',
+                            '$totalCount skins',
                             style: TextStyle(
                               color: Colors.grey.shade600,
                               fontSize: 12,
@@ -6550,7 +7296,7 @@ case 'angelic_intervention':
                 ),
                 const SizedBox(height: 8),
 
-                // Bubbles List
+                // Bubbles List (Dynamic OTA skins + Built-in skins)
                 Expanded(
                   child: _isThemeStateLoading
                       ? const Center(
@@ -6563,14 +7309,21 @@ case 'angelic_intervention':
                             final bubbles = _visibleProducts
                                 .where((p) => _isBubbleProduct(p.type))
                                 .toList();
+                            final dynCount = _dynamicBubbleSkins.length;
                             return ListView.builder(
                               physics: const BouncingScrollPhysics(),
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                              itemCount: bubbles.length,
+                              itemCount: dynCount + bubbles.length,
                               itemBuilder: (context, index) {
-                                final theme = bubbles[index];
+                                if (index < dynCount) {
+                                  return _buildDynamicBubbleListItem(
+                                    _dynamicBubbleSkins[index],
+                                  );
+                                }
+                                final theme = bubbles[index - dynCount];
                                 final isSelected =
-                                    _selectedTheme?.key == theme.key;
+                                    _selectedDynamicBubble == null &&
+                                        _selectedTheme?.key == theme.key;
                                 return _ThemeListItem(
                                   theme: theme,
                                   isSelected: isSelected,
@@ -6585,7 +7338,10 @@ case 'angelic_intervention':
                 ),
 
                 // Bottom Action Bar
-                if (_selectedTheme != null && _isBubbleProduct(_selectedTheme!.type))
+                if (_selectedDynamicBubble != null)
+                  _buildDynamicBubbleActionBar(context, _selectedDynamicBubble!)
+                else if (_selectedTheme != null &&
+                    _isBubbleProduct(_selectedTheme!.type))
                   _buildBottomActionBar(context, _selectedTheme!),
               ] else ...[
                 // Tab 2: Owned Items / Frames

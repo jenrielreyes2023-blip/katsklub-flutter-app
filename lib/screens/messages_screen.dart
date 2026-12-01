@@ -29,6 +29,7 @@ import '../models/story.dart';
 import '../models/post.dart';
 import '../services/auth_service.dart';
 import '../services/conversation_theme.dart';
+import '../services/dynamic_bubble_skin_store.dart';
 import '../services/feed_service.dart';
 import '../widgets/user_avatar_with_frame.dart';
 import '../services/ai_chat_service.dart';
@@ -198,6 +199,8 @@ class _MessagesScreenState extends State<MessagesScreen>
     WidgetsBinding.instance.addObserver(this);
     ConversationThemeStore.ensureInitialized();
     ConversationThemeStore.selections.addListener(_onThemeChanged);
+    DynamicBubbleSkinStore.ensureInitialized();
+    DynamicBubbleSkinStore.skinsNotifier.addListener(_onThemeChanged);
     MessageSoundService.ensureInitialized();
 
     _dmMessageSub = FeedService.dmMessageStream.listen(_onDmMessage);
@@ -351,6 +354,7 @@ class _MessagesScreenState extends State<MessagesScreen>
     _dismissActiveMessageOverlay();
     WidgetsBinding.instance.removeObserver(this);
     ConversationThemeStore.selections.removeListener(_onThemeChanged);
+    DynamicBubbleSkinStore.skinsNotifier.removeListener(_onThemeChanged);
     final t = _thread;
     if (t != null) {
       _feedService.leaveThread(t.id);
@@ -2455,6 +2459,7 @@ class _MessagesScreenState extends State<MessagesScreen>
 
       if (page != null) {
         _loadOtherUserProfile(page.thread);
+        _ensureThreadSkinsLoaded(page);
       }
     } catch (_) {
       if (!mounted) {
@@ -2465,6 +2470,19 @@ class _MessagesScreenState extends State<MessagesScreen>
         _isLoadingThread = false;
         _hasLoadedThreadOnce = true;
       });
+    }
+  }
+
+  void _ensureThreadSkinsLoaded(MessageThreadPage page) {
+    final keys = <String>{
+      if ((page.thread.otherUser.bubbleTheme ?? '').trim().isNotEmpty)
+        page.thread.otherUser.bubbleTheme!.trim().toLowerCase(),
+      for (final m in page.messages)
+        if ((m.sender.bubbleTheme ?? '').trim().isNotEmpty)
+          m.sender.bubbleTheme!.trim().toLowerCase(),
+    };
+    for (final k in keys) {
+      unawaited(DynamicBubbleSkinStore.ensureKeyLoaded(k));
     }
   }
 
@@ -2543,6 +2561,7 @@ class _MessagesScreenState extends State<MessagesScreen>
         _feedService.markThreadRead(threadId);
         _loadOtherUserProfile(page.thread);
         _loadWallpaperSettings(threadId);
+        _ensureThreadSkinsLoaded(page);
       }
       _scheduleStaleCatchup(threadId);
     } catch (_) {
@@ -5931,10 +5950,20 @@ class _MessageBubble extends StatelessWidget {
         ? const Color(0xFFF0FDFA)
         : (isBoba ? const Color(0xFF5B3A29) : const Color(0xFF381E00));
 
+    final dynamicSkin = (!isSagittarius && !isBoba && !isCyberpunk)
+        ? DynamicBubbleSkinStore.byKey(senderBubbleSkin)
+        : null;
+    final useDynamicImage =
+        dynamicSkin != null && dynamicSkin.isImageSkin && !imageOnly;
+    final useAnyImageBubble = useCustomAsset || useDynamicImage;
+    final useDynamicStyle =
+        dynamicSkin != null && !useCustomAsset && !isCyberpunkCustom;
+
     final resolvedSenderTheme = (!sentByMe &&
             !isSagittarius &&
             !isBoba &&
             !isCyberpunk &&
+            dynamicSkin == null &&
             senderBubbleSkin.isNotEmpty &&
             senderBubbleSkin != 'classic')
         ? ConversationTheme.byId(senderBubbleSkin)
@@ -5944,26 +5973,50 @@ class _MessageBubble extends StatelessWidget {
         (resolvedSenderTheme != null && resolvedSenderTheme.id != 'classic')
             ? resolvedSenderTheme
             : null;
-    final hasSenderColorSkin =
-        !useCustomAsset && !isCyberpunkCustom && senderColorSkinTheme != null;
-    final activeGradient = hasSenderColorSkin
-        ? senderColorSkinTheme.ownBubbleGradient
-        : (sentByMe ? theme.ownBubbleGradient : null);
-    final useGradient = activeGradient != null;
-    final bubbleBgColor = hasSenderColorSkin
-        ? senderColorSkinTheme.ownBubble
-        : (sentByMe ? theme.ownBubble : theme.otherBubble);
-    final bubbleTextColor = hasSenderColorSkin
-        ? senderColorSkinTheme.ownBubbleText
-        : (sentByMe ? theme.ownBubbleText : theme.otherBubbleText);
-    final effectiveBubbleTheme = senderColorSkinTheme ?? theme;
-    final bubbleUsesColoredStyle = sentByMe || hasSenderColorSkin;
+    final hasSenderColorSkin = !useAnyImageBubble &&
+        !isCyberpunkCustom &&
+        (senderColorSkinTheme != null || (useDynamicStyle && !useDynamicImage));
+
+    final List<Color>? activeGradient = useDynamicStyle
+        ? (dynamicSkin.gradientColors.length >= 2
+            ? dynamicSkin.gradientColors
+            : null)
+        : (senderColorSkinTheme != null
+            ? senderColorSkinTheme.ownBubbleGradient
+            : (sentByMe ? theme.ownBubbleGradient : null));
+    final useGradient = !useAnyImageBubble && activeGradient != null;
+
+    final bubbleBgColor = useDynamicStyle
+        ? dynamicSkin.bubbleColor
+        : (senderColorSkinTheme != null
+            ? senderColorSkinTheme.ownBubble
+            : (sentByMe ? theme.ownBubble : theme.otherBubble));
+    final bubbleTextColor = useDynamicStyle
+        ? dynamicSkin.textColor
+        : (senderColorSkinTheme != null
+            ? senderColorSkinTheme.ownBubbleText
+            : (sentByMe ? theme.ownBubbleText : theme.otherBubbleText));
+    final effectiveBubbleTheme = useDynamicStyle
+        ? ConversationTheme(
+            id: dynamicSkin.key,
+            label: dynamicSkin.name,
+            background: theme.background,
+            ownBubble: dynamicSkin.bubbleColor,
+            ownBubbleText: dynamicSkin.textColor,
+            otherBubble: theme.otherBubble,
+            otherBubbleText: theme.otherBubbleText,
+            accent: dynamicSkin.bubbleColor,
+            ownBubbleGradient: activeGradient,
+            isCustomAsset: dynamicSkin.isImageSkin,
+          )
+        : (senderColorSkinTheme ?? theme);
+    final bubbleUsesColoredStyle = sentByMe || hasSenderColorSkin || useDynamicStyle;
 
     final bubbleDecoration = BoxDecoration(
-      color: useCustomAsset
+      color: useAnyImageBubble
           ? null
           : (useGradient ? null : bubbleBgColor),
-      gradient: (useCustomAsset || !useGradient)
+      gradient: (useAnyImageBubble || !useGradient)
           ? null
           : LinearGradient(
               begin: Alignment.topLeft,
@@ -5978,9 +6031,15 @@ class _MessageBubble extends StatelessWidget {
               centerSlice: const Rect.fromLTRB(35, 25, 225, 55),
               fit: BoxFit.fill,
             )
-          : null,
+          : (useDynamicImage
+              ? DecorationImage(
+                  image: CachedNetworkImageProvider(dynamicSkin.bubbleImageUrl),
+                  centerSlice: dynamicSkin.centerSlice,
+                  fit: BoxFit.fill,
+                )
+              : null),
       border: null,
-      borderRadius: useCustomAsset ? null : borderRadius,
+      borderRadius: useAnyImageBubble ? null : borderRadius,
     );
 
     final bubbleContent = Column(
@@ -6035,7 +6094,10 @@ class _MessageBubble extends StatelessWidget {
                   ? const Color(0xFF00F0FF)
                   : (useCustomAsset
                       ? customAssetTextColor.withValues(alpha: seenByOther ? 0.9 : 0.55)
-                      : (seenByOther ? Colors.white : Colors.white70));
+                      : (useDynamicStyle
+                          ? (dynamicSkin.timestampColor ??
+                              dynamicSkin.textColor.withValues(alpha: seenByOther ? 0.9 : 0.6))
+                          : (seenByOther ? Colors.white : Colors.white70)));
 
               return Row(
                 mainAxisSize: MainAxisSize.min,
@@ -6048,13 +6110,16 @@ class _MessageBubble extends StatelessWidget {
                       fontWeight: FontWeight.w400,
                       color: isCyberpunkCustom
                           ? const Color(0xFF00F0FF).withValues(alpha: 0.75)
-                          : (bubbleUsesColoredStyle
-                              ? (useCustomAsset
-                                  ? customAssetTextColor.withValues(alpha: 0.65)
-                                  : bubbleTextColor.withValues(alpha: 0.7))
-                              : (useCustomAsset
-                                  ? customAssetTextColor.withValues(alpha: 0.65)
-                                  : (isDark ? const Color(0xFF9CA3AF) : const Color(0xFF9CA3AF)))),
+                          : (useDynamicStyle
+                              ? (dynamicSkin.timestampColor ??
+                                  dynamicSkin.textColor.withValues(alpha: 0.7))
+                              : (bubbleUsesColoredStyle
+                                  ? (useCustomAsset
+                                      ? customAssetTextColor.withValues(alpha: 0.65)
+                                      : bubbleTextColor.withValues(alpha: 0.7))
+                                  : (useCustomAsset
+                                      ? customAssetTextColor.withValues(alpha: 0.65)
+                                      : (isDark ? const Color(0xFF9CA3AF) : const Color(0xFF9CA3AF))))),
                     ),
                   ),
                   if (sentByMe) ...[
@@ -6088,7 +6153,7 @@ class _MessageBubble extends StatelessWidget {
             ),
             padding: imageOnly
                 ? const EdgeInsets.all(4)
-                : (useCustomAsset
+                : (useAnyImageBubble
                     ? const EdgeInsets.symmetric(horizontal: 16, vertical: 11)
                     : const EdgeInsets.symmetric(horizontal: 13, vertical: 9)),
             decoration: bubbleDecoration,
@@ -6161,6 +6226,12 @@ class _MessageBubble extends StatelessWidget {
             ),
           ],
         ],
+      );
+    } else if (dynamicSkin != null && dynamicSkin.hasOrnaments && !imageOnly) {
+      decoratedBubble = DynamicBubbleOrnamentStack(
+        skin: dynamicSkin,
+        sentByMe: sentByMe,
+        child: bubble,
       );
     }
 
