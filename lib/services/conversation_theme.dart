@@ -405,8 +405,13 @@ class ConversationThemeStore {
 
   static Future<void> setTheme(int threadId, String themeId) async {
     if (threadId <= 0) return;
+    final normalized = themeId.trim().toLowerCase();
     final next = Map<int, String>.from(_selections.value);
-    next[threadId] = themeId;
+    if (normalized.isEmpty) {
+      next.remove(threadId);
+    } else {
+      next[threadId] = normalized;
+    }
     _selections.value = next;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -417,6 +422,10 @@ class ConversationThemeStore {
     } catch (_) {
       // best-effort; in-memory selection still updated
     }
+  }
+
+  static Future<void> clearTheme(int threadId) async {
+    await setTheme(threadId, '');
   }
 
   static Future<void> setGlobalBubbleTheme(String themeId) async {

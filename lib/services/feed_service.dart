@@ -529,7 +529,9 @@ class DirectMessage {
 
     return DirectMessage(
       id: _readStaticInt(json['id']),
-      conversationId: _readStaticInt(json['conversationId']),
+      conversationId: _readStaticInt(
+        json['conversationId'] ?? json['threadId'] ?? json['thread_id'],
+      ),
       body: json['body']?.toString() ?? '',
       createdAt: json['createdAt']?.toString() ?? '',
       sender: sender is Map<String, dynamic>

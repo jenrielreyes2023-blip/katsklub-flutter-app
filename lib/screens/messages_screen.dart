@@ -2475,6 +2475,8 @@ class _MessagesScreenState extends State<MessagesScreen>
 
   void _ensureThreadSkinsLoaded(MessageThreadPage page) {
     final keys = <String>{
+      if ((page.thread.themeId ?? '').trim().isNotEmpty)
+        page.thread.themeId!.trim().toLowerCase(),
       if ((page.thread.otherUser.bubbleTheme ?? '').trim().isNotEmpty)
         page.thread.otherUser.bubbleTheme!.trim().toLowerCase(),
       for (final m in page.messages)
@@ -2897,6 +2899,7 @@ class _MessagesScreenState extends State<MessagesScreen>
                         ),
                 child: _MessageBubble(
                   message: message,
+                  threadId: t?.id,
                   previous: prev,
                   next: next,
                   isLastOwn: isLastOwn,
@@ -4203,7 +4206,11 @@ class _MessagesScreenState extends State<MessagesScreen>
   void _openThemePicker() {
     final t = _thread;
     if (t == null) return;
-    final current = ConversationThemeStore.themeFor(t.id);
+    unawaited(DynamicBubbleSkinStore.ensureInitialized());
+    if (DynamicBubbleSkinStore.skins.isEmpty) {
+      unawaited(DynamicBubbleSkinStore.refresh(force: true));
+    }
+
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? Colors.white : const Color(0xFF111827);
 
@@ -4211,88 +4218,198 @@ class _MessagesScreenState extends State<MessagesScreen>
         _currentUser?.id == '2' ||
         (_currentUser?.isAdmin ?? false);
 
+    const shopLegacyKeys = <String>{
+      'bubble_dream',
+      'sagittarius',
+      'boba',
+      'cyberpunk',
+    };
+
     KatsBottomSheet.showCustom<void>(
       context,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Chat Bubble Skin',
-                  style: TextStyle(
-                    fontFamily: 'SF Pro Rounded',
-                    color: textColor,
-                    fontSize: 14.sp,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  'Choose the bubble skin for your sent messages',
-                  style: TextStyle(
-                    fontFamily: 'SF Pro Rounded',
-                    color: isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280),
-                    fontSize: 11.5.sp,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 116,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: ConversationTheme.presets.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (sheetContext, index) {
-                final preset = ConversationTheme.presets[index];
-                final isLocked = !isJayrielOrAdmin && preset.id != 'classic';
-                return SizedBox(
-                  width: 96,
-                  child: _ThemePreviewCard(
-                    theme: preset,
-                    selected: preset.id == current.id,
-                    isLocked: isLocked,
-                    onTap: () async {
-                      if (isLocked) {
-                        Navigator.of(context).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('This chat bubble skin is locked. Unlock it in KatShop!'),
-                            behavior: SnackBarBehavior.floating,
-                            duration: Duration(seconds: 2),
+      child: ValueListenableBuilder<List<DynamicBubbleSkin>>(
+        valueListenable: DynamicBubbleSkinStore.skinsNotifier,
+        builder: (sheetContext, dynamicSkins, _) {
+          final current = ConversationThemeStore.themeFor(t.id);
+          final perThreadSkin =
+              ConversationThemeStore.perThreadSelection(t.id).trim().toLowerCase();
+          final activeKatShopKey =
+              ConversationThemeStore.activeBubbleThemeId.trim().toLowerCase();
+          final ownedKeys = DynamicBubbleSkinStore.ownedKeys;
+
+          final presetIds = <String>{
+            for (final p in ConversationTheme.presets) p.id,
+          };
+          final extraDynamicSkins = dynamicSkins
+              .where((s) => s.key.isNotEmpty && !presetIds.contains(s.key))
+              .toList(growable: false);
+
+          final items = <({
+            ConversationTheme theme,
+            DynamicBubbleSkin? dynamicSkin,
+            bool isLocked,
+            bool isKatShopActive,
+          })>[
+            for (final preset in ConversationTheme.presets)
+              (
+                theme: preset,
+                dynamicSkin: null,
+                isLocked: !isJayrielOrAdmin &&
+                    shopLegacyKeys.contains(preset.id) &&
+                    !ownedKeys.contains(preset.id) &&
+                    activeKatShopKey != preset.id,
+                isKatShopActive: activeKatShopKey == preset.id,
+              ),
+            for (final skin in extraDynamicSkins)
+              (
+                theme: ConversationTheme.byId(skin.key),
+                dynamicSkin: skin,
+                isLocked: !isJayrielOrAdmin &&
+                    skin.price > 0 &&
+                    !ownedKeys.contains(skin.key) &&
+                    activeKatShopKey != skin.key,
+                isKatShopActive: activeKatShopKey == skin.key,
+              ),
+          ];
+
+          final canResetToKatShop = perThreadSkin.isNotEmpty &&
+              activeKatShopKey.isNotEmpty &&
+              perThreadSkin != activeKatShopKey;
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Chat Bubble Skin',
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: textColor,
+                              fontSize: 14.sp,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        );
-                        return;
-                      }
-                      await ConversationThemeStore.setTheme(
-                        t.id,
-                        preset.id,
-                      );
-                      if (mounted) setState(() {});
-                      try {
-                        await _feedService.updateThreadTheme(
-                          t.id,
-                          preset.id,
-                        );
-                      } catch (_) {}
-                      if (mounted) {
-                        Navigator.of(context).pop();
-                      }
-                    },
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
+                          const SizedBox(height: 2),
+                          Text(
+                            'Choose the bubble skin for this conversation',
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: isDark
+                                  ? const Color(0xFF9CA3AF)
+                                  : const Color(0xFF6B7280),
+                              fontSize: 11.5.sp,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (canResetToKatShop)
+                      TextButton(
+                        onPressed: () async {
+                          await ConversationThemeStore.clearTheme(t.id);
+                          if (mounted) {
+                            setState(() {
+                              _thread = _thread?.copyWith(themeId: '');
+                            });
+                          }
+                          try {
+                            await _feedService.updateThreadTheme(t.id, '');
+                          } catch (_) {}
+                          if (sheetContext.mounted) {
+                            Navigator.of(sheetContext).pop();
+                          }
+                        },
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Use KatShop',
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            fontSize: 11.5.sp,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFFFF7A59),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 122,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: items.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 10),
+                  itemBuilder: (itemContext, index) {
+                    final item = items[index];
+                    return SizedBox(
+                      width: 100,
+                      child: _ThemePreviewCard(
+                        theme: item.theme,
+                        dynamicSkin: item.dynamicSkin,
+                        selected: item.theme.id == current.id,
+                        isLocked: item.isLocked,
+                        isKatShopActive: item.isKatShopActive,
+                        onTap: () async {
+                          if (item.isLocked) {
+                            Navigator.of(sheetContext).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'This chat bubble skin is locked. Unlock it in KatShop!',
+                                ),
+                                behavior: SnackBarBehavior.floating,
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                            return;
+                          }
+                          await ConversationThemeStore.setTheme(
+                            t.id,
+                            item.theme.id,
+                          );
+                          if (mounted) {
+                            setState(() {
+                              _thread = _thread?.copyWith(
+                                themeId: item.theme.id,
+                              );
+                            });
+                          }
+                          try {
+                            await _feedService.updateThreadTheme(
+                              t.id,
+                              item.theme.id,
+                            );
+                          } catch (_) {}
+                          if (sheetContext.mounted) {
+                            Navigator.of(sheetContext).pop();
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -5798,6 +5915,7 @@ class _ConversationPresenceLabelState
 class _MessageBubble extends StatelessWidget {
   const _MessageBubble({
     required this.message,
+    this.threadId,
     this.previous,
     this.next,
     this.isLastOwn = false,
@@ -5806,6 +5924,7 @@ class _MessageBubble extends StatelessWidget {
   });
 
   final DirectMessage message;
+  final int? threadId;
   final DirectMessage? previous;
   final DirectMessage? next;
   final bool isLastOwn;
@@ -5921,8 +6040,10 @@ class _MessageBubble extends StatelessWidget {
 
     // An explicit per-conversation skin choice wins over the globally
     // equipped Store skin for your own messages in that thread.
-    final perThreadSkin = sentByMe
-        ? ConversationThemeStore.perThreadSelection(message.conversationId)
+    final effectiveThreadId =
+        message.conversationId > 0 ? message.conversationId : (threadId ?? 0);
+    final perThreadSkin = sentByMe && effectiveThreadId > 0
+        ? ConversationThemeStore.perThreadSelection(effectiveThreadId)
             .trim()
             .toLowerCase()
         : '';
@@ -7533,19 +7654,26 @@ class _ThemePreviewCard extends StatelessWidget {
     required this.theme,
     required this.selected,
     required this.onTap,
+    this.dynamicSkin,
     this.isLocked = false,
+    this.isKatShopActive = false,
   });
 
   final ConversationTheme theme;
+  final DynamicBubbleSkin? dynamicSkin;
   final bool selected;
   final VoidCallback onTap;
   final bool isLocked;
+  final bool isKatShopActive;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final displayTheme = theme.resolveForBrightness(Theme.of(context).brightness);
     final useGradient = displayTheme.ownBubbleGradient != null;
+    final useDynamicImage = dynamicSkin != null && dynamicSkin!.isImageSkin;
+    final isBoba = displayTheme.id == 'boba';
+    final isSagittarius = displayTheme.id == 'sagittarius';
 
     return InkWell(
       borderRadius: BorderRadius.circular(14),
@@ -7564,11 +7692,14 @@ class _ThemePreviewCard extends StatelessWidget {
         child: Column(
           children: [
             Stack(
+              clipBehavior: Clip.none,
               children: [
                 Container(
                   height: 72,
                   decoration: BoxDecoration(
-                    color: displayTheme.background,
+                    color: isDark
+                        ? displayTheme.background
+                        : (dynamicSkin?.previewBgColor ?? displayTheme.background),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   padding: const EdgeInsets.all(8),
@@ -7589,20 +7720,68 @@ class _ThemePreviewCard extends StatelessWidget {
                       ),
                       Align(
                         alignment: Alignment.centerRight,
-                        child: Container(
-                          width: 60,
-                          height: 14,
-                          decoration: BoxDecoration(
-                            color: useGradient ? null : displayTheme.ownBubble,
-                            gradient: useGradient
-                                ? LinearGradient(
-                                    colors: displayTheme.ownBubbleGradient!,
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  )
-                                : null,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              width: 62,
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: (useDynamicImage ||
+                                        isBoba ||
+                                        isSagittarius ||
+                                        useGradient)
+                                    ? null
+                                    : displayTheme.ownBubble,
+                                gradient: (!useDynamicImage &&
+                                        !isBoba &&
+                                        !isSagittarius &&
+                                        useGradient)
+                                    ? LinearGradient(
+                                        colors: displayTheme.ownBubbleGradient!,
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                      )
+                                    : null,
+                                image: useDynamicImage
+                                    ? DecorationImage(
+                                        image: CachedNetworkImageProvider(
+                                          dynamicSkin!.bubbleImageUrl,
+                                        ),
+                                        fit: BoxFit.fill,
+                                      )
+                                    : ((isBoba || isSagittarius)
+                                        ? DecorationImage(
+                                            image: AssetImage(
+                                              isBoba
+                                                  ? 'assets/chatbubble/boba_bubble.png'
+                                                  : 'assets/chatbubble/sagittarius_bubble.png',
+                                            ),
+                                            fit: BoxFit.fill,
+                                          )
+                                        : null),
+                                borderRadius: (useDynamicImage ||
+                                        isBoba ||
+                                        isSagittarius)
+                                    ? BorderRadius.circular(6)
+                                    : BorderRadius.circular(10),
+                              ),
+                            ),
+                            if (dynamicSkin != null &&
+                                dynamicSkin!.topRightUrl.isNotEmpty)
+                              Positioned(
+                                top: -6,
+                                right: -5,
+                                child: CachedNetworkImage(
+                                  imageUrl: dynamicSkin!.topRightUrl,
+                                  width: 16,
+                                  height: 16,
+                                  fit: BoxFit.contain,
+                                  errorWidget: (_, __, ___) =>
+                                      const SizedBox.shrink(),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ],
@@ -7624,10 +7803,44 @@ class _ThemePreviewCard extends StatelessWidget {
                         color: Color(0xFFFBBF24),
                       ),
                     ),
+                  )
+                else if (selected)
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: displayTheme.accent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.check_rounded,
+                        size: 10,
+                        color: Colors.white,
+                      ),
+                    ),
+                  )
+                else if (isKatShopActive)
+                  Positioned(
+                    top: 5,
+                    right: 5,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.6),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        size: 10,
+                        color: Color(0xFFFBBF24),
+                      ),
+                    ),
                   ),
               ],
             ),
-            SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               displayTheme.label,
               maxLines: 1,
@@ -7637,7 +7850,7 @@ class _ThemePreviewCard extends StatelessWidget {
                 color: selected
                     ? displayTheme.accent
                     : (isDark ? Colors.white : const Color(0xFF111827)),
-                fontSize: 12.sp,
+                fontSize: 11.5.sp,
                 fontWeight: FontWeight.w700,
               ),
             ),
