@@ -1,12 +1,8 @@
 package com.katsklub.app
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -24,7 +20,8 @@ class MainActivity : AudioServiceActivity() {
         applyCallWindowFlags(intent)
         pendingNotificationTapData = extractKatsNotificationTapData(intent)
         super.onCreate(savedInstanceState)
-        createUrgentNotificationChannel()
+        ensureKatsMessageChannel()
+        ensureKatsSocialChannel()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -120,32 +117,6 @@ class MainActivity : AudioServiceActivity() {
                 android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
                 android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
             )
-        }
-    }
-
-    private fun createUrgentNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channelId = "katsklub_urgent_channel"
-            val channelName = "KatsKlub Urgent Notifications"
-            val channelDescription = "Used for urgent notifications like messages and comments"
-            val importance = NotificationManager.IMPORTANCE_HIGH
-
-            val soundUri = Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${packageName}/raw/notification_in")
-            val audioAttributes = AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .build()
-
-            val channel = NotificationChannel(channelId, channelName, importance).apply {
-                description = channelDescription
-                enableLights(true)
-                enableVibration(true)
-                setSound(soundUri, audioAttributes)
-            }
-
-            val notificationManager =
-                applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createNotificationChannel(channel)
         }
     }
 

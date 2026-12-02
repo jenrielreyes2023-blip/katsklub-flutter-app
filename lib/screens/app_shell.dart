@@ -133,7 +133,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      FeedService.isAppInForeground = true;
       unawaited(FeedService.ensureRealtimeSync());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      FeedService.isAppInForeground = false;
     }
   }
 

@@ -764,6 +764,8 @@ class FeedService {
   static bool _realtimeInitialized = false;
   static String? _realtimeAuthToken;
   static Timer? _notificationsPollTimer;
+  static bool isAppInForeground = true;
+  static int? activeChatThreadId;
 
   final http.Client _client;
   final AuthService _authService;
@@ -986,7 +988,9 @@ class FeedService {
       if (notification['isRead'] != true) {
         unreadNotificationsNotifier.value =
             unreadNotificationsNotifier.value + 1;
-        MessageSoundService.playNotification();
+        if (isAppInForeground) {
+          MessageSoundService.playNotification();
+        }
         _notificationReceivedController.add(notification);
       }
     });
@@ -1061,8 +1065,15 @@ class FeedService {
         });
       }
 
-      if (!message.sentByMe) {
-        MessageSoundService.playIncoming();
+      if (!message.sentByMe && isAppInForeground) {
+        final incomingThreadId =
+            threadId > 0 ? threadId : message.conversationId;
+        if (activeChatThreadId != null &&
+            activeChatThreadId == incomingThreadId) {
+          MessageSoundService.playIncoming();
+        } else {
+          MessageSoundService.playMessageAlert();
+        }
       }
     });
 
@@ -2810,6 +2821,7 @@ class FeedService {
 
   void joinThread(int threadId) {
     if (threadId <= 0) return;
+    activeChatThreadId = threadId;
     final socket = _socket;
     if (socket != null && socket.connected) {
       socket.emit('dm:join', {'threadId': threadId});
@@ -2818,6 +2830,9 @@ class FeedService {
 
   void leaveThread(int threadId) {
     if (threadId <= 0) return;
+    if (activeChatThreadId == threadId) {
+      activeChatThreadId = null;
+    }
     final socket = _socket;
     if (socket != null && socket.connected) {
       socket.emit('dm:leave', {'threadId': threadId});

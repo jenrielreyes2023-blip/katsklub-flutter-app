@@ -31,11 +31,6 @@ class KatsPushReceiver : BroadcastReceiver() {
         }?.toMap().orEmpty()
 
         val sentAt = data["sentAt"]?.toLongOrNull()
-        if (sentAt != null && (System.currentTimeMillis() - sentAt) > 180000) {
-            abortKatsPushBroadcastIfOrdered()
-            return
-        }
-
         val appContext = context.applicationContext
 
         // Dismiss ringing notification if caller hung up or call ended
@@ -49,9 +44,13 @@ class KatsPushReceiver : BroadcastReceiver() {
             return
         }
 
-        // Handle incoming audio / video call
+        // Handle incoming audio / video call (ignore stale call invites older than 3 minutes)
         val incomingCall = data.toKatsIncomingCall()
         if (incomingCall != null) {
+            if (sentAt != null && (System.currentTimeMillis() - sentAt) > 180000) {
+                abortKatsPushBroadcastIfOrdered()
+                return
+            }
             abortKatsPushBroadcastIfOrdered()
 
             // Turn on screen on Honor/Huawei/Android devices when call arrives
@@ -77,8 +76,8 @@ class KatsPushReceiver : BroadcastReceiver() {
             return
         }
 
-        // If app is foreground and screen is on, let socket handle regular messages/social notifications
-        if (context.isKatsAppForeground()) {
+        // If app is foreground and screen is unlocked/on, let socket handle regular messages/social notifications
+        if (context.isKatsAppForeground() && !isScreenOffOrLocked) {
             return
         }
 

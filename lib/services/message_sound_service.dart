@@ -6,10 +6,12 @@ class MessageSoundService {
 
   static const String _incomingAsset = 'sounds/ReceivedMessage.m4a';
   static const String _outgoingAsset = 'sounds/SentMessage.m4a';
+  static const String _messageAlertAsset = 'sounds/Alert_3rdParty_Haptic.m4a';
   static const String _notificationAsset = 'sounds/notification_in.mp3';
 
   static AudioPlayer? _incomingPlayer;
   static AudioPlayer? _outgoingPlayer;
+  static AudioPlayer? _messageAlertPlayer;
   static AudioPlayer? _notificationPlayer;
   static bool _initialized = false;
 
@@ -19,6 +21,7 @@ class MessageSoundService {
     try {
       _incomingPlayer = AudioPlayer();
       _outgoingPlayer = AudioPlayer();
+      _messageAlertPlayer = AudioPlayer();
       _notificationPlayer = AudioPlayer();
       debugPrint("MessageSoundService: Initialized");
     } catch (e) {
@@ -45,6 +48,17 @@ class MessageSoundService {
       debugPrint("MessageSoundService: Playing outgoing sound");
     } catch (e, stack) {
       debugPrint("MessageSoundService.playOutgoing error: $e\n$stack");
+    }
+  }
+
+  static Future<void> playMessageAlert() async {
+    try {
+      final player = _messageAlertPlayer ?? AudioPlayer();
+      await player.stop();
+      await player.play(AssetSource(_messageAlertAsset));
+      debugPrint("MessageSoundService: Playing message alert sound");
+    } catch (e, stack) {
+      debugPrint("MessageSoundService.playMessageAlert error: $e\n$stack");
     }
   }
 

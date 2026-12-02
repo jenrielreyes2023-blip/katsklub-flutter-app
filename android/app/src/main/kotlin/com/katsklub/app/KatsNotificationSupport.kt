@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -24,7 +25,9 @@ import java.net.URL
 import java.util.Locale
 import kotlin.math.abs
 
-internal const val KATS_MESSAGE_CHANNEL_ID = "katsklub_messages_channel"
+internal const val KATS_MESSAGE_CHANNEL_ID = "katsklub_messages_channel_v2"
+private const val KATS_LEGACY_MESSAGE_CHANNEL_ID = "katsklub_messages_channel"
+internal const val KATS_SOCIAL_CHANNEL_ID = "katsklub_urgent_channel"
 internal const val KATS_CALL_CHANNEL_ID = "katsklub_incoming_calls_channel_v2"
 internal const val KATS_REPLY_TEXT_KEY = "katsklub_reply_text"
 internal const val KATS_EXTRA_THREAD_ID = "thread_id"
@@ -60,6 +63,12 @@ internal data class KatsIncomingNotification(
 )
 
 
+internal fun Context.katsMessageSoundUri(): Uri =
+    Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${packageName}/raw/alert_3rdparty_haptic")
+
+internal fun Context.katsSocialSoundUri(): Uri =
+    Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${packageName}/raw/notification_in")
+
 internal fun Context.ensureKatsMessageChannel() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         return
@@ -67,10 +76,21 @@ internal fun Context.ensureKatsMessageChannel() {
 
     val notificationManager =
         getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    try {
+        notificationManager.deleteNotificationChannel(KATS_LEGACY_MESSAGE_CHANNEL_ID)
+    } catch (_: Exception) {
+    }
+
     val existingChannel = notificationManager.getNotificationChannel(KATS_MESSAGE_CHANNEL_ID)
     if (existingChannel != null) {
         return
     }
+
+    val audioAttributes = AudioAttributes.Builder()
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .build()
 
     val channel = NotificationChannel(
         KATS_MESSAGE_CHANNEL_ID,
@@ -80,6 +100,40 @@ internal fun Context.ensureKatsMessageChannel() {
         description = "Direct message notifications"
         enableLights(true)
         enableVibration(true)
+        vibrationPattern = longArrayOf(0, 220, 120, 220)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        setSound(katsMessageSoundUri(), audioAttributes)
+    }
+    notificationManager.createNotificationChannel(channel)
+}
+
+internal fun Context.ensureKatsSocialChannel() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        return
+    }
+
+    val notificationManager =
+        getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val existingChannel = notificationManager.getNotificationChannel(KATS_SOCIAL_CHANNEL_ID)
+    if (existingChannel != null) {
+        return
+    }
+
+    val audioAttributes = AudioAttributes.Builder()
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+        .build()
+
+    val channel = NotificationChannel(
+        KATS_SOCIAL_CHANNEL_ID,
+        "KatsKlub Urgent Notifications",
+        NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+        description = "Used for urgent notifications like likes, comments, and follows"
+        enableLights(true)
+        enableVibration(true)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        setSound(katsSocialSoundUri(), audioAttributes)
     }
     notificationManager.createNotificationChannel(channel)
 }
@@ -413,10 +467,21 @@ internal fun Context.showKatsMessageNotification(message: KatsIncomingMessage) {
         .setContentTitle(message.senderName)
         .setContentText(message.body)
         .setAutoCancel(true)
+        .setOnlyAlertOnce(false)
+        .setShowWhen(true)
+        .setWhen(System.currentTimeMillis())
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setContentIntent(contentIntent)
         .setPriority(Notification.PRIORITY_HIGH)
         .setCategory(Notification.CATEGORY_MESSAGE)
         .addAction(replyAction)
+
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        @Suppress("DEPRECATION")
+        builder
+            .setSound(katsMessageSoundUri())
+            .setVibrate(longArrayOf(0, 220, 120, 220))
+    }
 
     if (largeIcon != null) {
         builder.setLargeIcon(largeIcon)
@@ -550,7 +615,7 @@ internal fun Context.cancelKatsCallNotification(callId: String) {
 }
 
 internal fun Context.showKatsSocialNotification(notification: KatsIncomingNotification) {
-    ensureKatsMessageChannel()
+    ensureKatsSocialChannel()
 
     val notificationId = katsNotificationId(notification.tagKey)
     val contentIntent = PendingIntent.getActivity(
@@ -568,7 +633,7 @@ internal fun Context.showKatsSocialNotification(notification: KatsIncomingNotifi
     val largeIcon = notification.avatarUrl?.let(::loadKatsAvatar)
     val emojiBody = katsNotificationEmoji(notification.type) + " " + notification.body
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        Notification.Builder(this, KATS_MESSAGE_CHANNEL_ID)
+        Notification.Builder(this, KATS_SOCIAL_CHANNEL_ID)
     } else {
         @Suppress("DEPRECATION")
         Notification.Builder(this)
@@ -580,9 +645,18 @@ internal fun Context.showKatsSocialNotification(notification: KatsIncomingNotifi
         .setContentTitle(notification.title)
         .setContentText(emojiBody)
         .setAutoCancel(true)
+        .setOnlyAlertOnce(false)
+        .setShowWhen(true)
+        .setWhen(System.currentTimeMillis())
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setContentIntent(contentIntent)
         .setPriority(Notification.PRIORITY_HIGH)
         .setCategory(Notification.CATEGORY_SOCIAL)
+
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        @Suppress("DEPRECATION")
+        builder.setSound(katsSocialSoundUri())
+    }
 
     if (largeIcon != null) {
         builder.setLargeIcon(largeIcon)
@@ -615,7 +689,12 @@ internal fun Context.updateKatsReplyNotification(
         .setContentTitle(title)
         .setContentText(body)
         .setAutoCancel(true)
+        .setOnlyAlertOnce(true)
         .setPriority(Notification.PRIORITY_DEFAULT)
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        builder.setSilent(true)
+    }
 
     val notificationManager =
         getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
