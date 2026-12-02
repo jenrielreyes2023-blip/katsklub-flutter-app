@@ -341,6 +341,11 @@ class ConversationThemeStore {
   static String _activeBubbleThemeId = '';
   static final ValueNotifier<String> activeBubbleTheme = ValueNotifier<String>('');
 
+  /// Per-thread map of userId -> bubble skin key, synced from server so each
+  /// participant sees the other participant's per-conversation bubble skin.
+  static final Map<int, Map<String, String>> _threadUserThemes =
+      <int, Map<String, String>>{};
+
   static ValueListenable<Map<int, String>> get selections => _selections;
 
   static String get activeBubbleThemeId => _activeBubbleThemeId;
@@ -392,6 +397,62 @@ class ConversationThemeStore {
     return _selections.value[threadId] ?? '';
   }
 
+  /// Returns the per-thread bubble skin explicitly picked by [userId] in
+  /// [threadId], or '' if that user is using their global KatShop skin.
+  static String userSkinForThread(int threadId, String? userId) {
+    if (threadId <= 0 || userId == null || userId.isEmpty) return '';
+    return _threadUserThemes[threadId]?[userId] ?? '';
+  }
+
+  /// Stores the full server-synced per-user theme map for [threadId].
+  /// If [currentUserId] is provided, also synchronizes the local per-thread
+  /// selection for the current user without touching other participants.
+  static Future<void> setThreadUserThemes(
+    int threadId,
+    Map<String, String> userThemes, {
+    String? currentUserId,
+  }) async {
+    if (threadId <= 0) return;
+    final normalized = <String, String>{};
+    userThemes.forEach((uid, skin) {
+      final k = uid.trim();
+      final v = skin.trim().toLowerCase();
+      if (k.isNotEmpty && v.isNotEmpty) {
+        normalized[k] = v;
+      }
+    });
+    _threadUserThemes[threadId] = normalized;
+
+    if (currentUserId != null && currentUserId.isNotEmpty) {
+      final mySkin = normalized[currentUserId] ?? '';
+      await setTheme(threadId, mySkin, currentUserId: currentUserId);
+      return;
+    }
+
+    // Trigger listeners so incoming bubbles repaint immediately.
+    _selections.value = Map<int, String>.from(_selections.value);
+  }
+
+  /// Updates a single participant's per-thread bubble skin in [threadId].
+  static void setUserSkinForThread(
+    int threadId,
+    String userId,
+    String themeId,
+  ) {
+    if (threadId <= 0 || userId.isEmpty) return;
+    final normalized = themeId.trim().toLowerCase();
+    final map = Map<String, String>.from(
+      _threadUserThemes[threadId] ?? const <String, String>{},
+    );
+    if (normalized.isEmpty) {
+      map.remove(userId);
+    } else {
+      map[userId] = normalized;
+    }
+    _threadUserThemes[threadId] = map;
+    _selections.value = Map<int, String>.from(_selections.value);
+  }
+
   static ConversationTheme themeFor(int threadId) {
     final id = _selections.value[threadId];
     if (id != null && id.isNotEmpty) {
@@ -403,9 +464,24 @@ class ConversationThemeStore {
     return ConversationTheme.classic;
   }
 
-  static Future<void> setTheme(int threadId, String themeId) async {
+  static Future<void> setTheme(
+    int threadId,
+    String themeId, {
+    String? currentUserId,
+  }) async {
     if (threadId <= 0) return;
     final normalized = themeId.trim().toLowerCase();
+    if (currentUserId != null && currentUserId.isNotEmpty) {
+      final map = Map<String, String>.from(
+        _threadUserThemes[threadId] ?? const <String, String>{},
+      );
+      if (normalized.isEmpty) {
+        map.remove(currentUserId);
+      } else {
+        map[currentUserId] = normalized;
+      }
+      _threadUserThemes[threadId] = map;
+    }
     final next = Map<int, String>.from(_selections.value);
     if (normalized.isEmpty) {
       next.remove(threadId);
@@ -424,8 +500,11 @@ class ConversationThemeStore {
     }
   }
 
-  static Future<void> clearTheme(int threadId) async {
-    await setTheme(threadId, '');
+  static Future<void> clearTheme(
+    int threadId, {
+    String? currentUserId,
+  }) async {
+    await setTheme(threadId, '', currentUserId: currentUserId);
   }
 
   static Future<void> setGlobalBubbleTheme(String themeId) async {
@@ -447,6 +526,7 @@ class ConversationThemeStore {
   static Future<void> clear() async {
     _activeBubbleThemeId = '';
     activeBubbleTheme.value = '';
+    _threadUserThemes.clear();
     _selections.value = <int, String>{};
     try {
       final prefs = await SharedPreferences.getInstance();

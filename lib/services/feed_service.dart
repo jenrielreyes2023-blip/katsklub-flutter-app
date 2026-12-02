@@ -163,6 +163,7 @@ class MessageThread {
     this.wallpaperPath,
     this.wallpaperDim = 0.35,
     this.themeId,
+    this.userThemes = const <String, String>{},
   });
 
   final int id;
@@ -179,6 +180,7 @@ class MessageThread {
   final String? wallpaperPath;
   final double wallpaperDim;
   final String? themeId;
+  final Map<String, String> userThemes;
 
   bool get isActive => state == 'active';
   bool get isRequested => state == 'requested';
@@ -194,6 +196,19 @@ class MessageThread {
             .map(User.fromJson)
             .toList(growable: false)
         : const <User>[];
+
+    final rawUserThemes = json['userThemes'] ??
+        (json['theme'] is Map ? (json['theme'] as Map)['userThemes'] : null);
+    final userThemes = <String, String>{};
+    if (rawUserThemes is Map) {
+      rawUserThemes.forEach((key, value) {
+        final k = key.toString().trim();
+        final v = value?.toString().trim().toLowerCase() ?? '';
+        if (k.isNotEmpty && v.isNotEmpty) {
+          userThemes[k] = v;
+        }
+      });
+    }
 
     return MessageThread(
       id: _readStaticInt(json['id']),
@@ -218,6 +233,7 @@ class MessageThread {
           ? (json['wallpaperDim'] as num).toDouble()
           : (double.tryParse(json['wallpaperDim']?.toString() ?? '') ?? 0.35),
       themeId: json['themeId']?.toString(),
+      userThemes: userThemes,
     );
   }
 
@@ -236,6 +252,7 @@ class MessageThread {
     String? wallpaperPath,
     double? wallpaperDim,
     String? themeId,
+    Map<String, String>? userThemes,
   }) {
     return MessageThread(
       id: id ?? this.id,
@@ -252,6 +269,7 @@ class MessageThread {
       wallpaperPath: wallpaperPath ?? this.wallpaperPath,
       wallpaperDim: wallpaperDim ?? this.wallpaperDim,
       themeId: themeId ?? this.themeId,
+      userThemes: userThemes ?? this.userThemes,
     );
   }
 }
@@ -681,6 +699,20 @@ class UserBubbleThemeEvent {
   final String? bubbleTheme;
 }
 
+class ThreadThemeUpdatedEvent {
+  const ThreadThemeUpdatedEvent({
+    required this.threadId,
+    required this.userId,
+    required this.themeId,
+    required this.userThemes,
+  });
+
+  final int threadId;
+  final String userId;
+  final String themeId;
+  final Map<String, String> userThemes;
+}
+
 class FeedService {
   static const String _cachedDiscoverPostsKey = 'cached_discover_posts';
   static const String _cachedHomePostsKey = 'cached_home_posts';
@@ -739,6 +771,9 @@ class FeedService {
   static final StreamController<UserBubbleThemeEvent>
       _userBubbleThemeController =
       StreamController<UserBubbleThemeEvent>.broadcast();
+  static final StreamController<ThreadThemeUpdatedEvent>
+      _dmThreadThemeUpdatedController =
+      StreamController<ThreadThemeUpdatedEvent>.broadcast();
   static final StreamController<Map<String, dynamic>>
       _notificationReceivedController =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -807,6 +842,8 @@ class FeedService {
   static Stream<void> get notesUpdatedStream => _notesUpdatedController.stream;
   static Stream<UserBubbleThemeEvent> get userBubbleThemeStream =>
       _userBubbleThemeController.stream;
+  static Stream<ThreadThemeUpdatedEvent> get dmThreadThemeUpdatedStream =>
+      _dmThreadThemeUpdatedController.stream;
 
   static void _emitUserBubbleThemeChange({
     required String userId,
@@ -1298,6 +1335,55 @@ class FeedService {
             );
           }
         }
+      } catch (_) {}
+    });
+
+    socket.on('dm:thread-theme-updated', (payload) async {
+      try {
+        if (payload is! Map) return;
+        final map = Map<String, dynamic>.from(
+          payload.map((key, value) => MapEntry(key.toString(), value)),
+        );
+        final threadId = _readStaticInt(map['threadId']);
+        if (threadId <= 0) return;
+        final userId = map['userId']?.toString().trim() ?? '';
+        final themeId = map['themeId']?.toString().trim().toLowerCase() ?? '';
+        final userThemes = <String, String>{};
+        final rawUserThemes = map['userThemes'];
+        if (rawUserThemes is Map) {
+          rawUserThemes.forEach((k, v) {
+            final uid = k.toString().trim();
+            final skin = v?.toString().trim().toLowerCase() ?? '';
+            if (uid.isNotEmpty && skin.isNotEmpty) {
+              userThemes[uid] = skin;
+            }
+          });
+        }
+
+        final keysToLoad = <String>{
+          if (themeId.isNotEmpty) themeId,
+          ...userThemes.values,
+        };
+        for (final key in keysToLoad) {
+          await DynamicBubbleSkinStore.ensureKeyLoaded(key);
+        }
+
+        final currentSaved = await AuthService().getSavedUser();
+        final myId = currentSaved?.id ?? AuthService.currentUserIdSync;
+        await ConversationThemeStore.setThreadUserThemes(
+          threadId,
+          userThemes,
+          currentUserId: myId.isNotEmpty ? myId : null,
+        );
+
+        _dmThreadThemeUpdatedController.add(
+          ThreadThemeUpdatedEvent(
+            threadId: threadId,
+            userId: userId,
+            themeId: themeId,
+            userThemes: userThemes,
+          ),
+        );
       } catch (_) {}
     });
 

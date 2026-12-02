@@ -175,6 +175,7 @@ class _MessagesScreenState extends State<MessagesScreen>
   StreamSubscription<DirectMessageEditedEvent>? _dmEditedSub;
   StreamSubscription<void>? _notesUpdatedSub;
   StreamSubscription<UserBubbleThemeEvent>? _userBubbleThemeSub;
+  StreamSubscription<ThreadThemeUpdatedEvent>? _dmThreadThemeSub;
 
   final Map<int, Set<String>> _typingByThread = <int, Set<String>>{};
   final Map<String, Timer> _typingExpireTimers = <String, Timer>{};
@@ -213,6 +214,8 @@ class _MessagesScreenState extends State<MessagesScreen>
     _notesUpdatedSub = FeedService.notesUpdatedStream.listen((_) => _loadNotes());
     _userBubbleThemeSub =
         FeedService.userBubbleThemeStream.listen(_onUserBubbleThemeUpdated);
+    _dmThreadThemeSub =
+        FeedService.dmThreadThemeUpdatedStream.listen(_onDmThreadThemeUpdated);
 
     _loadCurrentUser();
     _loadWallpaperSettings();
@@ -277,6 +280,52 @@ class _MessagesScreenState extends State<MessagesScreen>
       }
       if (_threads.isNotEmpty) {
         _threads = _threads.map(patchThread).toList(growable: false);
+      }
+    });
+  }
+
+  void _onDmThreadThemeUpdated(ThreadThemeUpdatedEvent event) {
+    if (!mounted || event.threadId <= 0) return;
+    final myId = _currentUser?.id ?? AuthService.currentUserIdSync;
+    final myTheme = myId.isNotEmpty ? (event.userThemes[myId] ?? '') : '';
+
+    for (final skinKey in event.userThemes.values) {
+      if (skinKey.isEmpty) continue;
+      unawaited(
+        DynamicBubbleSkinStore.ensureKeyLoaded(skinKey).then((_) {
+          if (!mounted) return;
+          final skin = DynamicBubbleSkinStore.byKey(skinKey);
+          if (skin != null && skin.isImageSkin) {
+            unawaited(
+              precacheImage(
+                DynamicBubbleSkinStore.providerFor(skin.bubbleImageUrl),
+                context,
+              ).catchError((_) {}),
+            );
+          }
+          setState(() {});
+        }),
+      );
+    }
+
+    setState(() {
+      if (_thread != null && _thread!.id == event.threadId) {
+        _thread = _thread!.copyWith(
+          themeId: myTheme,
+          userThemes: Map<String, String>.from(event.userThemes),
+        );
+      }
+      if (_threads.isNotEmpty) {
+        _threads = _threads
+            .map(
+              (th) => th.id == event.threadId
+                  ? th.copyWith(
+                      themeId: myTheme,
+                      userThemes: Map<String, String>.from(event.userThemes),
+                    )
+                  : th,
+            )
+            .toList(growable: false);
       }
     });
   }
@@ -376,6 +425,7 @@ class _MessagesScreenState extends State<MessagesScreen>
     _dmEditedSub?.cancel();
     _notesUpdatedSub?.cancel();
     _userBubbleThemeSub?.cancel();
+    _dmThreadThemeSub?.cancel();
     unawaited(_audioRecorder.dispose());
     _searchController.dispose();
     _searchDebounce?.cancel();
@@ -541,7 +591,17 @@ class _MessagesScreenState extends State<MessagesScreen>
           final parts = att.url.split('|');
           if (parts.length >= 2) {
             final themeId = parts[1];
-            ConversationThemeStore.setTheme(t.id, themeId);
+            final senderId = event.message.sender.id ?? '';
+            if (senderId.isNotEmpty) {
+              ConversationThemeStore.setUserSkinForThread(t.id, senderId, themeId);
+            }
+            if (event.message.sentByMe) {
+              ConversationThemeStore.setTheme(
+                t.id,
+                themeId,
+                currentUserId: senderId.isNotEmpty ? senderId : null,
+              );
+            }
             if (mounted) setState(() {});
           }
         }
@@ -570,8 +630,19 @@ class _MessagesScreenState extends State<MessagesScreen>
         _chatWallpaperPath = updated.wallpaperPath;
         _chatWallpaperDim = updated.wallpaperDim;
       });
-      if (updated.themeId != null && updated.themeId!.isNotEmpty) {
-        ConversationThemeStore.setTheme(updated.id, updated.themeId!);
+      final myId = _currentUser?.id ?? AuthService.currentUserIdSync;
+      if (updated.userThemes.isNotEmpty) {
+        ConversationThemeStore.setThreadUserThemes(
+          updated.id,
+          updated.userThemes,
+          currentUserId: myId.isNotEmpty ? myId : null,
+        );
+      } else if (updated.themeId != null && updated.themeId!.isNotEmpty) {
+        ConversationThemeStore.setTheme(
+          updated.id,
+          updated.themeId!,
+          currentUserId: myId.isNotEmpty ? myId : null,
+        );
       }
     }
     _patchThreadInList(updated);
@@ -1231,6 +1302,17 @@ class _MessagesScreenState extends State<MessagesScreen>
         _isLoadingThreads = false;
         _hasLoadedThreadsOnce = true;
       });
+
+      final myId = _currentUser?.id ?? AuthService.currentUserIdSync;
+      for (final th in threads) {
+        unawaited(
+          ConversationThemeStore.setThreadUserThemes(
+            th.id,
+            th.userThemes,
+            currentUserId: myId.isNotEmpty ? myId : null,
+          ),
+        );
+      }
 
       final otherIds = threads
           .map((t) => t.otherUser.id)
@@ -2458,6 +2540,14 @@ class _MessagesScreenState extends State<MessagesScreen>
       _scheduleStaleCatchup(thread.id);
 
       if (page != null) {
+        final myId = _currentUser?.id ?? AuthService.currentUserIdSync;
+        unawaited(
+          ConversationThemeStore.setThreadUserThemes(
+            page.thread.id,
+            page.thread.userThemes,
+            currentUserId: myId.isNotEmpty ? myId : null,
+          ),
+        );
         _loadOtherUserProfile(page.thread);
         _ensureThreadSkinsLoaded(page);
       }
@@ -2477,6 +2567,8 @@ class _MessagesScreenState extends State<MessagesScreen>
     final keys = <String>{
       if ((page.thread.themeId ?? '').trim().isNotEmpty)
         page.thread.themeId!.trim().toLowerCase(),
+      for (final skinKey in page.thread.userThemes.values)
+        if (skinKey.trim().isNotEmpty) skinKey.trim().toLowerCase(),
       if (ConversationThemeStore.activeBubbleThemeId.trim().isNotEmpty)
         ConversationThemeStore.activeBubbleThemeId.trim().toLowerCase(),
       if ((page.thread.otherUser.bubbleTheme ?? '').trim().isNotEmpty)
@@ -3465,8 +3557,20 @@ class _MessagesScreenState extends State<MessagesScreen>
         }
       }
 
-      if (themeId != null && themeId.isNotEmpty) {
-        ConversationThemeStore.setTheme(tId, themeId);
+      final myId = _currentUser?.id ?? AuthService.currentUserIdSync;
+      final threadUserThemes = _thread?.userThemes;
+      if (threadUserThemes != null && threadUserThemes.isNotEmpty) {
+        await ConversationThemeStore.setThreadUserThemes(
+          tId,
+          threadUserThemes,
+          currentUserId: myId.isNotEmpty ? myId : null,
+        );
+      } else if (themeId != null && themeId.isNotEmpty) {
+        await ConversationThemeStore.setTheme(
+          tId,
+          themeId,
+          currentUserId: myId.isNotEmpty ? myId : null,
+        );
       }
 
       if (!mounted) return;
@@ -4331,10 +4435,24 @@ class _MessagesScreenState extends State<MessagesScreen>
                     if (canResetToKatShop)
                       TextButton(
                         onPressed: () async {
-                          await ConversationThemeStore.clearTheme(t.id);
+                          final myId =
+                              _currentUser?.id ?? AuthService.currentUserIdSync;
+                          await ConversationThemeStore.clearTheme(
+                            t.id,
+                            currentUserId: myId.isNotEmpty ? myId : null,
+                          );
                           if (mounted) {
                             setState(() {
-                              _thread = _thread?.copyWith(themeId: '');
+                              final nextUserThemes = Map<String, String>.from(
+                                _thread?.userThemes ?? const <String, String>{},
+                              );
+                              if (myId.isNotEmpty) {
+                                nextUserThemes.remove(myId);
+                              }
+                              _thread = _thread?.copyWith(
+                                themeId: '',
+                                userThemes: nextUserThemes,
+                              );
                             });
                           }
                           try {
@@ -4396,14 +4514,25 @@ class _MessagesScreenState extends State<MessagesScreen>
                             );
                             return;
                           }
+                          final myId =
+                              _currentUser?.id ?? AuthService.currentUserIdSync;
                           await ConversationThemeStore.setTheme(
                             t.id,
                             item.theme.id,
+                            currentUserId: myId.isNotEmpty ? myId : null,
                           );
                           if (mounted) {
                             setState(() {
+                              final nextUserThemes = Map<String, String>.from(
+                                _thread?.userThemes ?? const <String, String>{},
+                              );
+                              if (myId.isNotEmpty) {
+                                nextUserThemes[myId] =
+                                    item.theme.id.trim().toLowerCase();
+                              }
                               _thread = _thread?.copyWith(
                                 themeId: item.theme.id,
+                                userThemes: nextUserThemes,
                               );
                             });
                           }
@@ -6054,11 +6183,18 @@ class _MessageBubble extends StatelessWidget {
         attachments.length == 1 && attachments.first.isImage && body.isEmpty;
 
     // An explicit per-conversation skin choice wins over the globally
-    // equipped Store skin for your own messages in that thread.
+    // equipped Store skin for each participant in that thread, and is
+    // synced so both sides see each other's chosen bubble skin.
     final effectiveThreadId =
         message.conversationId > 0 ? message.conversationId : (threadId ?? 0);
-    final perThreadSkin = sentByMe && effectiveThreadId > 0
-        ? ConversationThemeStore.perThreadSelection(effectiveThreadId)
+    final senderId = (message.sender.id ?? '').trim();
+    final perThreadSkin = effectiveThreadId > 0
+        ? (sentByMe
+                ? ConversationThemeStore.perThreadSelection(effectiveThreadId)
+                : ConversationThemeStore.userSkinForThread(
+                    effectiveThreadId,
+                    senderId,
+                  ))
             .trim()
             .toLowerCase()
         : '';
