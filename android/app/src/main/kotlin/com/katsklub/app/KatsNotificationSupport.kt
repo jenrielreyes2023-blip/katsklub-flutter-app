@@ -692,10 +692,6 @@ internal fun Context.updateKatsReplyNotification(
         .setOnlyAlertOnce(true)
         .setPriority(Notification.PRIORITY_DEFAULT)
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        builder.setSilent(true)
-    }
-
     val notificationManager =
         getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     notificationManager.notify(notificationId, builder.build())
