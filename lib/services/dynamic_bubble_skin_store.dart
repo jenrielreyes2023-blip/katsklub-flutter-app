@@ -213,12 +213,24 @@ class DynamicBubbleSkinStore {
 
   static final Map<String, DynamicBubbleSkin> _byKey =
       <String, DynamicBubbleSkin>{};
+  static final Map<String, CachedNetworkImageProvider> _providerCache =
+      <String, CachedNetworkImageProvider>{};
   static bool _initialized = false;
   static Future<void>? _inflightRefresh;
   static DateTime? _lastFetchedAt;
 
   static List<DynamicBubbleSkin> get skins => skinsNotifier.value;
   static Set<String> get ownedKeys => ownedKeysNotifier.value;
+
+  /// Returns a cached [CachedNetworkImageProvider] instance for [url] so
+  /// dozens of chat bubbles sharing the same skin reuse the exact same
+  /// provider object with zero per-build allocations.
+  static CachedNetworkImageProvider providerFor(String url) {
+    return _providerCache.putIfAbsent(
+      url,
+      () => CachedNetworkImageProvider(url),
+    );
+  }
 
   static DynamicBubbleSkin? byKey(String? key) {
     final normalized = (key ?? '').trim().toLowerCase();
@@ -353,6 +365,8 @@ class DynamicBubbleSkinStore {
 }
 
 /// Renders a dynamic bubble skin's optional corner ornament images around [child].
+/// Isolates [child] and each animated WebP ornament in separate [RepaintBoundary]
+/// layers so animated corner frames never repaint the bubble background or text.
 class DynamicBubbleOrnamentStack extends StatelessWidget {
   const DynamicBubbleOrnamentStack({
     super.key,
@@ -366,16 +380,17 @@ class DynamicBubbleOrnamentStack extends StatelessWidget {
   final Widget child;
 
   Widget _ornament(String url, double size) {
-    return IgnorePointer(
-      child: CachedNetworkImage(
-        imageUrl: url,
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-        fadeInDuration: Duration.zero,
-        fadeOutDuration: Duration.zero,
-        placeholder: (_, __) => const SizedBox.shrink(),
-        errorWidget: (_, __, ___) => const SizedBox.shrink(),
+    return RepaintBoundary(
+      child: IgnorePointer(
+        child: Image(
+          image: DynamicBubbleSkinStore.providerFor(url),
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.low,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        ),
       ),
     );
   }
@@ -398,7 +413,7 @@ class DynamicBubbleOrnamentStack extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        child,
+        RepaintBoundary(child: child),
         if (sentByMe) ...[
           if (primaryTop.isNotEmpty)
             Positioned(top: -14, right: -12, child: _ornament(primaryTop, 38)),

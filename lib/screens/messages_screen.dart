@@ -2477,6 +2477,8 @@ class _MessagesScreenState extends State<MessagesScreen>
     final keys = <String>{
       if ((page.thread.themeId ?? '').trim().isNotEmpty)
         page.thread.themeId!.trim().toLowerCase(),
+      if (ConversationThemeStore.activeBubbleThemeId.trim().isNotEmpty)
+        ConversationThemeStore.activeBubbleThemeId.trim().toLowerCase(),
       if ((page.thread.otherUser.bubbleTheme ?? '').trim().isNotEmpty)
         page.thread.otherUser.bubbleTheme!.trim().toLowerCase(),
       for (final m in page.messages)
@@ -2484,7 +2486,20 @@ class _MessagesScreenState extends State<MessagesScreen>
           m.sender.bubbleTheme!.trim().toLowerCase(),
     };
     for (final k in keys) {
-      unawaited(DynamicBubbleSkinStore.ensureKeyLoaded(k));
+      unawaited(
+        DynamicBubbleSkinStore.ensureKeyLoaded(k).then((_) {
+          if (!mounted) return;
+          final skin = DynamicBubbleSkinStore.byKey(k);
+          if (skin != null && skin.isImageSkin) {
+            unawaited(
+              precacheImage(
+                DynamicBubbleSkinStore.providerFor(skin.bubbleImageUrl),
+                context,
+              ).catchError((_) {}),
+            );
+          }
+        }),
+      );
     }
   }
 
@@ -6146,17 +6161,21 @@ class _MessageBubble extends StatelessWidget {
             ),
       image: useCustomAsset
           ? DecorationImage(
-              image: AssetImage(isBoba
-                  ? 'assets/chatbubble/boba_bubble.png'
-                  : 'assets/chatbubble/sagittarius_bubble.png'),
+              image: isBoba
+                  ? const AssetImage('assets/chatbubble/boba_bubble.png')
+                  : const AssetImage('assets/chatbubble/sagittarius_bubble.png'),
               centerSlice: const Rect.fromLTRB(35, 25, 225, 55),
               fit: BoxFit.fill,
+              filterQuality: FilterQuality.low,
             )
           : (useDynamicImage
               ? DecorationImage(
-                  image: CachedNetworkImageProvider(dynamicSkin.bubbleImageUrl),
+                  image: DynamicBubbleSkinStore.providerFor(
+                    dynamicSkin.bubbleImageUrl,
+                  ),
                   centerSlice: dynamicSkin.centerSlice,
                   fit: BoxFit.fill,
+                  filterQuality: FilterQuality.low,
                 )
               : null),
       border: null,
@@ -6286,33 +6305,41 @@ class _MessageBubble extends StatelessWidget {
       decoratedBubble = Stack(
         clipBehavior: Clip.none,
         children: [
-          bubble,
+          RepaintBoundary(child: bubble),
           if (sentByMe) ...[
             Positioned(
               top: -14,
               right: -12,
-              child: IgnorePointer(
-                child: Image.asset(
-                  isBoba
-                      ? 'assets/chatbubble/boba_top_right.png'
-                      : 'assets/chatbubble/sagittarius_top_right.webp',
-                  width: 38,
-                  height: 38,
-                  fit: BoxFit.contain,
+              child: RepaintBoundary(
+                child: IgnorePointer(
+                  child: Image.asset(
+                    isBoba
+                        ? 'assets/chatbubble/boba_top_right.png'
+                        : 'assets/chatbubble/sagittarius_top_right.webp',
+                    width: 38,
+                    height: 38,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.low,
+                  ),
                 ),
               ),
             ),
             Positioned(
               bottom: -10,
               left: -10,
-              child: IgnorePointer(
-                child: Image.asset(
-                  isBoba
-                      ? 'assets/chatbubble/boba_bottom_left.png'
-                      : 'assets/chatbubble/sagittarius_bottom_left.webp',
-                  width: 30,
-                  height: 30,
-                  fit: BoxFit.contain,
+              child: RepaintBoundary(
+                child: IgnorePointer(
+                  child: Image.asset(
+                    isBoba
+                        ? 'assets/chatbubble/boba_bottom_left.png'
+                        : 'assets/chatbubble/sagittarius_bottom_left.webp',
+                    width: 30,
+                    height: 30,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.low,
+                  ),
                 ),
               ),
             ),
@@ -6320,28 +6347,36 @@ class _MessageBubble extends StatelessWidget {
             Positioned(
               top: -14,
               left: -12,
-              child: IgnorePointer(
-                child: Image.asset(
-                  isBoba
-                      ? 'assets/chatbubble/boba_top_left.png'
-                      : 'assets/chatbubble/sagittarius_top_left.webp',
-                  width: 38,
-                  height: 38,
-                  fit: BoxFit.contain,
+              child: RepaintBoundary(
+                child: IgnorePointer(
+                  child: Image.asset(
+                    isBoba
+                        ? 'assets/chatbubble/boba_top_left.png'
+                        : 'assets/chatbubble/sagittarius_top_left.webp',
+                    width: 38,
+                    height: 38,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.low,
+                  ),
                 ),
               ),
             ),
             Positioned(
               bottom: -10,
               right: -10,
-              child: IgnorePointer(
-                child: Image.asset(
-                  isBoba
-                      ? 'assets/chatbubble/boba_bottom_right.png'
-                      : 'assets/chatbubble/sagittarius_bottom_right.webp',
-                  width: 30,
-                  height: 30,
-                  fit: BoxFit.contain,
+              child: RepaintBoundary(
+                child: IgnorePointer(
+                  child: Image.asset(
+                    isBoba
+                        ? 'assets/chatbubble/boba_bottom_right.png'
+                        : 'assets/chatbubble/sagittarius_bottom_right.webp',
+                    width: 30,
+                    height: 30,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    filterQuality: FilterQuality.low,
+                  ),
                 ),
               ),
             ),
@@ -7745,19 +7780,23 @@ class _ThemePreviewCard extends StatelessWidget {
                                     : null,
                                 image: useDynamicImage
                                     ? DecorationImage(
-                                        image: CachedNetworkImageProvider(
+                                        image: DynamicBubbleSkinStore.providerFor(
                                           dynamicSkin!.bubbleImageUrl,
                                         ),
                                         fit: BoxFit.fill,
+                                        filterQuality: FilterQuality.low,
                                       )
                                     : ((isBoba || isSagittarius)
                                         ? DecorationImage(
-                                            image: AssetImage(
-                                              isBoba
-                                                  ? 'assets/chatbubble/boba_bubble.png'
-                                                  : 'assets/chatbubble/sagittarius_bubble.png',
-                                            ),
+                                            image: isBoba
+                                                ? const AssetImage(
+                                                    'assets/chatbubble/boba_bubble.png',
+                                                  )
+                                                : const AssetImage(
+                                                    'assets/chatbubble/sagittarius_bubble.png',
+                                                  ),
                                             fit: BoxFit.fill,
+                                            filterQuality: FilterQuality.low,
                                           )
                                         : null),
                                 borderRadius: (useDynamicImage ||
@@ -7772,13 +7811,19 @@ class _ThemePreviewCard extends StatelessWidget {
                               Positioned(
                                 top: -6,
                                 right: -5,
-                                child: CachedNetworkImage(
-                                  imageUrl: dynamicSkin!.topRightUrl,
-                                  width: 16,
-                                  height: 16,
-                                  fit: BoxFit.contain,
-                                  errorWidget: (_, __, ___) =>
-                                      const SizedBox.shrink(),
+                                child: RepaintBoundary(
+                                  child: Image(
+                                    image: DynamicBubbleSkinStore.providerFor(
+                                      dynamicSkin!.topRightUrl,
+                                    ),
+                                    width: 16,
+                                    height: 16,
+                                    fit: BoxFit.contain,
+                                    gaplessPlayback: true,
+                                    filterQuality: FilterQuality.low,
+                                    errorBuilder: (_, __, ___) =>
+                                        const SizedBox.shrink(),
+                                  ),
                                 ),
                               ),
                           ],
