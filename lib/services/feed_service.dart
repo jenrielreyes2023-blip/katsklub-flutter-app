@@ -763,6 +763,9 @@ class FeedService {
   static io.Socket? _socket;
   static bool _realtimeInitialized = false;
   static String? _realtimeAuthToken;
+  static Future<void>? _realtimeSyncInFlight;
+  static final Set<int> _seenDmMessageIds = <int>{};
+  static final Set<String> _seenNotificationIds = <String>{};
   static Timer? _notificationsPollTimer;
   static bool isAppInForeground = true;
   static int? activeChatThreadId;
@@ -908,7 +911,22 @@ class FeedService {
     );
   }
 
-  static Future<void> ensureRealtimeSync() async {
+  static Future<void> ensureRealtimeSync() {
+    final inFlight = _realtimeSyncInFlight;
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final future = _ensureRealtimeSyncInternal();
+    _realtimeSyncInFlight = future;
+    future.whenComplete(() {
+      if (identical(_realtimeSyncInFlight, future)) {
+        _realtimeSyncInFlight = null;
+      }
+    });
+    return future;
+  }
+
+  static Future<void> _ensureRealtimeSyncInternal() async {
     final service = FeedService();
     final token = await service._authService.getToken();
 
@@ -984,8 +1002,14 @@ class FeedService {
       final notification = Map<String, dynamic>.from(
         payload.map((key, value) => MapEntry(key.toString(), value)),
       );
+      final notifId = (notification['id'] ?? '').toString().trim();
+      final isDuplicate =
+          notifId.isNotEmpty && !_seenNotificationIds.add(notifId);
+      if (_seenNotificationIds.length > 200) {
+        _seenNotificationIds.remove(_seenNotificationIds.first);
+      }
       _upsertNotification(notification);
-      if (notification['isRead'] != true) {
+      if (!isDuplicate && notification['isRead'] != true) {
         unreadNotificationsNotifier.value =
             unreadNotificationsNotifier.value + 1;
         if (isAppInForeground) {
@@ -1023,6 +1047,12 @@ class FeedService {
           messageJson.map((key, value) => MapEntry(key.toString(), value)),
         ),
       );
+      if (message.id > 0 && !_seenDmMessageIds.add(message.id)) {
+        return;
+      }
+      if (_seenDmMessageIds.length > 200) {
+        _seenDmMessageIds.remove(_seenDmMessageIds.first);
+      }
 
       MessageThread? thread;
       final threadJson = map['thread'];
@@ -1337,6 +1367,8 @@ class FeedService {
       unreadNotificationsNotifier.value = 0;
       _unreadByThread.clear();
       unreadMessagesNotifier.value = 0;
+      _seenDmMessageIds.clear();
+      _seenNotificationIds.clear();
       await clearUserFeedCache();
     }
   }
