@@ -116,6 +116,9 @@ class _PostCardState extends State<PostCard> {
     if (_post.isPromotion && _post.promotionTargetUsername.isNotEmpty) {
       _loadTargetProfile();
     }
+    if (_post.isReel && !FeedService.isFollowingCacheLoaded) {
+      unawaited(FeedService().loadFollowingCache());
+    }
   }
 
   @override
@@ -1389,10 +1392,26 @@ class _PostCardState extends State<PostCard> {
                                    clipBehavior: Clip.none,
                                    children: [
                                      VideoPreviewCard(post: _post),
-                                     if (_getReelFriendActivities(_post).isNotEmpty)
-                                       FloatingFriendReactionOverlay(
-                                         activities: _getReelFriendActivities(_post),
-                                       ),
+                                     ValueListenableBuilder<int>(
+                                       valueListenable: FeedService
+                                           .followingCacheVersionNotifier,
+                                       builder: (context, _, __) {
+                                         final activities =
+                                             _getReelFriendActivities(_post);
+                                         if (activities.isEmpty) {
+                                           return const Positioned(
+                                             left: 0,
+                                             top: 0,
+                                             width: 0,
+                                             height: 0,
+                                             child: SizedBox.shrink(),
+                                           );
+                                         }
+                                         return FloatingFriendReactionOverlay(
+                                           activities: activities,
+                                         );
+                                       },
+                                     ),
                                    ],
                                  )
                                else

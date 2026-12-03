@@ -865,19 +865,26 @@ class _ReelPageState extends State<_ReelPage> {
                         bottom: 95,
                         child: SafeArea(
                           child: _buildFadingOverlay(
-                            child: _ReelCreatorInfo(
-                              reel: _reel,
-                              isCaptionExpanded: _isCaptionExpanded,
-                              isFollowingAuthor: _isFollowingAuthor,
-                              isFollowPending: _isFollowPending,
-                              onToggleFollow: _toggleFollowAuthor,
-                              onOpenAuthor: _openAuthorProfile,
-                              onCaptionTap: () {
-                                setState(() {
-                                  _isCaptionExpanded = !_isCaptionExpanded;
-                                });
+                            child: ValueListenableBuilder<int>(
+                              valueListenable:
+                                  FeedService.followingCacheVersionNotifier,
+                              builder: (context, _, __) {
+                                return _ReelCreatorInfo(
+                                  reel: _reel,
+                                  isCaptionExpanded: _isCaptionExpanded,
+                                  isFollowingAuthor: _isFollowingAuthor,
+                                  isFollowPending: _isFollowPending,
+                                  onToggleFollow: _toggleFollowAuthor,
+                                  onOpenAuthor: _openAuthorProfile,
+                                  onCaptionTap: () {
+                                    setState(() {
+                                      _isCaptionExpanded = !_isCaptionExpanded;
+                                    });
+                                  },
+                                  friendActivities:
+                                      _getReelFriendActivities(_reel),
+                                );
                               },
-                              friendActivities: _getReelFriendActivities(_reel),
                             ),
                           ),
                         ),

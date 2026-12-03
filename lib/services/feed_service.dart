@@ -1047,6 +1047,8 @@ class FeedService {
       try {
         await service.loadMessageThreads();
       } catch (_) {}
+      // Preload following cache so reel friend reaction overlays render immediately
+      unawaited(service.loadFollowingCache());
     });
 
     socket.on('notification:new', (payload) {
@@ -1498,6 +1500,10 @@ class FeedService {
       _pendingReadThreadIds.clear();
       _recentlyReadThreadAt.clear();
       unreadMessagesNotifier.value = 0;
+      _followingCache.clear();
+      _followingLoaded = false;
+      _followingLoadInFlight = null;
+      followingCacheVersionNotifier.value++;
       _seenDmMessageIds.clear();
       _seenNotificationIds.clear();
       await clearUserFeedCache();
@@ -2436,6 +2442,7 @@ class FeedService {
     if (data['ok'] == true && user is Map<String, dynamic>) {
       final updatedUser = User.fromJson(user);
       _followingCache.add(cleanUsername.toLowerCase());
+      followingCacheVersionNotifier.value++;
       await _applyFollowStateUpdate(updatedUser);
       return updatedUser;
     }
@@ -2454,6 +2461,7 @@ class FeedService {
     if (data['ok'] == true && user is Map<String, dynamic>) {
       final updatedUser = User.fromJson(user);
       _followingCache.remove(cleanUsername.toLowerCase());
+      followingCacheVersionNotifier.value++;
       await _applyFollowStateUpdate(updatedUser);
       return updatedUser;
     }
@@ -3242,12 +3250,18 @@ class FeedService {
       return <String>{};
     }
 
-    return friends
+    final usernames = friends
         .whereType<Map<String, dynamic>>()
         .map((friend) =>
             friend['username']?.toString().trim().toLowerCase() ?? '')
         .where((username) => username.isNotEmpty)
         .toSet();
+    _followingCache
+      ..clear()
+      ..addAll(usernames);
+    _followingLoaded = true;
+    followingCacheVersionNotifier.value++;
+    return usernames;
   }
 
   Future<void> markNotificationRead(String id) async {
@@ -3966,8 +3980,12 @@ class FeedService {
 
   static final Set<String> _followingCache = <String>{};
   static bool _followingLoaded = false;
+  static Future<Set<String>>? _followingLoadInFlight;
+  static final ValueNotifier<int> followingCacheVersionNotifier =
+      ValueNotifier<int>(0);
 
   static Set<String> get followingCache => _followingCache;
+  static bool get isFollowingCacheLoaded => _followingLoaded;
 
   static bool isUserFollowed(String username) {
     final clean = username.trim().toLowerCase().replaceFirst(RegExp(r'^@'), '');
@@ -3977,21 +3995,38 @@ class FeedService {
 
   Future<Set<String>> loadFollowingCache({bool forceRefresh = false}) async {
     if (_followingLoaded && !forceRefresh) return _followingCache;
-    final currentUser = _authService.currentUser ?? await _authService.getSavedUser();
-    final username = currentUser?.username?.trim().toLowerCase() ?? '';
-    if (username.isEmpty) return _followingCache;
-    try {
-      final list = await getUserFollowing(username);
-      _followingCache.clear();
-      for (final u in list) {
-        final uName = u.username?.trim().toLowerCase().replaceFirst(RegExp(r'^@'), '') ?? '';
-        if (uName.isNotEmpty) {
-          _followingCache.add(uName);
+    if (_followingLoadInFlight != null && !forceRefresh) {
+      return _followingLoadInFlight!;
+    }
+    final future = () async {
+      final currentUser =
+          _authService.currentUser ?? await _authService.getSavedUser();
+      final username = currentUser?.username?.trim().toLowerCase() ?? '';
+      if (username.isEmpty) return _followingCache;
+      try {
+        final list = await getUserFollowing(username);
+        _followingCache.clear();
+        for (final u in list) {
+          final uName =
+              u.username?.trim().toLowerCase().replaceFirst(RegExp(r'^@'), '') ??
+                  '';
+          if (uName.isNotEmpty) {
+            _followingCache.add(uName);
+          }
         }
+        _followingLoaded = true;
+        followingCacheVersionNotifier.value++;
+      } catch (_) {}
+      return _followingCache;
+    }();
+    _followingLoadInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_followingLoadInFlight, future)) {
+        _followingLoadInFlight = null;
       }
-      _followingLoaded = true;
-    } catch (_) {}
-    return _followingCache;
+    }
   }
 }
 

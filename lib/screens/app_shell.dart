@@ -72,6 +72,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     AppShell.activeTabNotifier.addListener(_handleActiveTabChanged);
     AppShell.refreshFeedNotifier.addListener(_handleRefreshFeedChanged);
     FeedService.ensureRealtimeSync();
+    unawaited(FeedService().loadFollowingCache());
 
     PushNotificationService().initialize();
     _notificationClickSubscription =
@@ -113,6 +114,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _feedRefreshToken++;
       });
       FeedService.clearUserFeedCache();
+      unawaited(FeedService().loadFollowingCache(forceRefresh: true));
     }
   }
 
