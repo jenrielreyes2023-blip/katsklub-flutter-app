@@ -4938,7 +4938,7 @@ class _MessagesScreenState extends State<MessagesScreen>
   }
 
   Future<void> _pickFiles() async {
-    final result = await FilePicker.platform.pickFiles(allowMultiple: true);
+    final result = await FilePicker.pickFiles(allowMultiple: true);
     if (result == null) return;
 
     for (final file in result.files) {
