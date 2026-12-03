@@ -43,6 +43,15 @@ class MainActivity : AudioServiceActivity() {
                         notificationManager.cancelAll()
                         result.success(true)
                     }
+                    "clearMessageNotification" -> {
+                        val threadId = call.argument<String>("threadId")?.trim()
+                        if (!threadId.isNullOrEmpty()) {
+                            val notificationManager =
+                                getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                            notificationManager.cancel(katsNotificationId(threadId))
+                        }
+                        result.success(true)
+                    }
                     "clearCallNotification" -> {
                         val callId = call.argument<String>("callId")
                         if (!callId.isNullOrEmpty()) {

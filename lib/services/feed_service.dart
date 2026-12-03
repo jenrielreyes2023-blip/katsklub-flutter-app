@@ -17,6 +17,7 @@ import 'conversation_theme.dart';
 import 'dynamic_bubble_skin_store.dart';
 import 'message_sound_service.dart';
 import 'presence_service.dart';
+import 'push_notification_service.dart';
 
 class HomeFeedData {
   const HomeFeedData({
@@ -782,6 +783,8 @@ class FeedService {
   static final ValueNotifier<int> unreadMessagesNotifier =
       ValueNotifier<int>(0);
   static final Map<int, int> _unreadByThread = <int, int>{};
+  static final Set<int> _pendingReadThreadIds = <int>{};
+  static final Map<int, DateTime> _recentlyReadThreadAt = <int, DateTime>{};
 
   static void _recomputeUnreadMessagesTotal() {
     int total = 0;
@@ -791,6 +794,21 @@ class FeedService {
     if (unreadMessagesNotifier.value != total) {
       unreadMessagesNotifier.value = total;
     }
+  }
+
+  static void _markThreadReadInMemory(int threadId) {
+    if (threadId <= 0) return;
+    final now = DateTime.now();
+    _recentlyReadThreadAt[threadId] = now;
+    _unreadByThread[threadId] = 0;
+    _recomputeUnreadMessagesTotal();
+    _dmReadController.add(
+      DirectMessageReadEvent(
+        threadId: threadId,
+        readerUserId: AuthService.currentUserIdSync,
+        readAt: now.toIso8601String(),
+      ),
+    );
   }
 
   static final ValueNotifier<List<Map<String, dynamic>>> notificationsNotifier =
@@ -1091,6 +1109,11 @@ class FeedService {
         _seenDmMessageIds.remove(_seenDmMessageIds.first);
       }
 
+      final resolvedThreadId = threadId > 0 ? threadId : message.conversationId;
+      final isViewingThisThread = isAppInForeground &&
+          activeChatThreadId != null &&
+          activeChatThreadId == resolvedThreadId;
+
       MessageThread? thread;
       final threadJson = map['thread'];
       if (threadJson is Map) {
@@ -1099,13 +1122,20 @@ class FeedService {
             threadJson.map((key, value) => MapEntry(key.toString(), value)),
           ),
         );
-        _unreadByThread[thread.id] = thread.unreadCount;
+        final effectiveThread =
+            isViewingThisThread ? thread.copyWith(unreadCount: 0) : thread;
+        _unreadByThread[effectiveThread.id] = effectiveThread.unreadCount;
         _recomputeUnreadMessagesTotal();
-        _dmThreadUpdatedController.add(thread);
+        _dmThreadUpdatedController.add(effectiveThread);
+        thread = effectiveThread;
       } else if (!message.sentByMe) {
-        final tid = threadId > 0 ? threadId : message.conversationId;
-        if (tid > 0) {
-          _unreadByThread[tid] = (_unreadByThread[tid] ?? 0) + 1;
+        if (resolvedThreadId > 0) {
+          if (isViewingThisThread) {
+            _unreadByThread[resolvedThreadId] = 0;
+          } else {
+            _unreadByThread[resolvedThreadId] =
+                (_unreadByThread[resolvedThreadId] ?? 0) + 1;
+          }
           _recomputeUnreadMessagesTotal();
         }
       }
@@ -1157,11 +1187,17 @@ class FeedService {
         return;
       }
 
-      final thread = MessageThread.fromJson(
+      final parsedThread = MessageThread.fromJson(
         Map<String, dynamic>.from(
           threadJson.map((key, value) => MapEntry(key.toString(), value)),
         ),
       );
+      final isViewingThisThread = isAppInForeground &&
+          activeChatThreadId != null &&
+          activeChatThreadId == parsedThread.id;
+      final thread = isViewingThisThread
+          ? parsedThread.copyWith(unreadCount: 0)
+          : parsedThread;
       _unreadByThread[thread.id] = thread.unreadCount;
       _recomputeUnreadMessagesTotal();
       _dmThreadUpdatedController.add(thread);
@@ -1285,6 +1321,13 @@ class FeedService {
       final readAt =
           map['readAt']?.toString() ?? DateTime.now().toIso8601String();
       if (threadId <= 0) return;
+
+      final myId = AuthService.currentUserIdSync;
+      if (myId.isNotEmpty && readerUserId == myId) {
+        _unreadByThread[threadId] = 0;
+        _recentlyReadThreadAt[threadId] = DateTime.now();
+        _recomputeUnreadMessagesTotal();
+      }
 
       _dmReadController.add(
         DirectMessageReadEvent(
@@ -1452,6 +1495,8 @@ class FeedService {
       notificationsNotifier.value = const <Map<String, dynamic>>[];
       unreadNotificationsNotifier.value = 0;
       _unreadByThread.clear();
+      _pendingReadThreadIds.clear();
+      _recentlyReadThreadAt.clear();
       unreadMessagesNotifier.value = 0;
       _seenDmMessageIds.clear();
       _seenNotificationIds.clear();
@@ -2808,6 +2853,7 @@ class FeedService {
   }
 
   Future<List<MessageThread>> loadMessageThreads() async {
+    final startedAt = DateTime.now();
     final data = await _authenticatedGet('/api/messages/threads');
     final threads = data['threads'];
     if (threads is! List) {
@@ -2818,6 +2864,17 @@ class FeedService {
         .whereType<Map<String, dynamic>>()
         .map(MessageThread.fromJson)
         .where((thread) => thread.id > 0)
+        .map((thread) {
+          final isActive = isAppInForeground && activeChatThreadId == thread.id;
+          final isPendingRead = _pendingReadThreadIds.contains(thread.id);
+          final readAt = _recentlyReadThreadAt[thread.id];
+          final readAfterStart = readAt != null && !readAt.isBefore(startedAt);
+          if ((isActive || isPendingRead || readAfterStart) &&
+              thread.unreadCount > 0) {
+            return thread.copyWith(unreadCount: 0);
+          }
+          return thread;
+        })
         .toList();
 
     _unreadByThread
@@ -2961,10 +3018,16 @@ class FeedService {
     if (threadId <= 0) {
       return;
     }
+    _markThreadReadInMemory(threadId);
+    _pendingReadThreadIds.add(threadId);
+    unawaited(PushNotificationService().clearMessageNotification(threadId));
     try {
       await _authenticatedPost('/api/messages/threads/$threadId/read');
     } catch (_) {
-      // best-effort; UI will reconverge on next dm:thread-updated
+      // best-effort; UI will reconverge on next dm:thread-updated or thread refresh
+    } finally {
+      _pendingReadThreadIds.remove(threadId);
+      _recentlyReadThreadAt[threadId] = DateTime.now();
     }
   }
 

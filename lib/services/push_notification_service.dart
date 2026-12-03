@@ -219,6 +219,16 @@ class PushNotificationService {
     } catch (_) {}
   }
 
+  Future<void> clearMessageNotification(int threadId) async {
+    if (kIsWeb || threadId <= 0) return;
+    try {
+      await _nativeTapChannel.invokeMethod(
+        'clearMessageNotification',
+        {'threadId': threadId.toString()},
+      );
+    } catch (_) {}
+  }
+
   Future<void> unregisterCurrentToken() async {
     final fcm = _fcm;
     if (fcm == null) return;

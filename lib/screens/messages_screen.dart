@@ -343,6 +343,9 @@ class _MessagesScreenState extends State<MessagesScreen>
         }
       }
     }
+    final myId = _currentUser?.id ?? AuthService.currentUserIdSync;
+    final isSelfRead = event.readerUserId.isEmpty ||
+        (myId.isNotEmpty && event.readerUserId == myId);
     if (mounted && _threads.isNotEmpty) {
       setState(() {
         final next = List<MessageThread>.from(_threads);
@@ -358,6 +361,9 @@ class _MessagesScreenState extends State<MessagesScreen>
               otherLastReadAt: event.readAt,
               lastMessage: updatedLastMsg,
             );
+            _threads = next;
+          } else if (isSelfRead && cur.unreadCount != 0) {
+            next[idx] = cur.copyWith(unreadCount: 0);
             _threads = next;
           }
         }
@@ -532,9 +538,15 @@ class _MessagesScreenState extends State<MessagesScreen>
           final idx = next.indexWhere((th) => th.id == event.threadId);
           if (idx >= 0) {
             final existing = next.removeAt(idx);
+            final isActivelyViewing = FeedService.isAppInForeground &&
+                FeedService.activeChatThreadId == event.threadId;
             final updated = existing.copyWith(
               lastMessage: event.message,
-              unreadCount: event.message.sentByMe ? existing.unreadCount : (existing.unreadCount + 1),
+              unreadCount: isActivelyViewing
+                  ? 0
+                  : (event.message.sentByMe
+                      ? existing.unreadCount
+                      : (existing.unreadCount + 1)),
             );
             next.insert(0, updated);
             _threads = next;
@@ -2512,6 +2524,7 @@ class _MessagesScreenState extends State<MessagesScreen>
     }
 
     _feedService.joinThread(thread.id);
+    unawaited(_feedService.markThreadRead(thread.id));
 
     setState(() {
       _isLoadingThread = !_hasLoadedThreadOnce && _messages.isEmpty;
@@ -2639,6 +2652,7 @@ class _MessagesScreenState extends State<MessagesScreen>
 
   Future<void> _loadThreadById(int threadId) async {
     _feedService.joinThread(threadId);
+    unawaited(_feedService.markThreadRead(threadId));
     setState(() {
       _isLoadingThread = true;
       _otherUserProfile = null;

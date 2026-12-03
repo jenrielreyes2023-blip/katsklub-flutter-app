@@ -227,11 +227,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         break;
 
       case 'message':
-        final threadIdStr = data['threadId']?.toString() ?? innerData['threadId']?.toString();
+        final threadIdStr = data['threadId']?.toString() ??
+            data['thread_id']?.toString() ??
+            data['conversationId']?.toString() ??
+            innerData['threadId']?.toString() ??
+            innerData['thread_id']?.toString() ??
+            innerData['conversationId']?.toString();
         if (threadIdStr != null) {
           final threadId = int.tryParse(threadIdStr);
           if (threadId != null && mounted) {
-            Navigator.of(context).push(
+            unawaited(FeedService().markThreadRead(threadId));
+            if (FeedService.activeChatThreadId == threadId) {
+              return;
+            }
+            await Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => MessagesScreen(
                   initialThreadId: threadId,
@@ -239,6 +248,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 ),
               ),
             );
+            if (mounted) {
+              unawaited(FeedService().loadMessageThreads());
+            }
             return;
           }
         }
