@@ -1,4 +1,6 @@
 import org.gradle.api.tasks.compile.JavaCompile
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 allprojects {
     repositories {
@@ -25,6 +27,22 @@ subprojects {
     tasks.withType<JavaCompile>().configureEach {
         if (!options.compilerArgs.contains("-Xlint:-options")) {
             options.compilerArgs.add("-Xlint:-options")
+        }
+    }
+    if (name == "file_picker") {
+        // file_picker 11.0.3 skips org.jetbrains.kotlin.android on AGP 9+ assuming
+        // android.builtInKotlin=true, which breaks when android.builtInKotlin=false.
+        plugins.withId("com.android.library") {
+            if (!plugins.hasPlugin("org.jetbrains.kotlin.android") &&
+                !plugins.hasPlugin("com.android.built-in-kotlin")
+            ) {
+                pluginManager.apply("org.jetbrains.kotlin.android")
+            }
+        }
+        tasks.withType<KotlinCompile>().configureEach {
+            compilerOptions {
+                jvmTarget.set(JvmTarget.JVM_17)
+            }
         }
     }
 }
