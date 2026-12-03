@@ -1,3 +1,4 @@
+import com.android.build.api.dsl.LibraryExtension
 import org.gradle.api.tasks.compile.JavaCompile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
@@ -24,6 +25,17 @@ subprojects {
 }
 
 subprojects {
+    // Register before plugins apply com.android.library so this runs after the plugin's
+    // build.gradle sets compileSdk but before AGP finalizes variants / AAR metadata checks.
+    afterEvaluate {
+        if (plugins.hasPlugin("com.android.library")) {
+            extensions.configure<LibraryExtension> {
+                if ((compileSdk ?: 0) < 36) {
+                    compileSdk = 36
+                }
+            }
+        }
+    }
     tasks.withType<JavaCompile>().configureEach {
         if (!options.compilerArgs.contains("-Xlint:-options")) {
             options.compilerArgs.add("-Xlint:-options")
