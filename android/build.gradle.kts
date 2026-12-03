@@ -20,18 +20,17 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
-subprojects {
-    project.evaluationDependsOn(":app")
-}
 
 subprojects {
-    // Register before plugins apply com.android.library so this runs after the plugin's
-    // build.gradle sets compileSdk but before AGP finalizes variants / AAR metadata checks.
-    afterEvaluate {
-        if (plugins.hasPlugin("com.android.library")) {
-            extensions.configure<LibraryExtension> {
-                if ((compileSdk ?: 0) < 36) {
-                    compileSdk = 36
+    if (name != "app") {
+        // Register before plugins apply com.android.library so this runs after the plugin's
+        // build.gradle sets compileSdk but before AGP finalizes variants / AAR metadata checks.
+        afterEvaluate {
+            if (plugins.hasPlugin("com.android.library")) {
+                extensions.configure<LibraryExtension> {
+                    if ((compileSdk ?: 0) < 36) {
+                        compileSdk = 36
+                    }
                 }
             }
         }
@@ -57,6 +56,10 @@ subprojects {
             }
         }
     }
+}
+
+subprojects {
+    project.evaluationDependsOn(":app")
 }
 
 tasks.register<Delete>("clean") {
