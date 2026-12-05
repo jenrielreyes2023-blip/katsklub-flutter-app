@@ -9,9 +9,9 @@ class ZegoVoiceService {
   ZegoVoiceService._internal();
   static final ZegoVoiceService _instance = ZegoVoiceService._internal();
 
-  static const int appID = 53611306;
+  static const int appID = 1318859444;
   static const String appSign =
-      '8c2b5d3c1a9bdb17fe6532518f1d00b084fd274ad6b069d6e15f4c4a33061b91';
+      '6ece666f0702e903e95f2053af71b99963078e56795cbb6cad9da800c93ce6ec';
 
   bool _isInitialized = false;
   String? _currentRoomId;
