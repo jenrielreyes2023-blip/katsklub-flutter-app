@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
 
@@ -12,6 +14,32 @@ class ZegoVoiceService {
   static const int appID = 1318859444;
   static const String appSign =
       '6ece666f0702e903e95f2053af71b99963078e56795cbb6cad9da800c93ce6ec';
+
+  static const String _configUrl = 'https://katsklub.top/zego-config.json';
+
+  // Katsklub Inc
+  /// Fetches the current Zego credentials from the server so a credential
+  /// swap needs no app rebuild. Returns null on any failure, in which case
+  /// the compiled-in credentials above are used instead.
+  static Future<({int appId, String appSign})?> _fetchRemoteCredentials() async {
+    try {
+      final url = '$_configUrl?t=${DateTime.now().millisecondsSinceEpoch}';
+      final response =
+          await http.get(Uri.parse(url)).timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return null;
+      final data = json.decode(response.body);
+      final remoteAppId = data['appId'];
+      final remoteAppSign = data['appSign'];
+      if (remoteAppId is int &&
+          remoteAppSign is String &&
+          remoteAppSign.isNotEmpty) {
+        return (appId: remoteAppId, appSign: remoteAppSign);
+      }
+    } catch (_) {
+      // Fall through to the compiled-in credentials.
+    }
+    return null;
+  }
 
   bool _isInitialized = false;
   String? _currentRoomId;
@@ -53,10 +81,14 @@ class ZegoVoiceService {
     if (_isInitialized) return;
 
     try {
+      final remote = await _fetchRemoteCredentials();
+      final effectiveAppId = remote?.appId ?? appID;
+      final effectiveAppSign = remote?.appSign ?? appSign;
+
       final profile = ZegoEngineProfile(
-        appID,
+        effectiveAppId,
         ZegoScenario.HighQualityChatroom,
-        appSign: appSign,
+        appSign: effectiveAppSign,
       );
 
       await ZegoExpressEngine.createEngineWithProfile(profile);
@@ -135,7 +167,7 @@ class ZegoVoiceService {
       };
 
       _isInitialized = true;
-      debugPrint('[ZegoVoiceService] Initialized successfully with AppID $appID');
+      debugPrint('[ZegoVoiceService] Initialized successfully with AppID $effectiveAppId');
     } catch (e) {
       debugPrint('[ZegoVoiceService] Engine init error: $e');
     }
