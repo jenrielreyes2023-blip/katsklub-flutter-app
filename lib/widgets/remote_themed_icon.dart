@@ -56,14 +56,15 @@ class RemoteThemedIcon extends StatelessWidget {
   }
 }
 
-/// Displays a remote themed SVG icon tinted with [color], cached on disk via
-/// [DefaultCacheManager] and in RAM, with instant fallback to [fallbackSvg].
+/// Displays a remote themed nav icon (full-color 3D WebP/PNG or SVG), cached on
+/// disk and in RAM, with instant fallback to [fallbackSvg] when offline or unset.
 class RemoteThemedSvgIcon extends StatefulWidget {
   const RemoteThemedSvgIcon({
     required this.fallbackSvg,
     required this.color,
     this.remoteUrl,
     this.size = 26,
+    this.isSelected = true,
     super.key,
   });
 
@@ -71,8 +72,17 @@ class RemoteThemedSvgIcon extends StatefulWidget {
   final Color color;
   final String? remoteUrl;
   final double size;
+  final bool isSelected;
 
   static final Map<String, String> _svgMemoryCache = <String, String>{};
+
+  static bool _isRasterUrl(String url) {
+    final lower = url.toLowerCase().split('?').first;
+    return lower.endsWith('.webp') ||
+        lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg');
+  }
 
   @override
   State<RemoteThemedSvgIcon> createState() => _RemoteThemedSvgIconState();
@@ -98,7 +108,9 @@ class _RemoteThemedSvgIconState extends State<RemoteThemedSvgIcon> {
 
   Future<void> _loadRemoteSvg() async {
     final url = widget.remoteUrl?.trim();
-    if (url == null || url.isEmpty) return;
+    if (url == null || url.isEmpty || RemoteThemedSvgIcon._isRasterUrl(url)) {
+      return;
+    }
 
     final cached = RemoteThemedSvgIcon._svgMemoryCache[url];
     if (cached != null) {
@@ -122,11 +134,7 @@ class _RemoteThemedSvgIconState extends State<RemoteThemedSvgIcon> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    // A resolved remote SVG carries its own colours (e.g. multicolour
-    // Christmas icons), so it must not be flattened by the nav tint.
-    // The bundled fallback stays tinted with [color] as before.
+  Widget _buildSvg() {
     final isRemote = _resolvedSvg != null;
     final svgData = _resolvedSvg ?? widget.fallbackSvg;
     return SvgPicture.string(
@@ -140,6 +148,39 @@ class _RemoteThemedSvgIconState extends State<RemoteThemedSvgIcon> {
               BlendMode.srcIn,
             ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = widget.remoteUrl?.trim();
+    if (url != null && url.isNotEmpty && RemoteThemedSvgIcon._isRasterUrl(url)) {
+      final img = CachedNetworkImage(
+        imageUrl: url,
+        width: widget.size + 2,
+        height: widget.size + 2,
+        memCacheWidth: 72,
+        memCacheHeight: 72,
+        maxWidthDiskCache: 128,
+        maxHeightDiskCache: 128,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        placeholder: (_, __) => _buildSvg(),
+        errorWidget: (_, __, ___) => _buildSvg(),
+      );
+
+      return AnimatedScale(
+        scale: widget.isSelected ? 1.12 : 0.94,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        child: widget.isSelected
+            ? img
+            : Opacity(opacity: 0.62, child: img),
+      );
+    }
+
+    return _buildSvg();
   }
 }
 

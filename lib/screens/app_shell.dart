@@ -817,6 +817,7 @@ class _HomeNavIcon extends StatelessWidget {
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_home'),
         size: 26,
+        isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
     );
@@ -841,6 +842,7 @@ class _FeedNavIcon extends StatelessWidget {
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_discover'),
         size: 26,
+        isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
     );
@@ -864,6 +866,7 @@ class _MessagesNavIcon extends StatelessWidget {
       fallbackSvg: _svg,
       remoteUrl: remoteTheme.iconUrl('nav_messages'),
       size: 26,
+      isSelected: isSelected,
       color: iconTheme.color ?? const Color(0xFF6B7280),
     );
 
@@ -936,6 +939,7 @@ class _PostNavIcon extends StatelessWidget {
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_post'),
         size: 26,
+        isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
     );
