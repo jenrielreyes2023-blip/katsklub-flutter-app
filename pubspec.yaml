@@ -120,6 +120,7 @@ flutter:
     - assets/chatbubble/
     - assets/badge/
     - assets/icons/3d/
+    - shorebird.yaml
 
   fonts:
     - family: SF Pro Rounded
