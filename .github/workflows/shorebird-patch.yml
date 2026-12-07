@@ -50,6 +50,14 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
+      - name: Setup Flutter
+        if: steps.check.outputs.ready == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+          cache: true
+
       - name: Setup Shorebird
         if: steps.check.outputs.ready == 'true'
         uses: shorebirdtech/setup-shorebird@v1
@@ -58,7 +66,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.check.outputs.ready == 'true'
-        run: shorebird flutter pub get
+        run: flutter pub get
 
       - name: Publish Shorebird OTA Patch
         if: steps.check.outputs.ready == 'true'

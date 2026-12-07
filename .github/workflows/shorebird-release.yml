@@ -30,6 +30,13 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+          cache: true
+
       - name: Setup Shorebird
         uses: shorebirdtech/setup-shorebird@v1
         with:
@@ -45,8 +52,8 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git fetch origin main
             git checkout -B main origin/main
-            shorebird flutter pub get
-            shorebird flutter build apk --config-only
+            flutter pub get
+            flutter build apk --config-only
             shorebird init --display-name "KatsKlub" --force
             cat shorebird.yaml
             git add shorebird.yaml pubspec.yaml
@@ -60,7 +67,7 @@ jobs:
           fi
 
       - name: Install dependencies
-        run: shorebird flutter pub get
+        run: flutter pub get
 
       - name: Build Shorebird Android Release APK
         env:
