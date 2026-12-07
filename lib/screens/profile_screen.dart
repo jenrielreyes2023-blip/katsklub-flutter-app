@@ -539,7 +539,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 remoteUrl: remoteTheme.iconUrl(
                                   canClaim ? 'gift' : 'streak',
                                 ),
-                                size: 22,
+                                size: remoteTheme.headerIconSize,
                               ),
                               if (canClaim)
                                 Positioned(
@@ -565,30 +565,27 @@ class _ProfileScreenState extends State<ProfileScreen>
                         );
                       },
                     ),
-                  InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ShopScreen(),
+                  Builder(
+                    builder: (context) {
+                      final remoteTheme =
+                          context.watch<ThemeProvider>().remoteTheme;
+                      return IconButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const ShopScreen(),
+                            ),
+                          );
+                        },
+                        splashRadius: 20,
+                        tooltip: 'KatShop',
+                        icon: RemoteThemedIcon(
+                          fallbackAsset: 'assets/icons/3d/shop_store.webp',
+                          remoteUrl: remoteTheme.iconUrl('shop'),
+                          size: remoteTheme.headerIconSize,
                         ),
                       );
                     },
-                    child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: Center(
-                        child: SvgPicture.string(
-                          '<svg width="800" height="800" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12.0005 12c1.83.0 3.18-1.49 3-3.32L14.3405 2H9.67048l-.67 6.68C8.82048 10.51 10.1705 12 12.0005 12z" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.3108 12c2.02.0 3.5-1.64 3.3-3.65L21.3308 5.6C20.9708 3 19.9708 2 17.3508 2h-3.05L15.0008 9.01c.17 1.65 1.66 2.99 3.31 2.99z" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.64037 12c1.65.0 3.14-1.34 3.3-2.99L9.16037 6.8l.48-4.8h-3.05c-2.62.0-3.62 1-3.98 3.6l-.27 2.75c-.2 2.01 1.28 3.65 3.3 3.65z" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><g opacity=".4"><path d="M3.00977 11.2197v4.49c0 4.49 1.8 6.29 6.29 6.29H14.6898c4.49.0 6.29-1.8 6.29-6.29v-4.49" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 17C10.33 17 9.5 17.83 9.5 19.5V22h5V19.5c0-1.67-.83-2.5-2.5-2.5z" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>',
-                          width: 26,
-                          height: 26,
-                          colorFilter: const ColorFilter.mode(
-                            Color(0xFFFF7A45),
-                            BlendMode.srcIn,
-                          ),
-                        ),
-                      ),
-                    ),
                   ),
                   ValueListenableBuilder<int>(
                     valueListenable: FeedService.unreadNotificationsNotifier,
@@ -598,18 +595,25 @@ class _ProfileScreenState extends State<ProfileScreen>
                       return NotificationBellButton(
                         unreadNotifications: count,
                         remoteBellUrl: remoteTheme.iconUrl('bell'),
+                        iconSize: remoteTheme.headerIconSize,
                         onPressed: _openNotifications,
                       );
                     },
                   ),
                   if (isOwnProfile)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.more_horiz,
-                        color: Color(0xFFFF7A45),
-                        size: 24,
-                      ),
-                      onPressed: () => _showMenu(context),
+                    Builder(
+                      builder: (context) {
+                        final remoteTheme =
+                            context.watch<ThemeProvider>().remoteTheme;
+                        return IconButton(
+                          icon: Icon(
+                            Icons.more_horiz,
+                            color: remoteTheme.accentColor,
+                            size: 24,
+                          ),
+                          onPressed: () => _showMenu(context),
+                        );
+                      },
                     )
                   else if (widget.extraHeaderAction != null)
                     widget.extraHeaderAction!,
