@@ -188,32 +188,32 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
-    final cardWidth = math.min(320.w, screenWidth - 36.w);
+    final cardWidth = math.min(252.w, screenWidth - 68.w);
     final coverUrl = _resolveCoverUrl();
     final avatarUrl = _resolveAvatarUrl();
     final avatarFrame = _resolveAvatarFrame();
     final location = _resolveLocation();
     final fullName = _resolveFullName();
 
-    final coverHeight = 122.h;
-    final avatarRadius = 38.r;
+    final coverHeight = 86.h;
+    final avatarRadius = 28.r;
 
     return Container(
       width: cardWidth,
       decoration: BoxDecoration(
         color: const Color(0xFF141620),
-        borderRadius: BorderRadius.circular(24.r),
+        borderRadius: BorderRadius.circular(18.r),
         border: Border.all(
           color: widget.isRoomOwner
               ? const Color(0xFFFFB800).withValues(alpha: 0.35)
               : Colors.white.withValues(alpha: 0.14),
-          width: 1.2,
+          width: 1.0,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.6),
-            blurRadius: 28,
-            offset: const Offset(0, 14),
+            color: Colors.black.withValues(alpha: 0.58),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
           ),
         ],
       ),
@@ -264,16 +264,16 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
 
               // Top-left Charm Level Badge
               Positioned(
-                top: 10.h,
-                left: 12.w,
+                top: 8.h,
+                left: 8.w,
                 child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                  padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(14.r),
+                    borderRadius: BorderRadius.circular(12.r),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.15),
-                      width: 0.8,
+                      width: 0.7,
                     ),
                   ),
                   child: Row(
@@ -281,21 +281,21 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                     children: [
                       Image.asset(
                         widget.user.charmBadgeAsset,
-                        height: 18.h,
+                        height: 14.h,
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => Icon(
                           Icons.auto_awesome_rounded,
                           color: const Color(0xFFFFD166),
-                          size: 14.r,
+                          size: 11.r,
                         ),
                       ),
-                      SizedBox(width: 4.w),
+                      SizedBox(width: 3.w),
                       Text(
                         'Lv.${widget.user.charmLevel}',
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: Colors.white.withValues(alpha: 0.92),
-                          fontSize: 10.5.sp,
+                          fontSize: 9.sp,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -306,8 +306,8 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
 
               // Top-right Manage (optional) & Close buttons
               Positioned(
-                top: 10.h,
-                right: 10.w,
+                top: 8.h,
+                right: 8.w,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -319,7 +319,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                           widget.onMoreOptions?.call();
                         },
                       ),
-                      SizedBox(width: 6.w),
+                      SizedBox(width: 5.w),
                     ],
                     _buildCoverIconButton(
                       icon: Icons.close_rounded,
@@ -331,19 +331,19 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
 
               // Overlapping Avatar
               Positioned(
-                top: coverHeight - avatarRadius - 4.h,
+                top: coverHeight - avatarRadius - 3.h,
                 child: GestureDetector(
                   onTap: _openFullProfile,
                   child: Container(
-                    padding: EdgeInsets.all(3.r),
+                    padding: EdgeInsets.all(2.5.r),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: const Color(0xFF141620),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withValues(alpha: 0.45),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
                         ),
                       ],
                     ),
@@ -356,7 +356,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                         color: widget.isRoomOwner
                             ? const Color(0xFFFFB800)
                             : Colors.white.withValues(alpha: 0.25),
-                        width: widget.isRoomOwner ? 2.2 : 1.6,
+                        width: widget.isRoomOwner ? 1.8 : 1.4,
                       ),
                       initials: fullName.isNotEmpty ? fullName[0].toUpperCase() : '?',
                     ),
@@ -366,18 +366,18 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             ],
           ),
 
-          SizedBox(height: avatarRadius + 8.h),
+          SizedBox(height: avatarRadius + 6.h),
 
           // Name + Owner / Admin Badge
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 18.w),
+            padding: EdgeInsets.symmetric(horizontal: 14.w),
             child: GestureDetector(
               onTap: _openFullProfile,
               child: Wrap(
                 alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6.w,
-                runSpacing: 4.h,
+                spacing: 5.w,
+                runSpacing: 3.h,
                 children: [
                   Text(
                     fullName,
@@ -387,7 +387,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: Colors.white,
-                      fontSize: 17.5.sp,
+                      fontSize: 14.sp,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.2,
                     ),
@@ -412,27 +412,27 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
           ),
 
           if (widget.user.username.isNotEmpty) ...[
-            SizedBox(height: 2.h),
+            SizedBox(height: 1.5.h),
             Text(
               '@${widget.user.username}',
               style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.52),
-                fontSize: 12.sp,
+                color: Colors.white.withValues(alpha: 0.50),
+                fontSize: 10.5.sp,
                 fontWeight: FontWeight.w500,
               ),
             ),
           ],
 
           // Region / Location Row
-          SizedBox(height: 8.h),
+          SizedBox(height: 6.h),
           Container(
-            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.5.h),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(14.r),
+              borderRadius: BorderRadius.circular(12.r),
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.08),
-                width: 0.8,
+                width: 0.7,
               ),
             ),
             child: Row(
@@ -440,12 +440,12 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
               children: [
                 Icon(
                   Icons.location_on_rounded,
-                  size: 13.r,
+                  size: 11.r,
                   color: location.isNotEmpty
                       ? const Color(0xFFFF6B9D)
                       : Colors.white.withValues(alpha: 0.4),
                 ),
-                SizedBox(width: 4.w),
+                SizedBox(width: 3.w),
                 Flexible(
                   child: Text(
                     location.isNotEmpty ? location : 'Region not set',
@@ -454,9 +454,9 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: location.isNotEmpty
-                          ? Colors.white.withValues(alpha: 0.88)
-                          : Colors.white.withValues(alpha: 0.45),
-                      fontSize: 11.5.sp,
+                          ? Colors.white.withValues(alpha: 0.86)
+                          : Colors.white.withValues(alpha: 0.42),
+                      fontSize: 10.sp,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -465,18 +465,18 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             ),
           ),
 
-          SizedBox(height: 18.h),
+          SizedBox(height: 12.h),
 
           // Divider
           Divider(
             height: 1,
-            thickness: 0.8,
+            thickness: 0.7,
             color: Colors.white.withValues(alpha: 0.08),
           ),
 
           // Bottom Action Buttons
           Padding(
-            padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 16.h),
+            padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 12.h),
             child: widget.isMe ? _buildSelfActions() : _buildOtherUserActions(),
           ),
         ],
@@ -507,20 +507,20 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 30.w,
-        height: 30.w,
+        width: 24.w,
+        height: 24.w,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: Colors.black.withValues(alpha: 0.48),
           border: Border.all(
             color: Colors.white.withValues(alpha: 0.16),
-            width: 0.8,
+            width: 0.7,
           ),
         ),
         child: Icon(
           icon,
           color: Colors.white.withValues(alpha: 0.92),
-          size: 17.r,
+          size: 14.r,
         ),
       ),
     );
@@ -533,31 +533,31 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
     required Color textColor,
   }) {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 2.5.h),
+      padding: EdgeInsets.symmetric(horizontal: 5.5.w, vertical: 1.5.h),
       decoration: BoxDecoration(
         gradient: LinearGradient(colors: gradient),
-        borderRadius: BorderRadius.circular(10.r),
+        borderRadius: BorderRadius.circular(8.r),
         boxShadow: [
           BoxShadow(
             color: gradient.last.withValues(alpha: 0.35),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
+            blurRadius: 5,
+            offset: const Offset(0, 1.5),
           ),
         ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 11.r, color: textColor),
-          SizedBox(width: 3.w),
+          Icon(icon, size: 9.5.r, color: textColor),
+          SizedBox(width: 2.5.w),
           Text(
             label,
             style: TextStyle(
               fontFamily: 'SF Pro Rounded',
               color: textColor,
-              fontSize: 10.sp,
+              fontSize: 8.5.sp,
               fontWeight: FontWeight.w800,
-              letterSpacing: 0.2,
+              letterSpacing: 0.15,
             ),
           ),
         ],
@@ -581,7 +581,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             },
           ),
         ),
-        SizedBox(width: 10.w),
+        SizedBox(width: 8.w),
         // Send Gifts Button
         Expanded(
           child: _buildActionButton(
@@ -618,7 +618,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             },
           ),
         ),
-        SizedBox(width: 10.w),
+        SizedBox(width: 8.w),
         if (widget.isRoomOwner)
           Expanded(
             child: _buildActionButton(
@@ -659,27 +659,27 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        height: 42.h,
+        height: 33.h,
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: gradient,
           ),
-          borderRadius: BorderRadius.circular(14.r),
+          borderRadius: BorderRadius.circular(11.r),
           boxShadow: [
             BoxShadow(
-              color: shadowColor.withValues(alpha: 0.34),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+              color: shadowColor.withValues(alpha: 0.30),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
             ),
           ],
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: Colors.white, size: 17.r),
-            SizedBox(width: 6.w),
+            Icon(icon, color: Colors.white, size: 13.5.r),
+            SizedBox(width: 4.5.w),
             Flexible(
               child: Text(
                 label,
@@ -688,7 +688,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                 style: TextStyle(
                   fontFamily: 'SF Pro Rounded',
                   color: Colors.white,
-                  fontSize: 13.sp,
+                  fontSize: 11.sp,
                   fontWeight: FontWeight.w700,
                 ),
               ),
