@@ -661,8 +661,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                                   Theme.of(context).brightness == Brightness.dark
                                       ? const Color(0xFF9CA3AF)
                                       : const Color(0xFF6B7280),
-                              showSelectedLabels: false,
-                              showUnselectedLabels: false,
+                              showSelectedLabels: true,
+                              showUnselectedLabels: true,
+                              selectedFontSize: 10.5,
+                              unselectedFontSize: 10.5,
+                              selectedLabelStyle: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                height: 1.2,
+                              ),
+                              unselectedLabelStyle: const TextStyle(
+                                fontWeight: FontWeight.w500,
+                                height: 1.2,
+                              ),
                               items: [
                                 const BottomNavigationBarItem(
                                   icon: _HomeNavIcon(),
@@ -672,7 +682,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                                 const BottomNavigationBarItem(
                                   icon: _FeedNavIcon(),
                                   activeIcon: _FeedNavIcon(isSelected: true),
-                                  label: 'Feed',
+                                  label: 'Discover',
                                 ),
                                 const BottomNavigationBarItem(
                                   icon: _PostNavIcon(),
@@ -690,7 +700,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                                     user: _currentUser,
                                     isSelected: true,
                                   ),
-                                  label: 'Profile',
+                                  label: 'Me',
                                 ),
                               ],
                             ),
