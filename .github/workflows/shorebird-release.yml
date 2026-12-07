@@ -75,6 +75,7 @@ jobs:
         run: |
           shorebird release android \
             --artifact apk \
+            --target-platform android-arm64 \
             -- --no-tree-shake-icons --android-skip-build-dependency-validation
 
       - name: Locate Built APK
