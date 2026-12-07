@@ -64,11 +64,14 @@ class StoryAvatar extends StatelessWidget {
                   ),
                   if (showSnowCap)
                     Positioned(
-                      top: -4.h,
-                      left: 5.w,
-                      right: 5.w,
+                      top: -3.h,
+                      left: 4.w,
+                      right: 4.w,
                       child: IgnorePointer(
-                        child: SnowCapOverlay(height: 15.h),
+                        child: SnowCapOverlay(
+                          height: 14.h,
+                          seed: '${label}_$initials',
+                        ),
                       ),
                     ),
                   if (showPlus)

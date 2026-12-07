@@ -1919,12 +1919,16 @@ class _MessagesScreenState extends State<MessagesScreen>
                               ),
                             ),
                             if (showSnowCap)
-                              const Positioned(
+                              Positioned(
                                 top: -5,
-                                left: 6,
-                                right: 6,
+                                left: 4,
+                                right: 4,
                                 child: IgnorePointer(
-                                  child: SnowCapOverlay(height: 11),
+                                  child: SnowCapOverlay(
+                                    height: 11,
+                                    seed: 'own_${_currentUser?.id ?? 0}_${ownNote.text}',
+                                    isPill: true,
+                                  ),
                                 ),
                               ),
                           ],
@@ -1934,12 +1938,15 @@ class _MessagesScreenState extends State<MessagesScreen>
                   )
                 else ...[
                   if (showSnowCap)
-                    const Positioned(
+                    Positioned(
                       top: 6,
-                      left: 10,
-                      right: 10,
+                      left: 8,
+                      right: 8,
                       child: IgnorePointer(
-                        child: SnowCapOverlay(height: 14),
+                        child: SnowCapOverlay(
+                          height: 14,
+                          seed: 'own_avatar_${_currentUser?.id ?? 0}',
+                        ),
                       ),
                     ),
                   Positioned(
@@ -2118,12 +2125,16 @@ class _MessagesScreenState extends State<MessagesScreen>
                             ),
                           ),
                           if (showSnowCap)
-                            const Positioned(
+                            Positioned(
                               top: -5,
-                              left: 6,
-                              right: 6,
+                              left: 4,
+                              right: 4,
                               child: IgnorePointer(
-                                child: SnowCapOverlay(height: 11),
+                                child: SnowCapOverlay(
+                                  height: 11,
+                                  seed: '${note.userId}_${note.username}_${note.text}',
+                                  isPill: true,
+                                ),
                               ),
                             ),
                         ],
