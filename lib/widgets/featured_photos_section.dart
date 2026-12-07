@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -47,7 +48,8 @@ String _mimeFromPath(String path) {
 Future<String> _fileToDataUrl(File file) async {
   final bytes = await file.readAsBytes();
   final mime = _mimeFromPath(file.path);
-  return 'data:$mime;base64,${base64Encode(bytes)}';
+  final encoded = await Isolate.run(() => base64Encode(bytes));
+  return 'data:$mime;base64,$encoded';
 }
 
 Widget _buildFeaturedImage(

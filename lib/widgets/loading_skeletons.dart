@@ -17,8 +17,13 @@ class _SkeletonPulseState extends State<SkeletonPulse>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1350),
-  )..repeat();
+    duration: const Duration(milliseconds: 950),
+  )..repeat(reverse: true);
+
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.45,
+    end: 1.0,
+  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
 
   @override
   void dispose() {
@@ -28,54 +33,10 @@ class _SkeletonPulseState extends State<SkeletonPulse>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final gradientColors = isDark
-        ? const <Color>[
-            Color(0xFF2D2E30),
-            Color(0xFF3E4042),
-            Color(0xFF2D2E30),
-          ]
-        : const <Color>[
-            Color(0xFFE6EBF2),
-            Color(0xFFF9FAFB),
-            Color(0xFFE6EBF2),
-          ];
-
-    return AnimatedBuilder(
-      animation: _controller,
+    return FadeTransition(
+      opacity: _opacity,
       child: widget.child,
-      builder: (context, child) {
-        return ShaderMask(
-          blendMode: BlendMode.srcATop,
-          shaderCallback: (bounds) {
-            final width = bounds.width <= 0 ? 1.0 : bounds.width;
-            return LinearGradient(
-              colors: gradientColors,
-              stops: const <double>[0.22, 0.5, 0.78],
-              begin: const Alignment(-1.0, -1.0),
-              end: const Alignment(1.0, 1.0),
-              transform: _SlidingGradientTransform(_controller.value),
-            ).createShader(
-              Rect.fromLTWH(0, 0, width, bounds.height <= 0 ? 1.0 : bounds.height),
-            );
-          },
-          child: child,
-        );
-      },
     );
-  }
-}
-
-class _SlidingGradientTransform extends GradientTransform {
-  const _SlidingGradientTransform(this.slidePercent);
-
-  final double slidePercent;
-
-  @override
-  Matrix4 transform(Rect bounds, {TextDirection? textDirection}) {
-    final double xTranslation = bounds.width * (slidePercent * 2 - 1);
-    final double yTranslation = bounds.width * (slidePercent * 2 - 1) * 0.45;
-    return Matrix4.translationValues(xTranslation, yTranslation, 0);
   }
 }
 

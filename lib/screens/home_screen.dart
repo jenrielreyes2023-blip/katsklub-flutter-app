@@ -43,6 +43,7 @@ class HomeScreen extends StatefulWidget {
     required this.user,
     required this.refreshToken,
     required this.onLogout,
+    this.isTabActive = true,
     this.onOpenCurrentUserProfile,
     this.onOpenUserProfile,
     super.key,
@@ -51,6 +52,7 @@ class HomeScreen extends StatefulWidget {
   final User user;
   final int refreshToken;
   final Future<void> Function() onLogout;
+  final bool isTabActive;
   final VoidCallback? onOpenCurrentUserProfile;
   final ValueChanged<String>? onOpenUserProfile;
 
@@ -97,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen>
   final ValueNotifier<bool> _isMediaClampingNotifier = ValueNotifier<bool>(false);
   final Set<String> _prefetchedPostImages = <String>{};
   int _feedLoadGeneration = 0;
+  double _lastTotalHeaderHeight = _homeHeaderHeight;
 
   List<User> _suggestions = const [];
   final Set<String> _followingUsernames = <String>{};
@@ -117,7 +120,7 @@ class _HomeScreenState extends State<HomeScreen>
     _scrollController.addListener(_handleScroll);
     _mediaSnapCoordinator = MediaPostSnapCoordinator(
       controller: _scrollController,
-      topInsetBuilder: () => _homeHeaderHeight,
+      topInsetBuilder: () => _lastTotalHeaderHeight,
       hardClampEnabled: true,
       onClampStateChanged: _handleClampStateChanged,
     );
@@ -180,21 +183,19 @@ class _HomeScreenState extends State<HomeScreen>
             : 'none';
     _prefetchedPostImages.clear();
     _mediaSnapCoordinator.clearKeys();
-    setState(() {
-      _posts = [];
-      _promotions = [];
-      _pendingNewPosts = [];
-      _storyGroups = [];
-      _ownStories = [];
-      _suggestions = [];
-      _followingUsernames.clear();
-      _isInitialLoading = true;
-      _hasLoadedInitialContent = false;
-      _hasLoadedNetworkFeed = false;
-      _nextOffset = 0;
-      _hasMore = true;
-      _isLoadingMore = false;
-    });
+    _posts = [];
+    _promotions = [];
+    _pendingNewPosts = [];
+    _storyGroups = [];
+    _ownStories = [];
+    _suggestions = [];
+    _followingUsernames.clear();
+    _isInitialLoading = true;
+    _hasLoadedInitialContent = false;
+    _hasLoadedNetworkFeed = false;
+    _nextOffset = 0;
+    _hasMore = true;
+    _isLoadingMore = false;
 
     _loadHomeFeed();
     _loadSuggestions();
@@ -587,6 +588,7 @@ class _HomeScreenState extends State<HomeScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final statusBarHeight = MediaQuery.paddingOf(context).top;
     final totalHeaderHeight = statusBarHeight + _homeHeaderHeight.h;
+    _lastTotalHeaderHeight = totalHeaderHeight;
     final posts = _homePosts(_posts);
 
     return ColoredBox(
@@ -1181,12 +1183,13 @@ class _HomeScreenState extends State<HomeScreen>
       onShare: _showSharePlaceholder,
       onBookmark: _toggleBookmark,
       isHomeFeed: true,
+      autoplayVideos: widget.isTabActive,
       onOpenVoiceRoom: _openVoiceRoom,
     );
   }
 
   Future<void> _openVoiceRoom(VoiceRoom room) async {
-    await VoiceRoomPinScreen.tryOpen(context, room, widget.user);
+    await VoiceRoomPinScreen.tryOpen(context, room, _currentUser);
   }
 
   Future<void> _openRepostComposer(Post post) async {
@@ -1263,14 +1266,21 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _deletePost(Post post) async {
-    await _feedService.deletePost(post.id);
-    if (!mounted) return;
-    setState(() {
-      _posts = _posts.where((item) => item.id != post.id).toList();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Post successfully deleted.')),
-    );
+    try {
+      await _feedService.deletePost(post.id);
+      if (!mounted) return;
+      setState(() {
+        _posts = _posts.where((item) => item.id != post.id).toList();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Post successfully deleted.')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to delete post.')),
+      );
+    }
   }
 
   Future<void> _hidePost(Post post) async {
@@ -1303,7 +1313,7 @@ class _HomeScreenState extends State<HomeScreen>
         builder: (_) => PostDetailScreen(
           postId: post.id,
           initialPost: post,
-          currentUser: widget.user,
+          currentUser: _currentUser,
           onOpenCurrentUserProfile: widget.onOpenCurrentUserProfile,
           onOpenUserProfile: widget.onOpenUserProfile,
         ),
@@ -1321,7 +1331,7 @@ class _HomeScreenState extends State<HomeScreen>
             imageUrls: post.imageUrls,
             initialIndex: index,
             post: post,
-            currentUser: widget.user,
+            currentUser: _currentUser,
             postId: post.id,
             uploaderName: post.authorFullName,
             createdAt: post.createdAt,
@@ -1356,7 +1366,7 @@ class _HomeScreenState extends State<HomeScreen>
           imageUrls: post.imageUrls,
           initialIndex: index,
           post: post,
-          currentUser: widget.user,
+          currentUser: _currentUser,
           postId: post.id,
           uploaderName: post.authorFullName,
           createdAt: post.createdAt,
@@ -1395,7 +1405,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   bool _isCurrentUser(String username) {
-    final currentUsername = widget.user.username?.trim().toLowerCase() ?? '';
+    final currentUsername = _currentUser.username?.trim().toLowerCase() ?? '';
     return currentUsername.isNotEmpty &&
         username.trim().toLowerCase() == currentUsername;
   }
@@ -1422,7 +1432,7 @@ class _HomeScreenState extends State<HomeScreen>
       barrierColor: Colors.black.withValues(alpha: 0.55),
       isScrollControlled: true,
       builder: (context) => _HomeMenuSheet(
-        user: widget.user,
+        user: _currentUser,
         onLogout: widget.onLogout,
         onPlaceholder: _showMenuPlaceholder,
       ),
@@ -1444,7 +1454,7 @@ class _HomeScreenState extends State<HomeScreen>
     SharePostSheet.show(
       context,
       post: post,
-      currentUser: widget.user,
+      currentUser: _currentUser,
     );
   }
 

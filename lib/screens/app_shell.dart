@@ -483,6 +483,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         key: const PageStorageKey<String>('home-tab'),
         user: _currentUser,
         refreshToken: _feedRefreshToken,
+        isTabActive: _selectedIndex == 0,
         onLogout: widget.onLogout,
         onOpenCurrentUserProfile: _openProfileTab,
         onOpenUserProfile: _openUserProfile,
