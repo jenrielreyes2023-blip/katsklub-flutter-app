@@ -33,6 +33,8 @@ import 'bookmarks_screen.dart';
 import 'game_room_screen.dart';
 import 'wallet_screen.dart';
 import 'youtube_search_screen.dart';
+import 'package:provider/provider.dart';
+import '../providers/theme_provider.dart';
 import '../services/promotions_service.dart';
 import '../models/voice_room.dart';
 import 'voice_room/voice_room_pin_screen.dart';
@@ -581,6 +583,8 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final headerBgColor = remoteTheme.headerBackground(isDark);
     final statusBarHeight = MediaQuery.paddingOf(context).top;
     final totalHeaderHeight = statusBarHeight + _homeHeaderHeight.h;
     _lastTotalHeaderHeight = totalHeaderHeight;
@@ -649,7 +653,7 @@ class _HomeScreenState extends State<HomeScreen>
               },
               child: RepaintBoundary(
                 child: Material(
-                  color: Theme.of(context).colorScheme.surface,
+                  color: headerBgColor,
                   child: SizedBox(
                     height: _homeHeaderHeight.h,
                     child: KatsTopBar(
@@ -670,7 +674,7 @@ class _HomeScreenState extends State<HomeScreen>
             right: 0,
             height: statusBarHeight,
             child: Material(
-              color: Theme.of(context).colorScheme.surface,
+              color: headerBgColor,
               elevation: 0,
               child: const SizedBox.expand(),
             ),

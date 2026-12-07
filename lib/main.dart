@@ -201,6 +201,7 @@ class _KatsKlubAppState extends State<KatsKlubApp> {
               return scaled <= 0 ? fontSize.toDouble() : scaled.toDouble();
             },
             builder: (context, child) {
+              final remoteTheme = themeProvider.remoteTheme;
               return MaterialApp(
                 navigatorKey: UpdateChecker.navigatorKey,
                 navigatorObservers: [appRouteObserver],
@@ -217,8 +218,8 @@ class _KatsKlubAppState extends State<KatsKlubApp> {
                     'EmojiOne Color',
                   ],
                   colorScheme: ColorScheme.fromSeed(
-                    seedColor: const Color(0xFFFF7A59),
-                    primary: const Color(0xFFFF7A59),
+                    seedColor: remoteTheme.primaryColor,
+                    primary: remoteTheme.primaryColor,
                     secondary: const Color(0xFF111827),
                     surface: Colors.white,
                     onSurface: const Color(0xFF1C1E21),
@@ -318,8 +319,8 @@ class _KatsKlubAppState extends State<KatsKlubApp> {
                     'EmojiOne Color',
                   ],
                   colorScheme: ColorScheme.fromSeed(
-                    seedColor: const Color(0xFFFF7A59),
-                    primary: const Color(0xFFFF7A59),
+                    seedColor: remoteTheme.primaryColor,
+                    primary: remoteTheme.primaryColor,
                     secondary: const Color(0xFFE5E7EB),
                     surface: const Color(0xFF18191A),
                     onSurface: Colors.white,

@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import 'shop_screen.dart';
 import '../services/promotions_service.dart';
+import '../widgets/admin_remote_theme_tab.dart';
 
 class _AdminAchievementOption {
   const _AdminAchievementOption({required this.key, required this.label});
@@ -147,8 +148,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   @override
   void initState() {
     super.initState();
-    // 7 Tabs: Stats, Users, Posts, Flags, Services, Shop, Ads & Promo
-    _tabController = TabController(length: 7, vsync: this);
+    // 8 Tabs: Stats, Users, Posts, Flags, Services, Shop, Ads & Promo, Themes
+    _tabController = TabController(length: 8, vsync: this);
     _tabController.addListener(_handleTabSelection);
 
     // Initial loads
@@ -1645,6 +1646,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             Tab(icon: Icon(Icons.cloud_sync_outlined), text: 'Services'),
             Tab(icon: Icon(Icons.shopping_bag_outlined), text: 'Shop'),
             Tab(icon: Icon(Icons.campaign_outlined), text: 'Ads & Promo'),
+            Tab(icon: Icon(Icons.palette_outlined), text: 'Themes'),
           ],
         ),
         leading: IconButton(
@@ -1682,6 +1684,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           _buildServicesTab(),
           _buildShopTab(),
           _buildPromotionsTab(),
+          AdminRemoteThemeTab(getToken: _getToken),
         ],
       ),
     );

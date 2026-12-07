@@ -2,10 +2,12 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:provider/provider.dart';
 
 import '../config/api_config.dart';
 import '../models/user.dart';
+import '../providers/theme_provider.dart';
+import '../widgets/remote_themed_icon.dart';
 import '../services/feed_service.dart';
 import '../services/normal_video_overlay_controller.dart';
 import '../services/normal_video_playback_session.dart';
@@ -528,6 +530,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     ];
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
 
     final systemUiStyle = normalVideoOverlayController.isOpen
         ? const SystemUiOverlayStyle(
@@ -637,7 +640,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                   : RepaintBoundary(
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: remoteTheme.headerBackground(isDark),
                           border: Border(
                             top: BorderSide(
                               color: Theme.of(context).brightness == Brightness.dark
@@ -653,7 +656,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                           type: BottomNavigationBarType.fixed,
                           backgroundColor: Colors.transparent,
                           elevation: 0,
-                          selectedItemColor: const Color(0xFFFF7A45),
+                          selectedItemColor: remoteTheme.navSelectedColor,
                           unselectedItemColor:
                               Theme.of(context).brightness == Brightness.dark
                                   ? const Color(0xFF9CA3AF)
@@ -710,16 +713,14 @@ class _HomeNavIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
+    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
 
     return RepaintBoundary(
-      child: SvgPicture.string(
-        _svg,
-        width: 26,
-        height: 26,
-        colorFilter: ColorFilter.mode(
-          iconTheme.color ?? const Color(0xFF6B7280),
-          BlendMode.srcIn,
-        ),
+      child: RemoteThemedSvgIcon(
+        fallbackSvg: _svg,
+        remoteUrl: remoteTheme.iconUrl('nav_home'),
+        size: 26,
+        color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
     );
   }
@@ -736,16 +737,14 @@ class _FeedNavIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
+    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
 
     return RepaintBoundary(
-      child: SvgPicture.string(
-        _svg,
-        width: 26,
-        height: 26,
-        colorFilter: ColorFilter.mode(
-          iconTheme.color ?? const Color(0xFF6B7280),
-          BlendMode.srcIn,
-        ),
+      child: RemoteThemedSvgIcon(
+        fallbackSvg: _svg,
+        remoteUrl: remoteTheme.iconUrl('nav_discover'),
+        size: 26,
+        color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
     );
   }
@@ -762,15 +761,13 @@ class _MessagesNavIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
+    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
 
-    final icon = SvgPicture.string(
-      _svg,
-      width: 26,
-      height: 26,
-      colorFilter: ColorFilter.mode(
-        iconTheme.color ?? const Color(0xFF6B7280),
-        BlendMode.srcIn,
-      ),
+    final icon = RemoteThemedSvgIcon(
+      fallbackSvg: _svg,
+      remoteUrl: remoteTheme.iconUrl('nav_messages'),
+      size: 26,
+      color: iconTheme.color ?? const Color(0xFF6B7280),
     );
 
     return RepaintBoundary(
@@ -835,16 +832,14 @@ class _PostNavIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
+    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
 
     return RepaintBoundary(
-      child: SvgPicture.string(
-        _svg,
-        width: 26,
-        height: 26,
-        colorFilter: ColorFilter.mode(
-          iconTheme.color ?? const Color(0xFF6B7280),
-          BlendMode.srcIn,
-        ),
+      child: RemoteThemedSvgIcon(
+        fallbackSvg: _svg,
+        remoteUrl: remoteTheme.iconUrl('nav_post'),
+        size: 26,
+        color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
     );
   }
@@ -862,9 +857,10 @@ class _ProfileNavIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
     final avatarUrl = user.avatarUrl?.trim() ?? '';
     final borderColor = isSelected
-        ? const Color(0xFFFF7A45)
+        ? remoteTheme.navSelectedColor
         : (isDark ? const Color(0xFF4B5563) : const Color(0xFFD1D5DB));
 
     return RepaintBoundary(

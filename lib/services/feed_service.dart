@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import '../config/api_config.dart';
+import '../providers/theme_provider.dart';
 import '../models/post.dart';
 import '../models/post_comment.dart';
 import '../models/story.dart';
@@ -1346,6 +1347,10 @@ class FeedService {
 
     socket.on('bubble-skins:updated', (_) {
       unawaited(DynamicBubbleSkinStore.refresh(force: true));
+    });
+
+    socket.on('app:theme-updated', (payload) {
+      ThemeProvider.applyRemoteThemePayload(payload);
     });
 
     socket.on('user:bubble-theme-updated', (payload) async {
