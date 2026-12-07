@@ -65,7 +65,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen>
     with AutomaticKeepAliveClientMixin {
   static const double _homeHeaderHeight = 42;
-  double get _storiesRowHeight => 64.w + 2.h + 14.sp;
+  double get _storiesRowHeight => 54.w + 4.h + 18.sp + 12.h + 6.h;
   static const Duration _homeHeaderAnimationDuration =
       Duration(milliseconds: 180);
 
@@ -95,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen>
   StreamSubscription<ProfileStatsChange>? _profileStatsSubscription;
   StreamSubscription<void>? _postcardThemesResetSubscription;
   StreamSubscription<void>? _storyCreatedSubscription;
+  StreamSubscription<String>? _storyViewedSubscription;
 
   bool _isHomeMenuOpen = false;
   final ValueNotifier<bool> _isHeaderVisibleNotifier = ValueNotifier<bool>(true);
@@ -219,6 +220,7 @@ class _HomeScreenState extends State<HomeScreen>
     _profileStatsSubscription?.cancel();
     _postcardThemesResetSubscription?.cancel();
     _storyCreatedSubscription?.cancel();
+    _storyViewedSubscription?.cancel();
     FeedService.unreadNotificationsNotifier
         .removeListener(_handleUnreadNotificationsChanged);
     super.dispose();
@@ -241,6 +243,8 @@ class _HomeScreenState extends State<HomeScreen>
         .listen((_) => _clearAllPostcardThemes());
     _storyCreatedSubscription = FeedService.storyCreatedStream
         .listen((_) => _loadHomeFeed());
+    _storyViewedSubscription = FeedService.storyViewedStream
+        .listen(_markStoryViewed);
     FeedService.unreadNotificationsNotifier
         .addListener(_handleUnreadNotificationsChanged);
   }
@@ -1115,6 +1119,40 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  void _markStoryViewed(String storyId) {
+    if (!mounted || storyId.isEmpty) return;
+    var changed = false;
+    final updatedGroups = _storyGroups.map((group) {
+      var groupChanged = false;
+      final updated = group.map((story) {
+        if (story.id == storyId && !story.hasViewed) {
+          groupChanged = true;
+          changed = true;
+          return story.copyWith(hasViewed: true);
+        }
+        return story;
+      }).toList();
+      return groupChanged ? updated : group;
+    }).toList();
+
+    if (!changed) return;
+
+    // Move fully-seen groups to the end while preserving relative recency
+    final unseen = <List<Story>>[];
+    final seen = <List<Story>>[];
+    for (final g in updatedGroups) {
+      if (g.every((s) => s.hasViewed)) {
+        seen.add(g);
+      } else {
+        unseen.add(g);
+      }
+    }
+
+    setState(() {
+      _storyGroups = [...unseen, ...seen];
+    });
+  }
+
   List<List<Story>> _buildStoryGroups(List<Story> stories) {
     final groups = <String, List<Story>>{};
 
@@ -1133,11 +1171,26 @@ class _HomeScreenState extends State<HomeScreen>
       groups.putIfAbsent(key, () => []).add(story);
     }
 
-    return groups.values.toList();
+    // Backend returns newest-first (DESC) so user group insertion order is already
+    // newest-activity-first, but within each user's group we reverse to play
+    // oldest -> newest chronologically.
+    final unseen = <List<Story>>[];
+    final seen = <List<Story>>[];
+    for (final group in groups.values) {
+      final chronological = group.reversed.toList();
+      if (chronological.every((s) => s.hasViewed)) {
+        seen.add(chronological);
+      } else {
+        unseen.add(chronological);
+      }
+    }
+
+    return [...unseen, ...seen];
   }
 
   List<Story> _getOwnStories(List<Story> stories) {
-    return stories.where((s) => s.ownedByMe).toList();
+    // Play own stories chronologically (oldest -> newest)
+    return stories.where((s) => s.ownedByMe).toList().reversed.toList();
   }
 
   List<Post> _homePosts(List<Post> posts) {
@@ -1501,27 +1554,25 @@ class _HomeScreenState extends State<HomeScreen>
   List<List<Story>> _buildViewerGroups() {
     final groups = <List<Story>>[];
 
-    // Add own stories as first group if available
+    // Pass shallow copies so StoryViewerScreen deletion never mutates HomeScreen state in-place
     if (_ownStories.isNotEmpty) {
-      groups.add(_ownStories);
+      groups.add(List<Story>.from(_ownStories));
     }
 
-    // Add other users' story groups
-    groups.addAll(_storyGroups);
+    for (final group in _storyGroups) {
+      groups.add(List<Story>.from(group));
+    }
 
     return groups;
   }
 
   Future<void> _openCreateStory() async {
-    final created = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => CreateStoryScreen(user: _currentUser),
       ),
     );
-    if (!mounted) return;
-    if (created == true) {
-      _loadHomeFeed();
-    }
+    // FeedService.storyCreatedStream already triggers _loadHomeFeed() once when a story is created.
   }
 
   Widget _buildSuggestionsRail() {
@@ -1797,7 +1848,7 @@ class _StoriesRowState extends State<_StoriesRow>
     final hasOwnStories = widget.ownStories.isNotEmpty;
     final topPadding = 12.h;
     final bottomPadding = 6.h;
-    final rowHeight = 54.w + 4.h + 14.sp + topPadding + bottomPadding;
+    final rowHeight = 54.w + 4.h + 18.sp + topPadding + bottomPadding;
 
     return SizedBox(
       height: rowHeight,
@@ -1831,6 +1882,9 @@ class _StoriesRowState extends State<_StoriesRow>
 
           final group = widget.storyGroups[index - 1];
           final firstStory = group.first;
+          final isSeen = group.every((s) => s.hasViewed);
+          final firstUnseenIdx = group.indexWhere((s) => !s.hasViewed);
+          final startStoryIdx = firstUnseenIdx >= 0 ? firstUnseenIdx : 0;
           // Group index in viewer: if own stories exist, they're at index 0,
           // so other users start at index 1
           final viewerGroupIndex = hasOwnStories ? index : index - 1;
@@ -1841,7 +1895,8 @@ class _StoriesRowState extends State<_StoriesRow>
             avatarUrl: firstStory.authorAvatarUrl,
             avatarFrame: firstStory.authorAvatarFrame,
             isAdmin: firstStory.authorIsAdmin,
-            onTap: () => widget.onStoryTap(viewerGroupIndex, 0),
+            isSeen: isSeen,
+            onTap: () => widget.onStoryTap(viewerGroupIndex, startStoryIdx),
           );
         },
       ),
@@ -1886,6 +1941,7 @@ class _OwnStoryAvatar extends StatelessWidget {
           avatarFrame: effectiveFrame ?? 'none',
           isAdmin: user.isAdmin,
           isOwnStory: true,
+          hasActiveStory: hasStories,
           showPlus: true,
           onTap: onOpenViewer ?? onCreateStory,
           onPlusTap: onCreateStory,

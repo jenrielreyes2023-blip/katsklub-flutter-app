@@ -752,6 +752,8 @@ class FeedService {
       StreamController<void>.broadcast();
   static final StreamController<void> _storyCreatedController =
       StreamController<void>.broadcast();
+  static final StreamController<String> _storyViewedController =
+      StreamController<String>.broadcast();
   static final StreamController<DirectMessageEvent> _dmMessageController =
       StreamController<DirectMessageEvent>.broadcast();
   static final StreamController<MessageThread> _dmThreadUpdatedController =
@@ -844,6 +846,7 @@ class FeedService {
   static Stream<void> get postcardThemesResetStream =>
       _postcardThemesResetController.stream;
   static Stream<void> get storyCreatedStream => _storyCreatedController.stream;
+  static Stream<String> get storyViewedStream => _storyViewedController.stream;
   static Stream<DirectMessageEvent> get dmMessageStream =>
       _dmMessageController.stream;
   static Stream<MessageThread> get dmThreadUpdatedStream =>
@@ -888,6 +891,13 @@ class FeedService {
 
   static void notifyStoryCreated() {
     _storyCreatedController.add(null);
+  }
+
+  static void notifyStoryViewed(String storyId) {
+    final cleanId = storyId.trim();
+    if (cleanId.isNotEmpty) {
+      _storyViewedController.add(cleanId);
+    }
   }
 
   static void notifyPostDeleted(String postId) {
@@ -2587,6 +2597,7 @@ class FeedService {
   }
 
   Future<bool> recordStoryView(String storyId) async {
+    notifyStoryViewed(storyId);
     final data = await _authenticatedPost('/api/stories/$storyId/view');
     return data['ok'] == true;
   }

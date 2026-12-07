@@ -13,6 +13,8 @@ class StoryAvatar extends StatelessWidget {
     this.avatarFrame,
     this.isAdmin = false,
     this.isOwnStory = false,
+    this.hasActiveStory = true,
+    this.isSeen = false,
     this.showPlus = false,
     this.onTap,
     this.onPlusTap,
@@ -25,21 +27,49 @@ class StoryAvatar extends StatelessWidget {
   final String? avatarFrame;
   final bool isAdmin;
   final bool isOwnStory;
+  final bool hasActiveStory;
+  final bool isSeen;
   final bool showPlus;
   final VoidCallback? onTap;
   final VoidCallback? onPlusTap;
 
   @override
   Widget build(BuildContext context) {
-    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
-    final showSnowCap = remoteTheme.ambientEffect == 'snow';
-    final gradient = LinearGradient(
-      colors: isOwnStory
-          ? const [Color(0xFF2563EB), Color(0xFF06B6D4)]
-          : showSnowCap
-              ? const [Color(0xFFEF4444), Color(0xFF16A34A)]
-              : const [Color(0xFFF97316), Color(0xFFEC4899)],
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final showSnowCap = context.select<ThemeProvider, bool>(
+      (p) => p.remoteTheme.ambientEffect == 'snow',
     );
+    final Gradient? gradient;
+    if (!hasActiveStory) {
+      gradient = null;
+    } else if (isSeen) {
+      gradient = LinearGradient(
+        colors: isDark
+            ? const [Color(0xFF4B5563), Color(0xFF374151)]
+            : const [Color(0xFFD1D5DB), Color(0xFF9CA3AF)],
+      );
+    } else if (isOwnStory) {
+      gradient = const LinearGradient(
+        colors: [Color(0xFF2563EB), Color(0xFF06B6D4)],
+      );
+    } else if (showSnowCap) {
+      gradient = const LinearGradient(
+        colors: [Color(0xFFEF4444), Color(0xFF16A34A)],
+      );
+    } else {
+      gradient = const LinearGradient(
+        colors: [Color(0xFFF97316), Color(0xFFEC4899)],
+      );
+    }
+
+    final inactiveBorder = !hasActiveStory
+        ? Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.16)
+                : const Color(0xFFD1D5DB),
+            width: 1.5.w,
+          )
+        : null;
 
     return RepaintBoundary(
       child: InkWell(
@@ -61,6 +91,7 @@ class StoryAvatar extends StatelessWidget {
                     isAdmin: isOwnStory && isAdmin,
                     isCurrentUser: isOwnStory,
                     storyRingGradient: gradient,
+                    border: inactiveBorder,
                   ),
                   if (showSnowCap)
                     Positioned(

@@ -21,6 +21,7 @@ class Story {
     this.viewCount = 0,
     this.reactionCount = 0,
     this.hasReacted = false,
+    this.hasViewed = false,
     this.authorAvatarFrame,
     this.authorIsAdmin = false,
   });
@@ -46,6 +47,7 @@ class Story {
   final int viewCount;
   final int reactionCount;
   final bool hasReacted;
+  final bool hasViewed;
   final String? authorAvatarFrame;
   final bool authorIsAdmin;
 
@@ -53,6 +55,7 @@ class Story {
     int? viewCount,
     int? reactionCount,
     bool? hasReacted,
+    bool? hasViewed,
     String? authorAvatarFrame,
     bool? authorIsAdmin,
   }) {
@@ -78,6 +81,7 @@ class Story {
       viewCount: viewCount ?? this.viewCount,
       reactionCount: reactionCount ?? this.reactionCount,
       hasReacted: hasReacted ?? this.hasReacted,
+      hasViewed: hasViewed ?? this.hasViewed,
       authorAvatarFrame: authorAvatarFrame ?? this.authorAvatarFrame,
       authorIsAdmin: authorIsAdmin ?? this.authorIsAdmin,
     );
@@ -114,6 +118,7 @@ class Story {
       viewCount: json['viewCount'] is int ? json['viewCount'] as int : int.tryParse(json['viewCount']?.toString() ?? '') ?? 0,
       reactionCount: json['reactionCount'] is int ? json['reactionCount'] as int : int.tryParse(json['reactionCount']?.toString() ?? '') ?? 0,
       hasReacted: json['hasReacted'] == true || json['has_reacted'] == true,
+      hasViewed: json['hasViewed'] == true || json['has_viewed'] == true,
       authorAvatarFrame: _readString(json['authorAvatarFrame']) ??
           _readString(json['avatarFrame']) ??
           _readString(json['avatar_frame']) ??
