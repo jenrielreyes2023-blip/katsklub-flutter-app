@@ -3203,6 +3203,19 @@ class FeedService {
         .toList();
   }
 
+  Future<List<Map<String, dynamic>>> loadTrendingHashtags({
+    int limit = 10,
+    bool forceRefresh = false,
+  }) async {
+    final query = forceRefresh ? 'limit=$limit&force=1' : 'limit=$limit';
+    final data = await _authenticatedGet('/api/hashtags/trending?$query');
+    final topics = data['topics'];
+    if (topics is! List) {
+      return const <Map<String, dynamic>>[];
+    }
+    return topics.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
   Future<HashtagFeedResult> loadHashtag(String tag) async {
     final cleanTag = tag.trim().replaceFirst(RegExp(r'^#'), '').toLowerCase();
     final encodedTag = Uri.encodeComponent(cleanTag);

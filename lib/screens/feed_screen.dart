@@ -64,6 +64,8 @@ class _FeedScreenState extends State<FeedScreen>
   Set<String> _followedUsernames = <String>{};
   Set<String> _followPendingUsernames = <String>{};
   List<User> _suggestedCreators = [];
+  List<TrendingTopic> _trendingTopics = [];
+  bool _hasLoadedTrendingTopics = false;
   bool _isLoadingSuggestions = false;
   List<User> _searchPeopleResults = [];
   List<HashtagResult> _searchHashtagResults = [];
@@ -108,6 +110,7 @@ class _FeedScreenState extends State<FeedScreen>
       _loadInitialFeed();
       _loadFollowedUsers();
       _loadSuggestedCreators();
+      _loadTrendingTopics();
     }
   }
 
@@ -277,6 +280,7 @@ class _FeedScreenState extends State<FeedScreen>
         _loadInitialFeed();
         _loadFollowedUsers();
         _loadSuggestedCreators();
+        _loadTrendingTopics(forceRefresh: true);
       }
       return;
     }
@@ -286,6 +290,7 @@ class _FeedScreenState extends State<FeedScreen>
       _loadInitialFeed();
       _loadFollowedUsers();
       _loadSuggestedCreators();
+      _loadTrendingTopics();
       return;
     }
 
@@ -436,6 +441,7 @@ class _FeedScreenState extends State<FeedScreen>
       await Future.wait([
         _loadSuggestedCreators(forceRefresh: true),
         _loadFollowedUsers(),
+        _loadTrendingTopics(forceRefresh: true),
       ]);
     } else {
       await Future.wait([
@@ -1188,7 +1194,48 @@ class _FeedScreenState extends State<FeedScreen>
     ),
   ];
 
+  Future<void> _loadTrendingTopics({bool forceRefresh = false}) async {
+    if (_hasLoadedTrendingTopics && !forceRefresh) return;
+    try {
+      final rawTopics = await _feedService.loadTrendingHashtags(
+        limit: 10,
+        forceRefresh: forceRefresh,
+      );
+      if (!mounted) return;
+      final parsed = rawTopics
+          .map((item) {
+            final tag = (item['tag'] ?? '').toString().trim();
+            if (tag.isEmpty) return null;
+            final postCount = (item['postCount'] is num)
+                ? (item['postCount'] as num).toInt()
+                : int.tryParse('${item['postCount'] ?? 0}') ?? 0;
+            final label = (item['postCountLabel'] ?? '').toString().trim();
+            final category = (item['category'] ?? 'Community · Trending')
+                .toString()
+                .trim();
+            return TrendingTopic(
+              tag: tag,
+              category: category.isEmpty ? 'Community · Trending' : category,
+              postCountLabel: label.isNotEmpty
+                  ? label
+                  : (postCount == 1 ? '1 post' : '$postCount posts'),
+            );
+          })
+          .whereType<TrendingTopic>()
+          .toList(growable: false);
+      setState(() {
+        _trendingTopics = parsed;
+        _hasLoadedTrendingTopics = true;
+      });
+    } catch (_) {
+      // Keep fallback trending topics if backend request fails
+    }
+  }
+
   List<TrendingTopic> _getTrendingTopics() {
+    if (_trendingTopics.isNotEmpty) {
+      return _trendingTopics;
+    }
     final Map<String, int> tagCounts = {};
     final regex = RegExp(r'#([A-Za-z0-9_]+)');
 
@@ -1203,7 +1250,10 @@ class _FeedScreenState extends State<FeedScreen>
       }
     }
 
-    final dynamicTopics = tagCounts.entries.map((entry) {
+    final sortedEntries = tagCounts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    final dynamicTopics = sortedEntries.map((entry) {
       return TrendingTopic(
         tag: entry.key,
         category: 'Community · Trending',
@@ -1215,11 +1265,13 @@ class _FeedScreenState extends State<FeedScreen>
     final merged = <TrendingTopic>[];
 
     for (final t in dynamicTopics) {
+      if (merged.length >= 10) break;
       if (seen.add(t.tag.toLowerCase())) {
         merged.add(t);
       }
     }
     for (final t in _defaultTrendingTopics) {
+      if (merged.length >= 10) break;
       if (seen.add(t.tag.toLowerCase())) {
         merged.add(t);
       }
@@ -2549,6 +2601,8 @@ class _SuggestedCreatorsCarousel extends StatelessWidget {
       return SizedBox(
         height: 195,
         child: ListView.separated(
+          key: const PageStorageKey<String>('explore-suggested-creators-loading'),
+          primary: false,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           scrollDirection: Axis.horizontal,
           itemCount: 3,
@@ -2597,15 +2651,18 @@ class _SuggestedCreatorsCarousel extends StatelessWidget {
           SizedBox(
             height: 195,
             child: ListView.separated(
+              key: const PageStorageKey<String>('explore-suggested-creators-rail'),
+              primary: false,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               scrollDirection: Axis.horizontal,
               itemCount: creators.length,
               separatorBuilder: (_, __) => const SizedBox(width: 10),
               itemBuilder: (context, index) {
                 final user = creators[index];
-                final username = (user.username ?? '')
-                    .trim()
-                    .replaceFirst(RegExp(r'^@'), '')
+                final rawUsername = (user.username ?? '').trim();
+                final username = (rawUsername.startsWith('@')
+                        ? rawUsername.substring(1)
+                        : rawUsername)
                     .toLowerCase();
                 final isFollowing = followedUsernames.contains(username);
                 final isPending = followPendingUsernames.contains(username);
