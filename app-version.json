@@ -1,7 +1,7 @@
 {
   "latestVersion": "1.0.13",
-  "latestBuildNumber": 2056,
+  "latestBuildNumber": 2057,
   "downloadUrl": "https://katsklub.top/katsklub-latest.apk",
-  "releaseNotes": "Live-synced per-conversation chat bubble skins, unread badge clearing when opening chats from notifications, and smoother reels following state and floating reactions on feed cards.",
+  "releaseNotes": "Voice Room centered Profile Card with Owner badge, region, Flirt heart burst & Send Gifts, plus Shorebird OTA instant updates enabled.",
   "forceUpdate": false
 }

@@ -1,0 +1,80 @@
+name: Shorebird Android OTA Patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Target release version to patch (leave empty to use pubspec.yaml version)'
+        required: false
+        type: string
+      track:
+        description: 'Shorebird track (stable, beta, staging)'
+        required: false
+        default: 'stable'
+        type: string
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '.github/**'
+      - '**/*.md'
+      - 'app-version.json'
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dorg.gradle.daemon=true -Dorg.gradle.parallel=true -Dorg.gradle.caching=true"
+  JAVA_OPTS: "-Xmx4096m"
+
+jobs:
+  shorebird-patch:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check shorebird.yaml exists
+        id: check
+        run: |
+          if [ -f shorebird.yaml ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "shorebird.yaml not found yet — skipping OTA patch until initial Shorebird release completes."
+          fi
+
+      - name: Setup Java JDK
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Setup Shorebird
+        if: steps.check.outputs.ready == 'true'
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Install dependencies
+        if: steps.check.outputs.ready == 'true'
+        run: shorebird flutter pub get
+
+      - name: Publish Shorebird OTA Patch
+        if: steps.check.outputs.ready == 'true'
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          RELEASE_VERSION="${{ inputs.release_version }}"
+          if [ -z "$RELEASE_VERSION" ]; then
+            RELEASE_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//;s/ *$//')
+          fi
+          TRACK="${{ inputs.track }}"
+          if [ -z "$TRACK" ]; then
+            TRACK="stable"
+          fi
+          echo "Publishing Shorebird OTA patch for Android release $RELEASE_VERSION (track=$TRACK)..."
+          shorebird patch android \
+            --release-version="$RELEASE_VERSION" \
+            --track="$TRACK" \
+            -- --no-tree-shake-icons --android-skip-build-dependency-validation

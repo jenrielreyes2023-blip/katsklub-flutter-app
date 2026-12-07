@@ -1,0 +1,108 @@
+name: Shorebird Android Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dorg.gradle.daemon=true -Dorg.gradle.parallel=true -Dorg.gradle.caching=true"
+  JAVA_OPTS: "-Xmx4096m"
+
+jobs:
+  shorebird-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Initialize Shorebird (first-time only)
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [ ! -f shorebird.yaml ]; then
+            echo "shorebird.yaml not found — initializing Shorebird app..."
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git fetch origin main
+            git checkout -B main origin/main
+            shorebird init --display-name "KatsKlub" --force
+            cat shorebird.yaml
+            git add shorebird.yaml pubspec.yaml
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(shorebird): initialize shorebird.yaml [skip ci]"
+              git push origin main
+            fi
+          else
+            echo "shorebird.yaml already exists:"
+            cat shorebird.yaml
+          fi
+
+      - name: Install dependencies
+        run: shorebird flutter pub get
+
+      - name: Build Shorebird Android Release APK
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          shorebird release android \
+            --artifact apk \
+            -- --no-tree-shake-icons --android-skip-build-dependency-validation
+
+      - name: Locate Built APK
+        id: apk
+        run: |
+          if [ -f "build/app/outputs/flutter-apk/app-release.apk" ]; then
+            echo "path=build/app/outputs/flutter-apk/app-release.apk" >> "$GITHUB_OUTPUT"
+          elif [ -f "build/app/outputs/apk/release/app-release.apk" ]; then
+            echo "path=build/app/outputs/apk/release/app-release.apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "ERROR: Built APK not found!"
+            find build/app/outputs -name "*.apk" || true
+            exit 1
+          fi
+
+      - name: Upload APK Artifact to GitHub
+        uses: actions/upload-artifact@v4
+        with:
+          name: katsklub-shorebird-release-apk
+          path: ${{ steps.apk.outputs.path }}
+
+      - name: Deploy Shorebird APK to https://katsklub.top/katsklub-latest.apk
+        run: |
+          echo "Deploying Shorebird APK to server..."
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//;s/ *$//')
+          APP_VERSION="${VERSION%%+*}"
+          BUILD_NUMBER="${VERSION##*+}"
+          RELEASE_NOTES=$(python3 -c "import json; print(json.load(open('app-version.json')).get('releaseNotes','A new version of KatsKlub is available.'))")
+          FORCE_UPDATE=$(python3 -c "import json; print(str(json.load(open('app-version.json')).get('forceUpdate', False)).lower())")
+          echo "Deploying version $APP_VERSION build $BUILD_NUMBER (forceUpdate=$FORCE_UPDATE)"
+          curl --fail --retry 3 --retry-delay 5 \
+            --resolve katsklub.top:443:43.134.234.140 \
+            -X POST https://katsklub.top/api/admin/deploy-apk \
+            -H "x-deploy-token: ${{ secrets.APK_DEPLOY_TOKEN }}" \
+            -F "apk=@${{ steps.apk.outputs.path }}" \
+            -F "version=$APP_VERSION" \
+            -F "buildNumber=$BUILD_NUMBER" \
+            -F "releaseNotes=$RELEASE_NOTES" \
+            -F "forceUpdate=$FORCE_UPDATE"
+          echo "Shorebird APK deployment completed successfully."
