@@ -119,6 +119,7 @@ flutter:
     - assets/klubhouse/
     - assets/chatbubble/
     - assets/badge/
+    - assets/icons/3d/
 
   fonts:
     - family: SF Pro Rounded
