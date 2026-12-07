@@ -15,6 +15,7 @@ class RemoteThemeConfig {
     required this.navSelectedColor,
     required this.ambientEffect,
     required this.icons,
+    this.headerIconSize = 28.0,
     this.updatedAt,
   });
 
@@ -31,6 +32,7 @@ class RemoteThemeConfig {
   final Color navSelectedColor;
   final String ambientEffect; // 'none' | 'snow' | 'hearts' | 'confetti'
   final Map<String, String> icons;
+  final double headerIconSize;
   final String? updatedAt;
 
   static const RemoteThemeConfig defaultTheme = RemoteThemeConfig(
@@ -47,6 +49,7 @@ class RemoteThemeConfig {
     navSelectedColor: Color(0xFFFF7A45),
     ambientEffect: 'none',
     icons: <String, String>{},
+    headerIconSize: 28.0,
   );
 
   bool get isDefault => themeKey == 'default';
@@ -92,6 +95,10 @@ class RemoteThemeConfig {
 
     final effect = (json['ambientEffect'] ?? 'none').toString().trim();
     const validEffects = {'none', 'snow', 'hearts', 'confetti'};
+    final rawIconSize = json['headerIconSize'];
+    final parsedIconSize = rawIconSize is num
+        ? rawIconSize.toDouble().clamp(18.0, 34.0)
+        : (double.tryParse('${rawIconSize ?? ''}')?.clamp(18.0, 34.0) ?? 28.0);
 
     return RemoteThemeConfig(
       themeKey: (json['themeKey'] ?? 'default').toString().trim().isNotEmpty
@@ -113,6 +120,7 @@ class RemoteThemeConfig {
           _parseHex(json['navSelectedColor'], defaultTheme.navSelectedColor),
       ambientEffect: validEffects.contains(effect) ? effect : 'none',
       icons: parsedIcons,
+      headerIconSize: parsedIconSize,
       updatedAt: json['updatedAt']?.toString(),
     );
   }
@@ -132,6 +140,7 @@ class RemoteThemeConfig {
       'navSelectedColor': _colorToHex(navSelectedColor),
       'ambientEffect': ambientEffect,
       'icons': icons,
+      'headerIconSize': headerIconSize,
       if (updatedAt != null) 'updatedAt': updatedAt,
     };
   }

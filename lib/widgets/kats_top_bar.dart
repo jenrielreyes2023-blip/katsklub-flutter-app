@@ -94,13 +94,13 @@ class KatsTopBar extends StatelessWidget {
                               ),
                             );
                           },
-                          splashRadius: 18,
+                          splashRadius: 20,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                           icon: RemoteThemedIcon(
                             fallbackAsset: _icon3dPartyMic,
                             remoteUrl: remoteTheme.iconUrl('party'),
-                            size: 22,
+                            size: remoteTheme.headerIconSize,
                           ),
                           tooltip: 'Voice Rooms',
                         ),
@@ -113,13 +113,13 @@ class KatsTopBar extends StatelessWidget {
                               ),
                             );
                           },
-                          splashRadius: 18,
+                          splashRadius: 20,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                           icon: RemoteThemedIcon(
                             fallbackAsset: _icon3dTrophy,
                             remoteUrl: remoteTheme.iconUrl('trophy'),
-                            size: 22,
+                            size: remoteTheme.headerIconSize,
                           ),
                           tooltip: 'Top Outstanding Users',
                         ),
@@ -128,13 +128,13 @@ class KatsTopBar extends StatelessWidget {
                           onPressed: () {
                             Navigator.of(context).pushNamed('/youtube');
                           },
-                          splashRadius: 18,
+                          splashRadius: 20,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                           icon: RemoteThemedIcon(
                             fallbackAsset: _icon3dYoutube,
                             remoteUrl: remoteTheme.iconUrl('youtube'),
-                            size: 21,
+                            size: remoteTheme.headerIconSize,
                           ),
                           tooltip: 'YouTube',
                         ),
@@ -146,6 +146,7 @@ class KatsTopBar extends StatelessWidget {
                               return NotificationBellButton(
                                 unreadNotifications: count,
                                 remoteBellUrl: remoteTheme.iconUrl('bell'),
+                                iconSize: remoteTheme.headerIconSize,
                                 onPressed: onNotificationsTap,
                               );
                             },
@@ -168,12 +169,14 @@ class NotificationBellButton extends StatelessWidget {
   const NotificationBellButton({
     required this.unreadNotifications,
     this.remoteBellUrl,
+    this.iconSize = 28.0,
     this.onPressed,
     super.key,
   });
 
   final int unreadNotifications;
   final String? remoteBellUrl;
+  final double iconSize;
   final VoidCallback? onPressed;
 
   @override
@@ -187,8 +190,8 @@ class NotificationBellButton extends StatelessWidget {
       customBorder: const CircleBorder(),
       onTap: onPressed,
       child: SizedBox(
-        width: 34,
-        height: 34,
+        width: 38,
+        height: 38,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
@@ -196,7 +199,7 @@ class NotificationBellButton extends StatelessWidget {
               child: RemoteThemedIcon(
                 fallbackAsset: _icon3dBell,
                 remoteUrl: remoteBellUrl,
-                size: 22,
+                size: iconSize,
               ),
             ),
             Positioned(
