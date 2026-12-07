@@ -52,6 +52,12 @@ import 'cover_photo_editor_screen.dart';
 import 'webview_screen.dart';
 import 'user_relations_screen.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
+import '../models/daily_reward_item.dart';
+import '../providers/theme_provider.dart';
+import '../services/daily_rewards_service.dart';
+import '../widgets/daily_rewards_overlay.dart';
+import '../widgets/remote_themed_icon.dart';
 import '../utils/animated_image_utils.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -505,6 +511,60 @@ class _ProfileScreenState extends State<ProfileScreen>
                   ],
                 ),
                 actions: [
+                  if (isOwnProfile)
+                    ValueListenableBuilder<DailyRewardsStatus?>(
+                      valueListenable: DailyRewardsService.statusNotifier,
+                      builder: (context, status, _) {
+                        final canClaim = status?.canClaimToday ?? false;
+                        final remoteTheme =
+                            context.watch<ThemeProvider>().remoteTheme;
+                        return IconButton(
+                          onPressed: () {
+                            DailyRewardsOverlay.show(
+                              context,
+                              initialStatus: status,
+                            );
+                          },
+                          splashRadius: 20,
+                          tooltip: canClaim
+                              ? 'Claim Daily Reward'
+                              : 'Daily Streak',
+                          icon: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              RemoteThemedIcon(
+                                fallbackAsset: canClaim
+                                    ? 'assets/icons/3d/gift_box.webp'
+                                    : 'assets/icons/3d/fire_streak.webp',
+                                remoteUrl: remoteTheme.iconUrl(
+                                  canClaim ? 'gift' : 'streak',
+                                ),
+                                size: 22,
+                              ),
+                              if (canClaim)
+                                Positioned(
+                                  right: -2,
+                                  top: -2,
+                                  child: Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFE11D48),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .surface,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                   InkWell(
                     customBorder: const CircleBorder(),
                     onTap: () {
@@ -533,8 +593,11 @@ class _ProfileScreenState extends State<ProfileScreen>
                   ValueListenableBuilder<int>(
                     valueListenable: FeedService.unreadNotificationsNotifier,
                     builder: (context, count, _) {
+                      final remoteTheme =
+                          context.watch<ThemeProvider>().remoteTheme;
                       return NotificationBellButton(
                         unreadNotifications: count,
+                        remoteBellUrl: remoteTheme.iconUrl('bell'),
                         onPressed: _openNotifications,
                       );
                     },

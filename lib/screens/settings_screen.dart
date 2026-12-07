@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:http/http.dart' as http;
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:provider/provider.dart';
 
 import '../config/api_config.dart';
 import '../models/user.dart';
+import '../providers/theme_provider.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import 'about_screen.dart';
@@ -587,6 +589,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
                   ),
+                ),
+                SizedBox(height: 18.h),
+
+                // 1b. Appearance island (Dark / Light mode).
+                const _SectionLabel('Appearance'),
+                SizedBox(height: 8.h),
+                Consumer<ThemeProvider>(
+                  builder: (context, themeProvider, _) {
+                    final darkEnabled = themeProvider.isDarkMode;
+                    return _IslandCard(
+                      child: _PrivacySwitch(
+                        title: 'Dark mode',
+                        subtitle: darkEnabled
+                            ? 'Switch off to use Light mode.'
+                            : 'Switch on to use Dark mode.',
+                        value: darkEnabled,
+                        onChanged: (val) => themeProvider.toggleTheme(val),
+                      ),
+                    );
+                  },
                 ),
                 SizedBox(height: 18.h),
 
