@@ -49,7 +49,12 @@ class PresenceService {
   static Timer? _fetchDebounce;
 
   static void attach(io.Socket socket) {
+    if (_socket != null && !identical(_socket, socket)) {
+      _socket?.off('presence:user');
+      _socket?.off('connect');
+    }
     _socket = socket;
+    socket.off('presence:user');
 
     socket.on('presence:user', (payload) {
       if (payload is! Map) return;
@@ -84,6 +89,10 @@ class PresenceService {
   static void detach() {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _fetchDebounce?.cancel();
+    _fetchDebounce = null;
+    _pendingFetch.clear();
+    _socket?.off('presence:user');
     _socket = null;
   }
 
@@ -142,16 +151,28 @@ class PresenceService {
       final list = body['presence'];
       if (list is! List) return;
 
-      final next = Map<String, PresenceState>.from(presenceNotifier.value);
+      final current = presenceNotifier.value;
+      final next = Map<String, PresenceState>.from(current);
+      var changed = false;
       for (final entry in list) {
         if (entry is! Map) continue;
         final map = Map<String, dynamic>.from(
           entry.map((k, v) => MapEntry(k.toString(), v)),
         );
         final state = _stateFromMap(map);
-        if (state != null) next[state.userId] = state;
+        if (state != null) {
+          final prev = current[state.userId];
+          if (prev == null ||
+              prev.isOnline != state.isOnline ||
+              prev.lastSeenAt != state.lastSeenAt) {
+            changed = true;
+          }
+          next[state.userId] = state;
+        }
       }
-      presenceNotifier.value = Map.unmodifiable(next);
+      if (changed) {
+        presenceNotifier.value = Map.unmodifiable(next);
+      }
     } catch (_) {
       // Silent — presence is best-effort.
     }
@@ -160,7 +181,14 @@ class PresenceService {
   static void _applyPresence(Map<String, dynamic> map) {
     final state = _stateFromMap(map);
     if (state == null) return;
-    final next = Map<String, PresenceState>.from(presenceNotifier.value);
+    final current = presenceNotifier.value;
+    final prev = current[state.userId];
+    if (prev != null &&
+        prev.isOnline == state.isOnline &&
+        prev.lastSeenAt == state.lastSeenAt) {
+      return;
+    }
+    final next = Map<String, PresenceState>.from(current);
     next[state.userId] = state;
     presenceNotifier.value = Map.unmodifiable(next);
   }

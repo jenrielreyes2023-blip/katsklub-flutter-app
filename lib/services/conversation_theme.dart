@@ -350,12 +350,19 @@ class ConversationThemeStore {
 
   static String get activeBubbleThemeId => _activeBubbleThemeId;
 
+  static Future<void>? _initFuture;
+
   static Future<void> ensureInitialized() async {
     if (_initialized) return;
-    _initialized = true;
+    if (_initFuture != null) return _initFuture!;
+    _initFuture = _performInit();
+    return _initFuture!;
+  }
+
+  static Future<void> _performInit() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _activeBubbleThemeId = prefs.getString(_globalBubbleThemeKey) ?? '';
+      _activeBubbleThemeId = (prefs.getString(_globalBubbleThemeKey) ?? '').trim().toLowerCase();
       activeBubbleTheme.value = _activeBubbleThemeId;
 
       final raw = prefs.getStringList(_prefsKey) ?? const <String>[];
@@ -385,7 +392,9 @@ class ConversationThemeStore {
           }
         }
       } catch (_) {}
+      _initialized = true;
     } catch (_) {
+      _initFuture = null;
       _selections.value = <int, String>{};
     }
   }
@@ -508,14 +517,15 @@ class ConversationThemeStore {
   }
 
   static Future<void> setGlobalBubbleTheme(String themeId) async {
-    _activeBubbleThemeId = themeId;
-    activeBubbleTheme.value = themeId;
+    final normalized = themeId.trim().toLowerCase();
+    _activeBubbleThemeId = normalized;
+    activeBubbleTheme.value = normalized;
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (themeId.isEmpty) {
+      if (normalized.isEmpty) {
         await prefs.remove(_globalBubbleThemeKey);
       } else {
-        await prefs.setString(_globalBubbleThemeKey, themeId);
+        await prefs.setString(_globalBubbleThemeKey, normalized);
       }
     } catch (_) {}
     // Trigger notifier update to refresh DM screen
@@ -524,6 +534,8 @@ class ConversationThemeStore {
   }
 
   static Future<void> clear() async {
+    _initialized = false;
+    _initFuture = null;
     _activeBubbleThemeId = '';
     activeBubbleTheme.value = '';
     _threadUserThemes.clear();

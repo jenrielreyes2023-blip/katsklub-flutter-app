@@ -508,7 +508,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           });
         },
       ),
-      MessagesScreen(onBack: _closeMessagesTab),
+      MessagesScreen(
+        key: const PageStorageKey<String>('messages-tab'),
+        isTabActive: _selectedIndex == 3,
+        onBack: _closeMessagesTab,
+      ),
       ProfileScreen(
         user: _currentUser,
         refreshToken: _feedRefreshToken,

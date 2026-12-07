@@ -188,14 +188,16 @@ class _CyberpunkBubbleState extends State<CyberpunkBubble> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      width: 6,
-                      height: 6,
-                      child: CustomPaint(
-                        painter: _CyberLedDotPainter(
-                          clock: clock,
-                          cyan: _cyan,
-                          magenta: _magenta,
+                    RepaintBoundary(
+                      child: SizedBox(
+                        width: 6,
+                        height: 6,
+                        child: CustomPaint(
+                          painter: _CyberLedDotPainter(
+                            clock: clock,
+                            cyan: _cyan,
+                            magenta: _magenta,
+                          ),
                         ),
                       ),
                     ),

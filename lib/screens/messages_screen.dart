@@ -93,6 +93,7 @@ class MessagesScreen extends StatefulWidget {
     this.initialThread,
     this.initialThreadId,
     this.initialGhostPost,
+    this.isTabActive = true,
     this.onBack,
     super.key,
   });
@@ -100,6 +101,7 @@ class MessagesScreen extends StatefulWidget {
   final MessageThread? initialThread;
   final int? initialThreadId;
   final Post? initialGhostPost;
+  final bool isTabActive;
   final VoidCallback? onBack;
 
   @override
@@ -133,6 +135,9 @@ class _MessagesScreenState extends State<MessagesScreen>
   bool _isLoadingThreads = false;
   bool _hasLoadedThreadOnce = false;
   bool _hasLoadedThreadsOnce = false;
+  bool _hasTriggeredInboxLoad = false;
+  String? _cachedWallpaperDataKey;
+  Uint8List? _cachedWallpaperBytes;
   bool _hasMoreMessages = true;
   bool _isLoadingMoreMessages = false;
   bool _isSending = false;
@@ -224,7 +229,23 @@ class _MessagesScreenState extends State<MessagesScreen>
       _loadThread();
     } else if (_pendingThreadId != null) {
       _loadThreadById(_pendingThreadId!);
-    } else {
+    } else if (widget.isTabActive) {
+      _hasTriggeredInboxLoad = true;
+      _loadThreads();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MessagesScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isTabActive && !widget.isTabActive) {
+      _GlobalVoicePlayerManager.stopAll();
+    }
+    if (!_hasTriggeredInboxLoad &&
+        widget.isTabActive &&
+        _thread == null &&
+        _pendingThreadId == null) {
+      _hasTriggeredInboxLoad = true;
       _loadThreads();
     }
   }
@@ -391,7 +412,7 @@ class _MessagesScreenState extends State<MessagesScreen>
         unawaited(FeedService.ensureRealtimeSync());
         _loadThread();
         _feedService.markThreadRead(t.id);
-      } else {
+      } else if (widget.isTabActive) {
         unawaited(FeedService.ensureRealtimeSync());
         _loadThreads();
       }
@@ -401,11 +422,15 @@ class _MessagesScreenState extends State<MessagesScreen>
   @override
   void didChangeMetrics() {
     super.didChangeMetrics();
-    _scrollToBottomSoon();
+    if (widget.isTabActive || _thread != null) {
+      _scrollToBottomSoon();
+    }
   }
 
   @override
   void dispose() {
+    _GlobalVoicePlayerManager.stopAll();
+    _stopRecordingTimer();
     _dismissActiveMessageOverlay();
     WidgetsBinding.instance.removeObserver(this);
     ConversationThemeStore.selections.removeListener(_onThemeChanged);
@@ -433,6 +458,7 @@ class _MessagesScreenState extends State<MessagesScreen>
     _userBubbleThemeSub?.cancel();
     _dmThreadThemeSub?.cancel();
     unawaited(_audioRecorder.dispose());
+    _controller.dispose();
     _searchController.dispose();
     _searchDebounce?.cancel();
     _scrollController.dispose();
@@ -533,6 +559,7 @@ class _MessagesScreenState extends State<MessagesScreen>
     if (t == null || event.threadId != t.id) {
       // User is on the thread list or in another conversation
       if (mounted) {
+        var needsReloadThreads = false;
         setState(() {
           final next = List<MessageThread>.from(_threads);
           final idx = next.indexWhere((th) => th.id == event.threadId);
@@ -551,9 +578,12 @@ class _MessagesScreenState extends State<MessagesScreen>
             next.insert(0, updated);
             _threads = next;
           } else {
-            _loadThreads();
+            needsReloadThreads = true;
           }
         });
+        if (needsReloadThreads && (widget.isTabActive || _hasTriggeredInboxLoad)) {
+          _loadThreads();
+        }
       }
       // Other side is no longer typing once we receive their message.
       final senderId = event.message.sender.id ?? '';
@@ -614,7 +644,6 @@ class _MessagesScreenState extends State<MessagesScreen>
                 currentUserId: senderId.isNotEmpty ? senderId : null,
               );
             }
-            if (mounted) setState(() {});
           }
         }
       }
@@ -1636,6 +1665,7 @@ class _MessagesScreenState extends State<MessagesScreen>
 
     try {
       final thread = await _feedService.startMessageThread(user.username ?? "");
+      if (!mounted) return;
       Navigator.of(context).pop();
 
       if (thread != null) {
@@ -1650,6 +1680,7 @@ class _MessagesScreenState extends State<MessagesScreen>
         );
       }
     } catch (_) {
+      if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Error starting chat.')),
@@ -1709,9 +1740,10 @@ class _MessagesScreenState extends State<MessagesScreen>
       height: 124,
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ListView.separated(
+        key: const PageStorageKey<String>('messages_notes_rail'),
+        primary: false,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         scrollDirection: Axis.horizontal,
-        shrinkWrap: true,
         physics: const BouncingScrollPhysics(),
         itemCount: 1 + otherNotes.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
@@ -3705,11 +3737,19 @@ class _MessagesScreenState extends State<MessagesScreen>
 
     if (path.startsWith('data:')) {
       try {
-        final base64Str = path.split(',').last;
-        final bytes = base64Decode(base64Str);
+        if (_cachedWallpaperDataKey != path) {
+          final commaIdx = path.indexOf(',');
+          final base64Str = commaIdx != -1 ? path.substring(commaIdx + 1) : path;
+          _cachedWallpaperBytes = base64Decode(base64Str);
+          _cachedWallpaperDataKey = path;
+        }
+        final bytes = _cachedWallpaperBytes;
+        if (bytes == null || bytes.isEmpty) return const SizedBox.shrink();
         return Image.memory(
           bytes,
           fit: BoxFit.cover,
+          cacheWidth: 1080,
+          gaplessPlayback: true,
           errorBuilder: (_, __, ___) => const SizedBox.shrink(),
         );
       } catch (_) {
@@ -3722,20 +3762,21 @@ class _MessagesScreenState extends State<MessagesScreen>
       return CachedNetworkImage(
         imageUrl: fullUrl,
         fit: BoxFit.cover,
+        memCacheWidth: 1080,
+        maxWidthDiskCache: 1440,
         errorWidget: (_, __, ___) => const SizedBox.shrink(),
       );
     }
 
     if (!kIsWeb) {
       try {
-        final file = File(path);
-        if (file.existsSync()) {
-          return Image.file(
-            file,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-          );
-        }
+        return Image.file(
+          File(path),
+          fit: BoxFit.cover,
+          cacheWidth: 1080,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        );
       } catch (_) {}
     }
 
@@ -4582,15 +4623,16 @@ class _MessagesScreenState extends State<MessagesScreen>
   Widget _composer() {
     final isKatswipeBot = _thread?.otherUser.username?.toLowerCase() == 'katswipe';
     if (isKatswipeBot) {
+      final isDarkBot = Theme.of(context).brightness == Brightness.dark;
       return SafeArea(
         top: false,
         child: Container(
-          color: Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
+            color: isDarkBot ? const Color(0xFF18191A) : Colors.white,
             border: Border(
               top: BorderSide(
-                color: Colors.grey.shade200,
+                color: isDarkBot ? const Color(0xFF2C2D30) : Colors.grey.shade200,
                 width: 1,
               ),
             ),
@@ -4600,15 +4642,15 @@ class _MessagesScreenState extends State<MessagesScreen>
             children: [
               Icon(
                 Icons.info_outline_rounded,
-                color: Colors.grey.shade500,
+                color: isDarkBot ? Colors.grey.shade400 : Colors.grey.shade500,
                 size: 20,
               ),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   'This is an automated system account. Replies are disabled.',
                   style: TextStyle(fontFamily: 'SF Pro Rounded',
-                    color: Colors.grey.shade600,
+                    color: isDarkBot ? Colors.grey.shade300 : Colors.grey.shade600,
                     fontSize: 13.sp,
                     fontWeight: FontWeight.w500,
                   ),
@@ -5137,6 +5179,44 @@ class _MessagesScreenState extends State<MessagesScreen>
   Future<void> _send() async {
     final thread = _thread;
     String body = _controller.text.trim();
+    if (thread == null || _isSending) return;
+
+    // Handle active message edit
+    final editingTarget = _editingTarget;
+    if (editingTarget != null) {
+      if (body.isEmpty) return;
+      setState(() => _isSending = true);
+      try {
+        final ok = await _feedService.editDirectMessage(editingTarget.id, body);
+        if (!mounted) return;
+        if (ok) {
+          setState(() {
+            if (_thread?.id == thread.id) {
+              final idx = _messages.indexWhere((m) => m.id == editingTarget.id);
+              if (idx >= 0) {
+                final next = List<DirectMessage>.from(_messages);
+                next[idx] = next[idx].copyWith(
+                  body: body,
+                  isEdited: true,
+                  editedAt: DateTime.now().toIso8601String(),
+                );
+                _messages = next;
+              }
+            }
+            _editingTarget = null;
+            _controller.clear();
+          });
+        } else {
+          _showComposerMessage('Failed to edit message.');
+        }
+      } catch (_) {
+        if (mounted) _showComposerMessage('Failed to edit message.');
+      } finally {
+        if (mounted) setState(() => _isSending = false);
+      }
+      return;
+    }
+
     if (_replyingGhostPost != null) {
       final postText = _replyingGhostPost!.text;
       final textPreview = postText.length > 60
@@ -5146,12 +5226,13 @@ class _MessagesScreenState extends State<MessagesScreen>
     }
     final attachments =
         List<_PendingMessageAttachment>.from(_pendingAttachments);
-    if (thread == null || _isSending || (body.isEmpty && attachments.isEmpty)) {
+    if (body.isEmpty && attachments.isEmpty) {
       return;
     }
 
     if (_isRecording) {
       await _toggleRecording();
+      if (!mounted) return;
       attachments
         ..clear()
         ..addAll(_pendingAttachments);
@@ -5174,40 +5255,45 @@ class _MessagesScreenState extends State<MessagesScreen>
     bool failed = false;
     final replyToId = _replyTarget?.id;
 
-    if (attachments.isEmpty) {
-      final message = await _feedService.sendDirectMessage(
-        thread.id,
-        body,
-        replyToMessageId: replyToId,
-      );
-      if (message != null) {
-        sentMessages.add(message);
+    try {
+      if (attachments.isEmpty) {
+        final message = await _feedService.sendDirectMessage(
+          thread.id,
+          body,
+          replyToMessageId: replyToId,
+        );
+        if (message != null) {
+          sentMessages.add(message);
+        } else {
+          failed = true;
+        }
       } else {
-        failed = true;
+        final attachmentItems = <Map<String, String>>[];
+        for (final attachment in attachments) {
+          attachmentItems.add(await attachment.toRequestMap());
+        }
+        final message = await _feedService.sendDirectMessage(
+          thread.id,
+          body,
+          attachmentItems: attachmentItems,
+          replyToMessageId: replyToId,
+        );
+        if (message != null) {
+          sentMessages.add(message);
+        } else {
+          failed = true;
+        }
       }
-    } else {
-      final attachmentItems = <Map<String, String>>[];
-      for (final attachment in attachments) {
-        attachmentItems.add(await attachment.toRequestMap());
-      }
-      final message = await _feedService.sendDirectMessage(
-        thread.id,
-        body,
-        attachmentItems: attachmentItems,
-        replyToMessageId: replyToId,
-      );
-      if (message != null) {
-        sentMessages.add(message);
-      } else {
-        failed = true;
-      }
+    } catch (_) {
+      failed = true;
     }
 
     if (!mounted) return;
 
+    final stillSameThread = _thread?.id == thread.id;
     setState(() {
       _isSending = false;
-      if (!failed) {
+      if (!failed && stillSameThread) {
         for (final message in sentMessages) {
           if (!_messages.any((m) => m.id == message.id)) {
             _messages = [..._messages, message];
@@ -5220,15 +5306,19 @@ class _MessagesScreenState extends State<MessagesScreen>
       }
     });
 
-    if (sentMessages.isNotEmpty) {
+    if (sentMessages.isNotEmpty && stillSameThread) {
       _scrollToBottomSoon();
       MessageSoundService.playOutgoing();
     }
     if (failed) {
-      _showComposerMessage('Unable to send attachment.');
+      _showComposerMessage(
+        attachments.isNotEmpty
+            ? 'Unable to send attachment.'
+            : 'Unable to send message.',
+      );
     }
 
-    if (!failed && AiChatService.hasMention(body)) {
+    if (!failed && stillSameThread && AiChatService.hasMention(body)) {
       _triggerDinoReply(thread.id, body);
     }
   }
@@ -5547,6 +5637,8 @@ class _PendingAttachmentTile extends StatelessWidget {
                 File(attachment.path),
                 width: 62,
                 height: 62,
+                cacheWidth: 186,
+                cacheHeight: 186,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(
                   color: const Color(0xFFF3F4F6),
@@ -8258,6 +8350,8 @@ class _ReplyingToBar extends StatelessWidget {
                 height: 34,
                 child: CachedNetworkImage(
                   imageUrl: ApiConfig.assetUrl(firstImage.url),
+                  memCacheWidth: 102,
+                  memCacheHeight: 102,
                   fit: BoxFit.cover,
                   errorWidget: (_, __, ___) => Container(
                     color: Colors.grey[800],
@@ -9305,8 +9399,13 @@ class _MessengerOverlayContentState extends State<_MessengerOverlayContent>
     super.dispose();
   }
 
+  bool _isDismissing = false;
+
   void _dismissWithAction(VoidCallback action) async {
+    if (_isDismissing) return;
+    _isDismissing = true;
     await _animController.reverse();
+    if (!mounted) return;
     widget.onDismiss();
     action();
   }
@@ -9345,6 +9444,7 @@ class _MessengerOverlayContentState extends State<_MessengerOverlayContent>
     const actionSheetWidth = 185.0;
     int itemCount = 3; // Reply, Forward, Translate
     if (widget.onCopy != null) itemCount++;
+    if (widget.onEdit != null) itemCount++;
     if (widget.onUnsend != null) itemCount++;
     final actionSheetHeight = (itemCount * 38.0) + 12.0;
 
@@ -9927,11 +10027,13 @@ class _ReactionsListModalContent extends StatefulWidget {
 
 class _ReactionsListModalContentState extends State<_ReactionsListModalContent> {
   late String _selectedTab;
+  late final Future<Map<String, dynamic>> _reactionsFuture;
 
   @override
   void initState() {
     super.initState();
     _selectedTab = widget.initialEmoji ?? 'All';
+    _reactionsFuture = widget.feedService.getMessageReactions(widget.message.id);
   }
 
   @override
@@ -9943,7 +10045,7 @@ class _ReactionsListModalContentState extends State<_ReactionsListModalContent> 
     final tabs = ['All', ...summary.map((s) => s.emoji)];
 
     return FutureBuilder<Map<String, dynamic>>(
-      future: widget.feedService.getMessageReactions(widget.message.id),
+      future: _reactionsFuture,
       builder: (context, snapshot) {
         final rawList = snapshot.hasData && snapshot.data!['reactions'] is List
             ? (snapshot.data!['reactions'] as List)
@@ -10083,6 +10185,10 @@ class _StandaloneVoiceTestScreenState extends State<StandaloneVoiceTestScreen> {
   String _statusLog = 'Idle';
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
+  StreamSubscription? _eventSub;
+  StreamSubscription? _playerStateSub;
+  StreamSubscription? _durationSub;
+  StreamSubscription? _positionSub;
 
   @override
   void initState() {
@@ -10098,12 +10204,13 @@ class _StandaloneVoiceTestScreenState extends State<StandaloneVoiceTestScreen> {
     } catch (e) {
       debugPrint('[AUDIO_TEST] AudioSession configuration error: $e');
     }
+    if (!mounted) return;
 
-    _player.playbackEventStream.listen((event) {
+    _eventSub = _player.playbackEventStream.listen((event) {
       debugPrint('[AUDIO_TEST] playbackEventStream: processingState=${event.processingState}, updatePosition=${event.updatePosition}');
     });
 
-    _player.playerStateStream.listen((state) {
+    _playerStateSub = _player.playerStateStream.listen((state) {
       debugPrint('[AUDIO_TEST] playerStateStream: playing=${state.playing}, processingState=${state.processingState}');
       if (mounted) {
         setState(() {
@@ -10113,14 +10220,14 @@ class _StandaloneVoiceTestScreenState extends State<StandaloneVoiceTestScreen> {
       }
     });
 
-    _player.durationStream.listen((d) {
+    _durationSub = _player.durationStream.listen((d) {
       debugPrint('[AUDIO_TEST] durationStream: duration=$d');
       if (mounted && d != null) {
         setState(() => _duration = d);
       }
     });
 
-    _player.positionStream.listen((p) {
+    _positionSub = _player.positionStream.listen((p) {
       if (mounted) {
         setState(() => _position = p);
       }
@@ -10129,6 +10236,10 @@ class _StandaloneVoiceTestScreenState extends State<StandaloneVoiceTestScreen> {
 
   @override
   void dispose() {
+    _eventSub?.cancel();
+    _playerStateSub?.cancel();
+    _durationSub?.cancel();
+    _positionSub?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -10315,6 +10426,11 @@ class _GlobalVoicePlayerManager {
     _activeState = state;
   }
 
+  static void stopAll() {
+    _activeState?._pausePlayback();
+    _activeState = null;
+  }
+
   static void unregister(_VoiceNotePlayerState state) {
     if (_activeState == state) {
       _activeState = null;
@@ -10342,8 +10458,13 @@ class _VoiceNotePlayer extends StatefulWidget {
 
 class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
   static final Map<String, Duration> _positionCache = <String, Duration>{};
+  static const int _maxPositionCacheEntries = 50;
+  static const List<double> _waveHeights = [
+    10.0, 16.0, 8.0, 18.0, 12.0, 15.0, 7.0, 19.0, 11.0,
+    14.0, 9.0, 16.0, 8.0, 12.0, 15.0, 10.0, 14.0, 8.0,
+  ];
 
-  final ap.AudioPlayer _player = ap.AudioPlayer();
+  ap.AudioPlayer? _player;
   StreamSubscription? _durationSub;
   StreamSubscription? _positionSub;
   StreamSubscription? _stateSub;
@@ -10354,54 +10475,25 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
   bool _hasError = false;
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
+  Duration? _dragPosition;
   double _playbackSpeed = 1.0;
+  int _playToken = 0;
+
+  static void _cachePosition(String url, Duration pos) {
+    if (url.isEmpty) return;
+    _positionCache.remove(url);
+    if (_positionCache.length >= _maxPositionCacheEntries) {
+      _positionCache.remove(_positionCache.keys.first);
+    }
+    _positionCache[url] = pos;
+  }
 
   @override
   void initState() {
     super.initState();
-    debugPrint('[VoiceWidget] hash=${identityHashCode(this)} initState for ${widget.attachment.url}');
     if (_positionCache.containsKey(widget.attachment.url)) {
       _position = _positionCache[widget.attachment.url]!;
     }
-    _initAudio();
-  }
-
-  void _initAudio() {
-    _stateSub = _player.onPlayerStateChanged.listen((state) {
-      if (mounted) {
-        setState(() {
-          _isPlaying = state == ap.PlayerState.playing;
-          if (state == ap.PlayerState.playing || state == ap.PlayerState.paused || state == ap.PlayerState.completed) {
-            _isLoading = false;
-          }
-        });
-      }
-    });
-
-    _durationSub = _player.onDurationChanged.listen((d) {
-      if (mounted && d > Duration.zero) {
-        setState(() => _duration = d);
-      }
-    });
-
-    _positionSub = _player.onPositionChanged.listen((p) {
-      if (mounted) {
-        setState(() => _position = p);
-        if (widget.attachment.url.isNotEmpty) {
-          _positionCache[widget.attachment.url] = p;
-        }
-      }
-    });
-
-    _completeSub = _player.onPlayerComplete.listen((_) {
-      if (mounted) {
-        setState(() {
-          _isPlaying = false;
-          _position = Duration.zero;
-        });
-      }
-    });
-
     final regExp = RegExp(r'\((\d+)s\)');
     final match = regExp.firstMatch(widget.attachment.name);
     if (match != null) {
@@ -10412,42 +10504,100 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
     }
   }
 
+  ap.AudioPlayer _ensurePlayer() {
+    final existing = _player;
+    if (existing != null) return existing;
+    final created = ap.AudioPlayer();
+    _player = created;
+
+    _stateSub = created.onPlayerStateChanged.listen((state) {
+      if (mounted) {
+        setState(() {
+          _isPlaying = state == ap.PlayerState.playing;
+          if (state == ap.PlayerState.playing ||
+              state == ap.PlayerState.paused ||
+              state == ap.PlayerState.completed) {
+            _isLoading = false;
+          }
+        });
+      }
+    });
+
+    _durationSub = created.onDurationChanged.listen((d) {
+      if (mounted && d > Duration.zero) {
+        setState(() => _duration = d);
+      }
+    });
+
+    _positionSub = created.onPositionChanged.listen((p) {
+      if (mounted && _dragPosition == null) {
+        setState(() => _position = p);
+        _cachePosition(widget.attachment.url, p);
+      }
+    });
+
+    _completeSub = created.onPlayerComplete.listen((_) {
+      _positionCache.remove(widget.attachment.url);
+      if (mounted) {
+        setState(() {
+          _isPlaying = false;
+          _isLoading = false;
+          _position = Duration.zero;
+          _dragPosition = null;
+        });
+      }
+    });
+
+    return created;
+  }
+
   void _pausePlayback() {
-    if (_isPlaying) {
-      _player.pause();
+    _playToken++;
+    if (_isPlaying || _isLoading) {
+      _player?.pause();
+      if (mounted) {
+        setState(() {
+          _isPlaying = false;
+          _isLoading = false;
+        });
+      }
     }
   }
 
   @override
   void dispose() {
+    _playToken++;
     _durationSub?.cancel();
     _positionSub?.cancel();
     _stateSub?.cancel();
     _completeSub?.cancel();
     _GlobalVoicePlayerManager.unregister(this);
-    _player.dispose();
+    _player?.dispose();
+    _player = null;
     super.dispose();
   }
 
   Future<void> _togglePlay() async {
-    debugPrint('[VoiceWidget] _togglePlay() called for ${widget.attachment.url}');
     if (_isLoading) return;
 
     if (_isPlaying) {
+      _playToken++;
       try {
-        await _player.pause();
+        await _player?.pause();
       } catch (e) {
         debugPrint('[VoiceWidget] Pause error: $e');
       }
       return;
     }
 
+    final token = ++_playToken;
     setState(() {
       _hasError = false;
       _isLoading = true;
     });
 
     _GlobalVoicePlayerManager.registerActive(this);
+    final player = _ensurePlayer();
 
     try {
       final rawUrl = widget.attachment.url.trim();
@@ -10466,12 +10616,20 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
         source = ap.UrlSource(resolvedUrl);
       }
 
-      await _player.setPlaybackRate(_playbackSpeed);
-      await _player.play(source);
-      if (_position > Duration.zero) {
-        await _player.seek(_position);
+      await player.setPlaybackRate(_playbackSpeed);
+      if (!mounted || token != _playToken) {
+        await player.pause();
+        return;
       }
-      if (mounted) {
+      await player.play(source);
+      if (!mounted || token != _playToken) {
+        await player.pause();
+        return;
+      }
+      if (_position > Duration.zero) {
+        await player.seek(_position);
+      }
+      if (mounted && token == _playToken) {
         setState(() {
           _isLoading = false;
           _isPlaying = true;
@@ -10479,7 +10637,7 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
       }
     } catch (e, st) {
       debugPrint('[VoiceWidget] Playback error: $e\n$st');
-      if (mounted) {
+      if (mounted && token == _playToken) {
         setState(() {
           _hasError = true;
           _isLoading = false;
@@ -10500,7 +10658,7 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
     }
     setState(() => _playbackSpeed = nextSpeed);
     try {
-      await _player.setPlaybackRate(nextSpeed);
+      await _player?.setPlaybackRate(nextSpeed);
     } catch (_) {}
   }
 
@@ -10512,15 +10670,15 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
 
   @override
   Widget build(BuildContext context) {
-    debugPrint('[VoiceWidget] hash=${identityHashCode(this)} build for ${widget.attachment.url}');
     final onOwn = widget.sentByMe;
     final iconColor = onOwn ? Colors.white : widget.theme.accent;
     final textColor = onOwn ? Colors.white.withValues(alpha: 0.9) : const Color(0xFF374151);
     final waveColor = onOwn ? Colors.white54 : Colors.grey[400]!;
     final activeWaveColor = onOwn ? Colors.white : widget.theme.accent;
 
+    final effectivePos = _dragPosition ?? _position;
     final progress = _duration.inMilliseconds > 0
-        ? (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0)
+        ? (effectivePos.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
 
     return Container(
@@ -10560,32 +10718,42 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
                       onTapDown: (details) {
                         if (_duration.inMilliseconds > 0) {
                           final box = ctx.findRenderObject() as RenderBox?;
-                          if (box != null) {
+                          if (box != null && box.size.width > 0) {
                             final fraction = (details.localPosition.dx / box.size.width).clamp(0.0, 1.0);
                             final seekTarget = Duration(milliseconds: (_duration.inMilliseconds * fraction).round());
-                            _player.seek(seekTarget);
+                            setState(() => _position = seekTarget);
+                            _player?.seek(seekTarget);
                           }
                         }
                       },
                       onHorizontalDragUpdate: (details) {
                         if (_duration.inMilliseconds > 0) {
                           final box = ctx.findRenderObject() as RenderBox?;
-                          if (box != null) {
+                          if (box != null && box.size.width > 0) {
                             final fraction = (details.localPosition.dx / box.size.width).clamp(0.0, 1.0);
                             final seekTarget = Duration(milliseconds: (_duration.inMilliseconds * fraction).round());
-                            _player.seek(seekTarget);
+                            setState(() => _dragPosition = seekTarget);
                           }
+                        }
+                      },
+                      onHorizontalDragEnd: (_) {
+                        final target = _dragPosition;
+                        if (target != null) {
+                          setState(() {
+                            _position = target;
+                            _dragPosition = null;
+                          });
+                          _player?.seek(target);
                         }
                       },
                       child: RepaintBoundary(
                         child: SizedBox(
                           height: 20,
                           child: Row(
-                            children: List.generate(18, (index) {
-                              final barProgress = index / 18.0;
+                            children: List.generate(_waveHeights.length, (index) {
+                              final barProgress = index / _waveHeights.length;
                               final isActive = barProgress <= progress;
-                              final heights = [10.0, 16.0, 8.0, 18.0, 12.0, 15.0, 7.0, 19.0, 11.0, 14.0, 9.0, 16.0, 8.0, 12.0, 15.0, 10.0, 14.0, 8.0];
-                              final h = heights[index % heights.length];
+                              final h = _waveHeights[index];
 
                               return Expanded(
                                 child: Container(
@@ -10604,12 +10772,14 @@ class _VoiceNotePlayerState extends State<_VoiceNotePlayer> {
                     );
                   },
                 ),
-                SizedBox(height: 3),
+                const SizedBox(height: 3),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      _isPlaying ? _formatTime(_position) : _formatTime(_duration),
+                      (_isPlaying || _dragPosition != null)
+                          ? _formatTime(effectivePos)
+                          : _formatTime(_duration),
                       style: TextStyle(fontFamily: 'SF Pro Rounded',
                         fontSize: 10.sp,
                         fontWeight: FontWeight.w600,
