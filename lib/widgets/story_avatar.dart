@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:provider/provider.dart';
+import '../providers/theme_provider.dart';
+import 'remote_themed_icon.dart';
 import 'user_avatar_with_frame.dart';
 
 class StoryAvatar extends StatelessWidget {
@@ -28,10 +31,14 @@ class StoryAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final showSnowCap = remoteTheme.ambientEffect == 'snow';
     final gradient = LinearGradient(
       colors: isOwnStory
           ? const [Color(0xFF2563EB), Color(0xFF06B6D4)]
-          : const [Color(0xFFF97316), Color(0xFFEC4899)],
+          : showSnowCap
+              ? const [Color(0xFFEF4444), Color(0xFF16A34A)]
+              : const [Color(0xFFF97316), Color(0xFFEC4899)],
     );
 
     return RepaintBoundary(
@@ -55,6 +62,15 @@ class StoryAvatar extends StatelessWidget {
                     isCurrentUser: isOwnStory,
                     storyRingGradient: gradient,
                   ),
+                  if (showSnowCap)
+                    Positioned(
+                      top: -4.h,
+                      left: 5.w,
+                      right: 5.w,
+                      child: IgnorePointer(
+                        child: SnowCapOverlay(height: 15.h),
+                      ),
+                    ),
                   if (showPlus)
                     Positioned(
                       right: 0,

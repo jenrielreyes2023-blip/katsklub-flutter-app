@@ -223,10 +223,10 @@ class _HeaderAmbientEffectOverlayState extends State<HeaderAmbientEffectOverlay>
     if (widget.effect == 'none') {
       _controller?.dispose();
       _controller = null;
-    } else if (_controller == null) {
-      _controller = AnimationController(
+    } else {
+      _controller ??= AnimationController(
         vsync: this,
-        duration: const Duration(seconds: 7),
+        duration: const Duration(seconds: 10),
       )..repeat();
     }
   }
@@ -276,7 +276,12 @@ class _HeaderAmbientPainter extends CustomPainter {
   final Color accentColor;
   final bool isDark;
 
-  static const int _particleCount = 12;
+  static const int _particleCount = 16;
+
+  static double _smoothstep(double edge0, double edge1, double x) {
+    final t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -284,17 +289,43 @@ class _HeaderAmbientPainter extends CustomPainter {
     final paint = Paint()..style = PaintingStyle.fill;
 
     for (var i = 0; i < _particleCount; i++) {
-      final seed = (i * 0.6180339887) % 1.0;
-      final speed = 0.65 + (i % 3) * 0.35;
-      final yFrac = (progress * speed + seed) % 1.0;
-      final sway = math.sin((progress * 2 * math.pi) + i) * 6.0;
-      final x = ((i + 0.5) / _particleCount) * size.width + sway;
+      // Deterministic pseudo-random distribution (non-grid)
+      final xSeed = ((i * 0.6180339887) + 0.07) % 1.0;
+      final ySeed = ((i * 0.3819660113) + 0.19) % 1.0;
+
+      // Integer loop multipliers guarantee 100% seamless wrap at progress 1.0 -> 0.0
+      final depthTier = i % 3; // 0 = far/small, 1 = mid, 2 = near/larger
+      final yLoops = depthTier == 0 ? 1.0 : 2.0;
+      final swayLoops = depthTier == 2 ? 2.0 : 1.0;
+
+      final yFrac = (progress * yLoops + ySeed) % 1.0;
+
+      // Smooth fade-in at top (0.0 -> 0.18) and smooth fade-out near bottom (0.62 -> 1.0)
+      final fadeIn = _smoothstep(0.0, 0.18, yFrac);
+      final fadeOut = 1.0 - _smoothstep(0.62, 1.0, yFrac);
+      final envelope = fadeIn * fadeOut;
+      if (envelope <= 0.01) continue;
+
+      final swayAmp = 4.5 + depthTier * 2.5;
+      final sway = math.sin((progress * swayLoops * 2 * math.pi) + (i * 1.7)) * swayAmp;
+      final x = (xSeed * size.width + sway).clamp(0.0, size.width);
       final y = yFrac * size.height;
-      final radius = 1.6 + (i % 3) * 0.7;
+      final radius = 1.15 + depthTier * 0.65;
 
       if (effect == 'snow') {
-        paint.color = (isDark ? Colors.white : const Color(0xFF93C5FD))
-            .withValues(alpha: isDark ? 0.55 : 0.65);
+        final baseColor = isDark ? Colors.white : const Color(0xFF93C5FD);
+        final peakAlpha = isDark
+            ? (0.35 + depthTier * 0.18)
+            : (0.40 + depthTier * 0.18);
+        final alpha = (peakAlpha * envelope).clamp(0.0, 1.0);
+
+        // Soft outer frosty halo
+        paint.color = baseColor.withValues(alpha: alpha * 0.35);
+        canvas.drawCircle(Offset(x, y), radius * 1.75, paint);
+
+        // Crisp inner snow core
+        paint.color = (isDark ? Colors.white : const Color(0xFFBFDBFE))
+            .withValues(alpha: alpha);
         canvas.drawCircle(Offset(x, y), radius, paint);
       } else if (effect == 'confetti') {
         const colors = [
@@ -303,16 +334,20 @@ class _HeaderAmbientPainter extends CustomPainter {
           Color(0xFFEC4899),
           Color(0xFF10B981),
         ];
-        paint.color = colors[i % colors.length].withValues(alpha: 0.65);
+        paint.color = colors[i % colors.length].withValues(alpha: 0.7 * envelope);
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromCenter(center: Offset(x, y), width: radius * 2.2, height: radius * 1.2),
+            Rect.fromCenter(
+              center: Offset(x, y),
+              width: radius * 2.2,
+              height: radius * 1.2,
+            ),
             const Radius.circular(1),
           ),
           paint,
         );
       } else if (effect == 'hearts') {
-        paint.color = accentColor.withValues(alpha: 0.45);
+        paint.color = accentColor.withValues(alpha: 0.55 * envelope);
         canvas.drawCircle(Offset(x, y), radius, paint);
       }
     }
@@ -324,4 +359,98 @@ class _HeaderAmbientPainter extends CustomPainter {
         oldDelegate.effect != effect ||
         oldDelegate.isDark != isDark;
   }
+}
+
+/// Static, zero-lag fluffy accumulated snow cap perched on top of circular
+/// Story avatars or pill bubbles when the active remote theme has `ambientEffect == 'snow'`.
+class SnowCapOverlay extends StatelessWidget {
+  const SnowCapOverlay({
+    this.height = 14,
+    super.key,
+  });
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: CustomPaint(
+        painter: _SnowCapPainter(isDark: isDark),
+      ),
+    );
+  }
+}
+
+class _SnowCapPainter extends CustomPainter {
+  const _SnowCapPainter({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    if (w <= 0 || h <= 0) return;
+
+    // Fluffy curved snow cap hugging the top arc of a circle with organic rounded drips
+    final path = Path()
+      ..moveTo(w * 0.04, h * 0.72)
+      ..cubicTo(w * 0.08, h * 0.25, w * 0.28, h * 0.04, w * 0.50, h * 0.04)
+      ..cubicTo(w * 0.72, h * 0.04, w * 0.92, h * 0.25, w * 0.96, h * 0.72)
+      ..cubicTo(w * 0.96, h * 0.92, w * 0.84, h * 0.96, w * 0.77, h * 0.80)
+      ..cubicTo(w * 0.71, h * 0.66, w * 0.64, h * 0.98, w * 0.55, h * 0.86)
+      ..cubicTo(w * 0.47, h * 0.74, w * 0.41, h * 0.96, w * 0.32, h * 0.84)
+      ..cubicTo(w * 0.24, h * 0.72, w * 0.16, h * 0.94, w * 0.09, h * 0.86)
+      ..cubicTo(w * 0.04, h * 0.82, w * 0.04, h * 0.76, w * 0.04, h * 0.72)
+      ..close();
+
+    // Soft icy shadow underneath so snow pops cleanly on Light & Dark mode
+    canvas.drawShadow(
+      path,
+      isDark ? const Color(0x88000000) : const Color(0x553B82F6),
+      2.2,
+      true,
+    );
+
+    // Subtle icy blue-white gradient fill
+    final fillPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Color(0xFFFFFFFF),
+          Color(0xFFF0F9FF),
+          Color(0xFFDBEAFE),
+        ],
+        stops: [0.0, 0.65, 1.0],
+      ).createShader(Rect.fromLTWH(0, 0, w, h));
+    canvas.drawPath(path, fillPaint);
+
+    // Delicate frosty outline for crisp contrast on white Light Mode backgrounds
+    final borderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8
+      ..color = isDark
+          ? const Color(0x55FFFFFF)
+          : const Color(0xFF93C5FD);
+    canvas.drawPath(path, borderPaint);
+
+    // Tiny glossy highlight arc near the top
+    final highlightPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.white.withValues(alpha: 0.9);
+    final highlightPath = Path()
+      ..moveTo(w * 0.28, h * 0.28)
+      ..quadraticBezierTo(w * 0.46, h * 0.16, w * 0.62, h * 0.24);
+    canvas.drawPath(highlightPath, highlightPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SnowCapPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
 }
