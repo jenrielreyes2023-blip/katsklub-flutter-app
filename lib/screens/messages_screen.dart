@@ -44,7 +44,10 @@ import '../services/trtc_call_service.dart';
 import '../widgets/smooth_bottom_sheet.dart';
 import 'package:syncfusion_flutter_chat/chat.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:provider/provider.dart';
+import '../providers/theme_provider.dart';
 import '../widgets/cyberpunk_bubble.dart';
+import '../widgets/remote_themed_icon.dart';
 
 enum _MessagesPageState { general, groups, requests, archived }
 
@@ -1735,24 +1738,27 @@ class _MessagesScreenState extends State<MessagesScreen>
     }
 
     final otherNotes = _notes.where((n) => n.userId != _currentUser!.id).toList();
+    final showSnowCap = context.select<ThemeProvider, bool>(
+      (p) => p.remoteTheme.ambientEffect == 'snow',
+    );
 
     return Container(
-      height: 124,
+      height: showSnowCap ? 128 : 124,
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ListView.separated(
         key: const PageStorageKey<String>('messages_notes_rail'),
         primary: false,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: EdgeInsets.fromLTRB(14, showSnowCap ? 6 : 0, 14, 0),
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
         itemCount: 1 + otherNotes.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           if (index == 0) {
-            return _buildOwnNoteItem(ownNote);
+            return _buildOwnNoteItem(ownNote, showSnowCap: showSnowCap);
           }
           final note = otherNotes[index - 1];
-          return _buildOtherNoteItem(note);
+          return _buildOtherNoteItem(note, showSnowCap: showSnowCap);
         },
       ),
     );
@@ -1776,7 +1782,7 @@ class _MessagesScreenState extends State<MessagesScreen>
     }
   }
 
-  Widget _buildOwnNoteItem(UserNote? ownNote) {
+  Widget _buildOwnNoteItem(UserNote? ownNote, {bool showSnowCap = false}) {
     final hasNote = ownNote != null;
     final avatarUrl = _currentUser?.avatarUrl ?? '';
     final resolvedAvatar = ApiConfig.assetUrl(avatarUrl);
@@ -1884,35 +1890,58 @@ class _MessagesScreenState extends State<MessagesScreen>
                     child: Center(
                       child: GestureDetector(
                         onTap: () => _openOwnNoteActionsSheet(ownNote),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: bubbleBg,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: bubbleBorder, width: 0.5),
-                            boxShadow: [
-                              BoxShadow(
-                                color: isDark ? Colors.black.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.06),
-                                blurRadius: 4,
-                                offset: const Offset(0, 1.5),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: bubbleBg,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: bubbleBorder, width: 0.5),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: isDark ? Colors.black.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.06),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1.5),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: Text(
-                            ownNote.text,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontFamily: 'SF Pro Rounded',
-                              fontSize: 10.sp,
-                              fontWeight: FontWeight.w700,
-                              color: bubbleTextColor,
+                              child: Text(
+                                ownNote.text,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontFamily: 'SF Pro Rounded',
+                                  fontSize: 10.sp,
+                                  fontWeight: FontWeight.w700,
+                                  color: bubbleTextColor,
+                                ),
+                              ),
                             ),
-                          ),
+                            if (showSnowCap)
+                              const Positioned(
+                                top: -5,
+                                left: 6,
+                                right: 6,
+                                child: IgnorePointer(
+                                  child: SnowCapOverlay(height: 11),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
                   )
-                else
+                else ...[
+                  if (showSnowCap)
+                    const Positioned(
+                      top: 6,
+                      left: 10,
+                      right: 10,
+                      child: IgnorePointer(
+                        child: SnowCapOverlay(height: 14),
+                      ),
+                    ),
                   Positioned(
                     right: 6,
                     bottom: 2,
@@ -1934,6 +1963,7 @@ class _MessagesScreenState extends State<MessagesScreen>
                       ),
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -1954,7 +1984,7 @@ class _MessagesScreenState extends State<MessagesScreen>
   );
 }
 
-  Widget _buildOtherNoteItem(UserNote note) {
+  Widget _buildOtherNoteItem(UserNote note, {bool showSnowCap = false}) {
     final resolvedAvatar = ApiConfig.assetUrl(note.avatarUrl);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -1988,10 +2018,12 @@ class _MessagesScreenState extends State<MessagesScreen>
                             width: 74,
                             height: 74,
                             padding: const EdgeInsets.all(2.5),
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               gradient: LinearGradient(
-                                colors: [Color(0xFFF97316), Color(0xFFEC4899)],
+                                colors: showSnowCap
+                                    ? const [Color(0xFFEF4444), Color(0xFF16A34A)]
+                                    : const [Color(0xFFF97316), Color(0xFFEC4899)],
                               ),
                             ),
                             child: Container(
@@ -2057,30 +2089,44 @@ class _MessagesScreenState extends State<MessagesScreen>
                   child: Center(
                     child: GestureDetector(
                       onTap: () => _openReplyNoteDialog(note),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: bubbleBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: bubbleBorder, width: 0.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: isDark ? Colors.black.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.06),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1.5),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: bubbleBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: bubbleBorder, width: 0.5),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: isDark ? Colors.black.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.06),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 1.5),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        child: Text(
-                          note.text,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontFamily: 'SF Pro Rounded',
-                            fontSize: 10.sp,
-                            fontWeight: FontWeight.w700,
-                            color: bubbleTextColor,
+                            child: Text(
+                              note.text,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontFamily: 'SF Pro Rounded',
+                                fontSize: 10.sp,
+                                fontWeight: FontWeight.w700,
+                                color: bubbleTextColor,
+                              ),
+                            ),
                           ),
-                        ),
+                          if (showSnowCap)
+                            const Positioned(
+                              top: -5,
+                              left: 6,
+                              right: 6,
+                              child: IgnorePointer(
+                                child: SnowCapOverlay(height: 11),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
