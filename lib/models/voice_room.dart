@@ -4,6 +4,8 @@ class VoiceRoomUser {
   final String fullName;
   final String avatarUrl;
   final String? avatarFrame;
+  final String? coverUrl;
+  final String? location;
   final String roleTitle;
   final int charmPoints;
   final int? explicitCharmLevel;
@@ -14,6 +16,8 @@ class VoiceRoomUser {
     required this.fullName,
     required this.avatarUrl,
     this.avatarFrame,
+    this.coverUrl,
+    this.location,
     this.roleTitle = '',
     this.charmPoints = 0,
     this.explicitCharmLevel,
@@ -56,6 +60,8 @@ class VoiceRoomUser {
 
   factory VoiceRoomUser.fromJson(Map<String, dynamic> json) {
     final rawFrame = json['avatarFrame'] ?? json['avatar_frame'] ?? json['author_avatar_frame'];
+    final rawCover = json['coverUrl'] ?? json['cover_url'];
+    final rawLocation = json['location'] ?? json['region'];
     final rawCharmLevel = json['charmLevel'] ?? json['charm_level'];
     return VoiceRoomUser(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id']?.toString() ?? '') ?? 0,
@@ -63,6 +69,8 @@ class VoiceRoomUser {
       fullName: json['fullName']?.toString() ?? json['full_name']?.toString() ?? json['username']?.toString() ?? '',
       avatarUrl: json['avatarUrl']?.toString() ?? json['avatar_url']?.toString() ?? '',
       avatarFrame: rawFrame?.toString(),
+      coverUrl: rawCover?.toString(),
+      location: rawLocation?.toString(),
       roleTitle: json['roleTitle']?.toString() ?? json['role_title']?.toString() ?? '',
       charmPoints: json['charmPoints'] is int
           ? json['charmPoints']
@@ -79,6 +87,8 @@ class VoiceRoomUser {
         'fullName': fullName,
         'avatarUrl': avatarUrl,
         'avatarFrame': avatarFrame,
+        'coverUrl': coverUrl,
+        'location': location,
         'roleTitle': roleTitle,
         'charmPoints': charmPoints,
         'charmLevel': charmLevel,

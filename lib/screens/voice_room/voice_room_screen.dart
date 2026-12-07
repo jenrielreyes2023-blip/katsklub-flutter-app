@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,7 @@ import '../../widgets/smooth_bottom_sheet.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
 import '../../widgets/voice_room_music_sheet.dart';
+import '../../widgets/voice_room_profile_card.dart';
 import '../../widgets/voice_room_set_pin_sheet.dart';
 import '../../widgets/voice_seat_widget.dart';
 
@@ -129,8 +131,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
   void _handleSeatTap(VoiceSeat seat) {
     final controller = VoiceRoomController();
+    final room = controller.currentRoom;
+    if (room == null) return;
     final myId = controller.currentUser?.id;
-    final isHost = controller.currentRoom?.host.id.toString() == myId?.toString();
+    final isHost = room.host.id.toString() == myId?.toString();
 
     if (seat.user == null) {
       if (isHost) {
@@ -147,91 +151,87 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         return;
       }
       controller.takeSeat(seat.seatIndex);
-    } else if (seat.user!.id.toString() == myId?.toString()) {
-      // My seat (guests seated in 0..7) -> Options (Leave, Mute)
-      KatsBottomSheet.showMenu(
-        context,
-        title: 'Microphone Controls',
-        items: [
-          KatsSheetItem(
-            title: controller.isMuted ? 'Unmute Microphone' : 'Mute Microphone',
-            subtitle: controller.isMuted
-                ? 'Turn on your microphone to speak'
-                : 'Turn off your microphone',
-            icon: controller.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            iconColor: controller.isMuted
-                ? const Color(0xFFED4956)
-                : const Color(0xFF22C55E),
-            onTap: () {
-              Navigator.pop(context);
-              controller.toggleMute();
-            },
-          ),
-          KatsSheetItem(
-            title: 'Leave Microphone',
-            subtitle: 'Return to audience section',
-            icon: Icons.arrow_downward_rounded,
-            isDestructive: true,
-            onTap: () {
-              Navigator.pop(context);
-              controller.leaveSeat();
-            },
-          ),
-        ],
-      );
-    } else {
-      // Occupied by someone else -> Send Gift or Host / Admin options
-      final isAdmin = controller.currentRoom?.admins.any((a) => a.id.toString() == myId?.toString()) ?? false;
-      if (isHost || isAdmin) {
-        KatsBottomSheet.showMenu(
-          context,
-          title: 'Manage ${seat.user!.fullName}',
-          items: [
-            KatsSheetItem(
-              title: 'Send Gift',
-              subtitle: 'Send virtual gifts to speaker',
-              icon: Icons.card_giftcard_rounded,
-              iconColor: const Color(0xFFEC4899),
-              onTap: () {
-                Navigator.pop(context);
-                VoiceRoomGiftSheet.show(context,
-                    room: controller.currentRoom!, initialReceiver: seat.user);
-              },
-            ),
-            KatsSheetItem(
-              title: seat.isMuted
-                  ? 'Unmute Microphone'
-                  : 'Mute Microphone',
-              subtitle: seat.isMuted
-                  ? 'Allow speaker to unmute & talk'
-                  : 'Mute this speaker\'s microphone',
-              icon: seat.isMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
-              iconColor: seat.isMuted
-                  ? const Color(0xFF22C55E)
-                  : const Color(0xFFED4956),
-              onTap: () {
-                Navigator.pop(context);
-                controller.muteSeat(seat.seatIndex, !seat.isMuted);
-              },
-            ),
-            KatsSheetItem(
-              title: 'Remove from Microphone',
-              subtitle: 'Move user back to audience section',
-              icon: Icons.person_remove_rounded,
-              isDestructive: true,
-              onTap: () {
-                Navigator.pop(context);
-                controller.kickSeat(seat.seatIndex);
-              },
-            ),
-          ],
-        );
-      } else {
-        // Just send gift
-        VoiceRoomGiftSheet.show(context,
-            room: controller.currentRoom!, initialReceiver: seat.user);
-      }
+      return;
     }
+
+    final targetUser = seat.user!;
+    final isMe = targetUser.id.toString() == myId?.toString();
+    final isTargetOwner = room.host.id.toString() == targetUser.id.toString();
+    final isTargetAdmin =
+        room.admins.any((a) => a.id.toString() == targetUser.id.toString());
+    final isViewerAdmin =
+        room.admins.any((a) => a.id.toString() == myId?.toString());
+
+    VoiceRoomProfileCard.show(
+      context,
+      user: targetUser,
+      isRoomOwner: isTargetOwner,
+      isRoomAdmin: isTargetAdmin,
+      isMe: isMe,
+      isMuted: isMe ? controller.isMuted : seat.isMuted,
+      onFlirt: isMe ? null : () => controller.sendFlirt(targetUser),
+      onSendGift: isMe
+          ? null
+          : () => VoiceRoomGiftSheet.show(
+                context,
+                room: room,
+                initialReceiver: targetUser,
+              ),
+      onToggleMute: isMe ? () => controller.toggleMute() : null,
+      onLeaveSeat: isMe ? () => controller.leaveSeat() : null,
+      onMoreOptions: (!isMe && (isHost || isViewerAdmin))
+          ? () => _showManageSeatSheet(seat)
+          : null,
+    );
+  }
+
+  void _showManageSeatSheet(VoiceSeat seat) {
+    final controller = VoiceRoomController();
+    final room = controller.currentRoom;
+    final targetUser = seat.user;
+    if (room == null || targetUser == null) return;
+
+    KatsBottomSheet.showMenu(
+      context,
+      title: 'Manage ${targetUser.fullName}',
+      items: [
+        KatsSheetItem(
+          title: 'Send Gift',
+          subtitle: 'Send virtual gifts to speaker',
+          icon: Icons.card_giftcard_rounded,
+          iconColor: const Color(0xFFEC4899),
+          onTap: () {
+            Navigator.pop(context);
+            VoiceRoomGiftSheet.show(context,
+                room: room, initialReceiver: targetUser);
+          },
+        ),
+        KatsSheetItem(
+          title: seat.isMuted ? 'Unmute Microphone' : 'Mute Microphone',
+          subtitle: seat.isMuted
+              ? 'Allow speaker to unmute & talk'
+              : 'Mute this speaker\'s microphone',
+          icon: seat.isMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
+          iconColor: seat.isMuted
+              ? const Color(0xFF22C55E)
+              : const Color(0xFFED4956),
+          onTap: () {
+            Navigator.pop(context);
+            controller.muteSeat(seat.seatIndex, !seat.isMuted);
+          },
+        ),
+        KatsSheetItem(
+          title: 'Remove from Microphone',
+          subtitle: 'Move user back to audience section',
+          icon: Icons.person_remove_rounded,
+          isDestructive: true,
+          onTap: () {
+            Navigator.pop(context);
+            controller.kickSeat(seat.seatIndex);
+          },
+        ),
+      ],
+    );
   }
 
   void _showHostSeatModeration(VoiceSeat seat) {
@@ -2061,12 +2061,33 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     isHost: true,
                     isAway: controller.isHostInRoom != true,
                     onTap: () {
-                      if (controller.isHost) {
-                        _showHostStageOptions(context, controller);
-                      } else {
-                        VoiceRoomGiftSheet.show(context,
-                            room: room, initialReceiver: room.host);
-                      }
+                      VoiceRoomProfileCard.show(
+                        context,
+                        user: room.host,
+                        isRoomOwner: true,
+                        isRoomAdmin: false,
+                        isMe: controller.isHost,
+                        isMuted: controller.isMuted,
+                        onFlirt: controller.isHost
+                            ? null
+                            : () => controller.sendFlirt(room.host),
+                        onSendGift: controller.isHost
+                            ? null
+                            : () => VoiceRoomGiftSheet.show(
+                                  context,
+                                  room: room,
+                                  initialReceiver: room.host,
+                                ),
+                        onToggleMute: controller.isHost
+                            ? () => controller.toggleMute()
+                            : null,
+                        onHostStageOptions: controller.isHost
+                            ? () => _showHostStageOptions(context, controller)
+                            : null,
+                        onMoreOptions: controller.isHost
+                            ? () => _showHostStageOptions(context, controller)
+                            : null,
+                      );
                     },
                   ),
                 ),
@@ -2130,7 +2151,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                         final msg = controller.messages[index];
 
                         if (msg.isSystem) {
-                          final isGift = msg.message.contains('sent');
+                          final isFlirt = msg.message.contains('flirted with');
+                          final isGift = !isFlirt && msg.message.contains('sent');
                           final isNotice = msg.message.startsWith('Notice:') || msg.sender.username == 'Notice';
                           final isRegulations = msg.message.contains('strictly forbidden') || msg.message.contains('Regulations');
                           final isHq = msg.message.contains('high quality mode');
@@ -2140,7 +2162,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           String badgePrefix = 'System: ';
                           String contentText = msg.message;
 
-                          if (isMusic) {
+                          if (isFlirt) {
+                            accentColor = const Color(0xFFFF4D8D);
+                            badgePrefix = '';
+                            contentText = msg.message;
+                          } else if (isMusic) {
                             accentColor = const Color(0xFFFF7A45);
                             badgePrefix = '';
                             contentText = msg.message;
@@ -2169,7 +2195,30 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                 width: 0.8,
                               ),
                             ),
-                            child: isGift
+                            child: isFlirt
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.favorite_rounded,
+                                        color: accentColor,
+                                        size: 13.r,
+                                      ),
+                                      SizedBox(width: 5.w),
+                                      Flexible(
+                                        child: Text(
+                                          msg.message.replaceFirst('💘 ', ''),
+                                          style: TextStyle(
+                                            color: const Color(0xFFFFB3CE),
+                                            fontSize: 11.5.sp,
+                                            fontWeight: FontWeight.w600,
+                                            fontFamily: 'SF Pro Rounded',
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : isGift
                                 ? Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -2879,6 +2928,19 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
+          // Flirt Floating Heart Burst Overlay
+          if (controller.activeFlirtSender != null &&
+              controller.activeFlirtReceiver != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: _FlirtHeartBurstOverlay(
+                  key: ValueKey('flirt_burst_${controller.flirtEventToken}'),
+                  senderName: controller.activeFlirtSender!.fullName,
+                  receiverName: controller.activeFlirtReceiver!.fullName,
+                ),
+              ),
+            ),
+
           // Full Screen SVGA Gift Player Animation Overlay
           if (controller.activePlayingGift != null && _svgaController != null)
             IgnorePointer(
@@ -3030,4 +3092,200 @@ class SoundWavePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant SoundWavePainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// Floating heart burst + rose banner overlay when someone sends a Flirt in the room.
+class _FlirtHeartBurstOverlay extends StatefulWidget {
+  const _FlirtHeartBurstOverlay({
+    super.key,
+    required this.senderName,
+    required this.receiverName,
+  });
+
+  final String senderName;
+  final String receiverName;
+
+  @override
+  State<_FlirtHeartBurstOverlay> createState() => _FlirtHeartBurstOverlayState();
+}
+
+class _FlirtHeartBurstOverlayState extends State<_FlirtHeartBurstOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  static const _heartCount = 14;
+  late final List<_HeartParticle> _particles;
+
+  @override
+  void initState() {
+    super.initState();
+    final rng = math.Random();
+    _particles = List.generate(_heartCount, (i) {
+      return _HeartParticle(
+        startX: 0.15 + rng.nextDouble() * 0.70,
+        driftX: (rng.nextDouble() - 0.5) * 0.18,
+        delay: rng.nextDouble() * 0.32,
+        size: 16.0 + rng.nextDouble() * 18.0,
+        rotation: (rng.nextDouble() - 0.5) * 0.6,
+        color: i.isEven ? const Color(0xFFFF4D8D) : const Color(0xFFFF85B3),
+      );
+    });
+
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = _controller.value;
+        // Banner fades in quickly, stays visible, then fades out cleanly
+        final bannerOpacity = t < 0.12
+            ? (t / 0.12)
+            : (t > 0.80 ? ((1.0 - t) / 0.20).clamp(0.0, 1.0) : 1.0);
+        final bannerScale = t < 0.15
+            ? Curves.easeOutBack.transform((t / 0.15).clamp(0.0, 1.0))
+            : 1.0;
+
+        return Stack(
+          children: [
+            // Floating hearts rising from lower-mid screen
+            for (final p in _particles)
+              Builder(
+                builder: (_) {
+                  final localT =
+                      ((t - p.delay) / (1.0 - p.delay)).clamp(0.0, 1.0);
+                  if (localT <= 0.0 || localT >= 1.0) {
+                    return const SizedBox.shrink();
+                  }
+                  final y = size.height * (0.72 - localT * 0.52);
+                  final x = size.width *
+                      (p.startX + math.sin(localT * math.pi * 2) * p.driftX);
+                  final opacity = localT < 0.18
+                      ? localT / 0.18
+                      : (1.0 - ((localT - 0.55) / 0.45).clamp(0.0, 1.0));
+                  final scale = 0.65 + Curves.easeOut.transform(localT) * 0.55;
+
+                  return Positioned(
+                    left: x - p.size / 2,
+                    top: y - p.size / 2,
+                    child: Opacity(
+                      opacity: opacity.clamp(0.0, 1.0),
+                      child: Transform.rotate(
+                        angle: p.rotation,
+                        child: Transform.scale(
+                          scale: scale,
+                          child: Icon(
+                            Icons.favorite_rounded,
+                            color: p.color,
+                            size: p.size,
+                            shadows: [
+                              Shadow(
+                                color: p.color.withValues(alpha: 0.6),
+                                blurRadius: 10,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+
+            // Top floating flirt pill banner
+            Positioned(
+              top: 108.h,
+              left: 24.w,
+              right: 24.w,
+              child: Center(
+                child: Opacity(
+                  opacity: bannerOpacity.clamp(0.0, 1.0),
+                  child: Transform.scale(
+                    scale: bannerScale,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14.w,
+                        vertical: 8.h,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF831843), Color(0xFFBE185D), Color(0xFFEC4899)],
+                        ),
+                        borderRadius: BorderRadius.circular(24.r),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.28),
+                          width: 1.0,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFFF4D8D).withValues(alpha: 0.45),
+                            blurRadius: 16,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.favorite_rounded,
+                            color: Colors.white,
+                            size: 16.r,
+                          ),
+                          SizedBox(width: 6.w),
+                          Flexible(
+                            child: Text(
+                              '${widget.senderName} flirted with ${widget.receiverName}!',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: Colors.white,
+                                fontSize: 12.5.sp,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _HeartParticle {
+  final double startX;
+  final double driftX;
+  final double delay;
+  final double size;
+  final double rotation;
+  final Color color;
+
+  const _HeartParticle({
+    required this.startX,
+    required this.driftX,
+    required this.delay,
+    required this.size,
+    required this.rotation,
+    required this.color,
+  });
 }

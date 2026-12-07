@@ -108,6 +108,9 @@ class VoiceRoomController extends ChangeNotifier {
   VoiceRoomUser? _activeGiftSender;
   VoiceRoomUser? _activeGiftReceiver;
   int _giftPlayToken = 0;
+  int _flirtEventToken = 0;
+  VoiceRoomUser? _activeFlirtSender;
+  VoiceRoomUser? _activeFlirtReceiver;
   bool _isMusicEnabled = false;
   StreamSubscription<PlayerState>? _roomMusicPlayerStateSub;
   StreamSubscription<Duration?>? _roomMusicPlayerDurationSub;
@@ -583,6 +586,9 @@ class VoiceRoomController extends ChangeNotifier {
   VoiceRoomGift? get activePlayingGift => _activePlayingGift;
   VoiceRoomUser? get activeGiftSender => _activeGiftSender;
   VoiceRoomUser? get activeGiftReceiver => _activeGiftReceiver;
+  int get flirtEventToken => _flirtEventToken;
+  VoiceRoomUser? get activeFlirtSender => _activeFlirtSender;
+  VoiceRoomUser? get activeFlirtReceiver => _activeFlirtReceiver;
 
   StreamSubscription? _soundSubscription;
 
@@ -1134,6 +1140,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:audience_updated');
     socket.off('voice_room:new_message');
     socket.off('voice_room:gift_broadcast');
+    socket.off('voice_room:flirt_broadcast');
     socket.off('voice_room:kicked_from_seat');
     socket.off('voice_room:closed');
     socket.off('voice_room:user_joined');
@@ -1483,6 +1490,33 @@ class VoiceRoomController extends ChangeNotifier {
       }
     });
 
+    socket.on('voice_room:flirt_broadcast', (data) {
+      if (data is! Map || _currentRoom == null) return;
+      final senderMap = data['sender'] is Map ? Map<String, dynamic>.from(data['sender']) : null;
+      final receiverMap = data['receiver'] is Map ? Map<String, dynamic>.from(data['receiver']) : null;
+      if (senderMap == null || receiverMap == null) return;
+
+      final sender = VoiceRoomUser.fromJson(senderMap);
+      final receiver = VoiceRoomUser.fromJson(receiverMap);
+      final myId = currentUser?.id?.toString();
+      if (myId == null || sender.id.toString() != myId) {
+        _triggerFlirtEffect(sender, receiver);
+        _messages.add(
+          VoiceRoomMessage(
+            id: 'flirt-${DateTime.now().millisecondsSinceEpoch}',
+            message: '💘 ${sender.fullName} flirted with ${receiver.fullName}!',
+            sender: sender,
+            createdAt: DateTime.now(),
+            isSystem: true,
+          ),
+        );
+        if (_messages.length > 100) {
+          _messages.removeAt(0);
+        }
+        notifyListeners();
+      }
+    });
+
     socket.on('voice_room:kicked_from_seat', (_) {
       _mySeatIndex = null;
       ZegoVoiceService().stopSpeaking();
@@ -1735,6 +1769,62 @@ class VoiceRoomController extends ChangeNotifier {
           'charmPoints': _currentUser!.charmPoints,
           'charmLevel': _currentUser!.charmLevel,
         },
+      });
+    }
+  }
+
+  /// Trigger floating heart burst effect for a flirt event
+  void _triggerFlirtEffect(VoiceRoomUser sender, VoiceRoomUser receiver) {
+    _flirtEventToken++;
+    final currentToken = _flirtEventToken;
+    _activeFlirtSender = sender;
+    _activeFlirtReceiver = receiver;
+    notifyListeners();
+
+    Future.delayed(const Duration(milliseconds: 2800), () {
+      if (_flirtEventToken == currentToken) {
+        _activeFlirtSender = null;
+        _activeFlirtReceiver = null;
+        notifyListeners();
+      }
+    });
+  }
+
+  /// Send a flirt alert + floating heart effect to a user in the room
+  void sendFlirt(VoiceRoomUser receiver) {
+    if (_currentRoom == null || _currentUser == null) return;
+
+    final sender = VoiceRoomUser(
+      id: int.tryParse(_currentUser!.id ?? '') ?? 0,
+      username: _currentUser!.username ?? '',
+      fullName: _currentUser!.fullName ?? _currentUser!.username ?? 'User',
+      avatarUrl: _currentUser!.avatarUrl ?? '',
+      avatarFrame: _currentUser!.avatarFrame,
+      coverUrl: _currentUser!.coverUrl,
+      location: _currentUser!.location,
+    );
+
+    _triggerFlirtEffect(sender, receiver);
+    _messages.add(
+      VoiceRoomMessage(
+        id: 'flirt-${DateTime.now().millisecondsSinceEpoch}',
+        message: '💘 ${sender.fullName} flirted with ${receiver.fullName}!',
+        sender: sender,
+        createdAt: DateTime.now(),
+        isSystem: true,
+      ),
+    );
+    if (_messages.length > 100) {
+      _messages.removeAt(0);
+    }
+    notifyListeners();
+
+    final socket = FeedService.getSocket();
+    if (socket != null && socket.connected) {
+      socket.emit('voice_room:flirt', {
+        'roomId': _currentRoom!.id,
+        'sender': sender.toJson(),
+        'receiver': receiver.toJson(),
       });
     }
   }
