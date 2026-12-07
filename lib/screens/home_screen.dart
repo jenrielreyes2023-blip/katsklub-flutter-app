@@ -248,14 +248,9 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
 
-    final unreadCount = FeedService.unreadNotificationsNotifier.value;
-    if (_unreadNotifications == unreadCount) {
-      return;
-    }
-
-    setState(() {
-      _unreadNotifications = unreadCount;
-    });
+    // KatsTopBar listens to FeedService.unreadNotificationsNotifier directly;
+    // avoid rebuilding the entire HomeScreen on badge count updates.
+    _unreadNotifications = FeedService.unreadNotificationsNotifier.value;
   }
 
   Future<void> _refresh() async {
@@ -637,15 +632,18 @@ class _HomeScreenState extends State<HomeScreen>
               valueListenable: _isHeaderVisibleNotifier,
               builder: (context, isHeaderVisible, child) {
                 final showHeader = _isRefreshing || isHeaderVisible;
-                return AnimatedSlide(
-                  offset: showHeader ? Offset.zero : const Offset(0, -1),
-                  duration: _homeHeaderAnimationDuration,
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedOpacity(
-                    opacity: showHeader ? 1 : 0,
+                return IgnorePointer(
+                  ignoring: !showHeader,
+                  child: AnimatedSlide(
+                    offset: showHeader ? Offset.zero : const Offset(0, -1),
                     duration: _homeHeaderAnimationDuration,
                     curve: Curves.easeOutCubic,
-                    child: child,
+                    child: AnimatedOpacity(
+                      opacity: showHeader ? 1 : 0,
+                      duration: _homeHeaderAnimationDuration,
+                      curve: Curves.easeOutCubic,
+                      child: child,
+                    ),
                   ),
                 );
               },
@@ -732,9 +730,9 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (notification is ScrollUpdateNotification) {
       final scrollDelta = notification.scrollDelta ?? 0;
-      if (scrollDelta > 0 && hasReachedFirstPost) {
+      if (scrollDelta > 3.0 && hasReachedFirstPost) {
         _setHeaderVisible(false);
-      } else if (scrollDelta < 0) {
+      } else if (scrollDelta < -3.0) {
         _setHeaderVisible(true);
       }
     }

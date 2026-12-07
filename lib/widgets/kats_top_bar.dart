@@ -78,189 +78,218 @@ class KatsTopBar extends StatelessWidget {
               ),
             ),
           ),
-          const Spacer(),
-          RepaintBoundary(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10.r),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const VoiceRoomsLobbyScreen(),
-                    ),
-                  );
-                },
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.5.h),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFFF7A45), Color(0xFFEC4899)],
-                    ),
-                    borderRadius: BorderRadius.circular(10.r),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFFFF7A45).withValues(alpha: 0.35),
-                        blurRadius: 5,
-                        offset: const Offset(0, 1.5),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CustomIcons.micParty(
-                        color: Colors.white,
-                        size: 13,
-                      ),
-                      SizedBox(width: 3.w),
-                      Text(
-                        'Party',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10.sp,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 3),
-          ValueListenableBuilder<DailyRewardsStatus?>(
-            valueListenable: DailyRewardsService.statusNotifier,
-            builder: (context, status, _) {
-              final canClaim = status?.canClaimToday ?? false;
-              final streak = status?.streakCount ?? 0;
-              return Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10.r),
-                  onTap: () {
-                    DailyRewardsOverlay.show(context, initialStatus: status);
-                  },
-                  child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 3.5.h),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: canClaim
-                            ? const [Color(0xFFF59E0B), Color(0xFFFF7A45)]
-                            : [Colors.white.withValues(alpha: 0.08), Colors.white.withValues(alpha: 0.04)],
-                      ),
-                      borderRadius: BorderRadius.circular(10.r),
-                      border: Border.all(
-                        color: canClaim
-                            ? const Color(0xFFF59E0B)
-                            : Colors.white.withValues(alpha: 0.12),
-                        width: 0.8,
-                      ),
-                      boxShadow: canClaim
-                          ? [
-                              BoxShadow(
-                                color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
-                                blurRadius: 5,
-                                offset: const Offset(0, 1.5),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    RepaintBoundary(
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10.r),
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const VoiceRoomsLobbyScreen(),
                               ),
-                            ]
-                          : null,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          canClaim ? '🎁' : '🔥',
-                          style: TextStyle(fontSize: 10.5.sp),
-                        ),
-                        SizedBox(width: 2.5.w),
-                        Text(
-                          canClaim ? 'Claim' : '${streak}d',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10.sp,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
+                            );
+                          },
+                          child: Container(
+                            padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.5.h),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFFF7A45), Color(0xFFEC4899)],
+                              ),
+                              borderRadius: BorderRadius.circular(10.r),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFFFF7A45).withValues(alpha: 0.35),
+                                  blurRadius: 5,
+                                  offset: const Offset(0, 1.5),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CustomIcons.micParty(
+                                  color: Colors.white,
+                                  size: 13,
+                                ),
+                                SizedBox(width: 3.w),
+                                Text(
+                                  'Party',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.sp,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 3),
+                    ValueListenableBuilder<DailyRewardsStatus?>(
+                      valueListenable: DailyRewardsService.statusNotifier,
+                      builder: (context, status, _) {
+                        final canClaim = status?.canClaimToday ?? false;
+                        final streak = status?.streakCount ?? 0;
+                        return Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10.r),
+                            onTap: () {
+                              DailyRewardsOverlay.show(context, initialStatus: status);
+                            },
+                            child: Container(
+                              padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 3.5.h),
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: canClaim
+                                      ? const [Color(0xFFF59E0B), Color(0xFFFF7A45)]
+                                      : isDark
+                                          ? [
+                                              Colors.white.withValues(alpha: 0.08),
+                                              Colors.white.withValues(alpha: 0.04),
+                                            ]
+                                          : const [
+                                              Color(0xFFFFF3EC),
+                                              Color(0xFFFFE7D9),
+                                            ],
+                                ),
+                                borderRadius: BorderRadius.circular(10.r),
+                                border: Border.all(
+                                  color: canClaim
+                                      ? const Color(0xFFF59E0B)
+                                      : isDark
+                                          ? Colors.white.withValues(alpha: 0.12)
+                                          : const Color(0xFFFF7A45).withValues(alpha: 0.35),
+                                  width: 0.8,
+                                ),
+                                boxShadow: canClaim
+                                    ? [
+                                        BoxShadow(
+                                          color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                                          blurRadius: 5,
+                                          offset: const Offset(0, 1.5),
+                                        ),
+                                      ]
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    canClaim ? '🎁' : '🔥',
+                                    style: TextStyle(fontSize: 10.5.sp),
+                                  ),
+                                  SizedBox(width: 2.5.w),
+                                  Text(
+                                    canClaim ? 'Claim' : '${streak}d',
+                                    style: TextStyle(
+                                      color: canClaim
+                                          ? Colors.white
+                                          : (isDark
+                                              ? Colors.white
+                                              : const Color(0xFFD9531E)),
+                                      fontSize: 10.sp,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(width: 3),
+                    IconButton(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const TopUsersScreen(),
+                          ),
+                        );
+                      },
+                      splashRadius: 18,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                      icon: SvgPicture.string(
+                        _topOutstandingSvg,
+                        width: 21,
+                        height: 21,
+                        colorFilter: const ColorFilter.mode(
+                          Color(0xFFFF7A45),
+                          BlendMode.srcIn,
+                        ),
+                      ),
+                      tooltip: 'Top Outstanding Users',
+                    ),
+                    const SizedBox(width: 3),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6.r),
+                        onTap: () {
+                          Navigator.of(context).pushNamed('/youtube');
+                        },
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 5.5.w, vertical: 3.5.h),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFF0000),
+                            borderRadius: BorderRadius.circular(6.r),
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 14,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    IconButton(
+                      onPressed: () {
+                        themeProvider.toggleTheme(!isDark);
+                      },
+                      splashRadius: 18,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                      icon: Icon(
+                        isDark ? Icons.wb_sunny_rounded : Icons.nightlight_round,
+                        color: const Color(0xFFFF7A45),
+                      ),
+                      iconSize: 21,
+                      tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                    ),
+                    const SizedBox(width: 3),
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: FeedService.unreadNotificationsNotifier,
+                        builder: (context, count, _) {
+                          return NotificationBellButton(
+                            unreadNotifications: count,
+                            onPressed: onNotificationsTap,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-              );
-            },
-          ),
-          const SizedBox(width: 3),
-          IconButton(
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const TopUsersScreen(),
-                ),
-              );
-            },
-            splashRadius: 18,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            icon: SvgPicture.string(
-              _topOutstandingSvg,
-              width: 21,
-              height: 21,
-              colorFilter: const ColorFilter.mode(
-                Color(0xFFFF7A45),
-                BlendMode.srcIn,
               ),
-            ),
-            tooltip: 'Top Outstanding Users',
-          ),
-          const SizedBox(width: 3),
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(6.r),
-              onTap: () {
-                Navigator.of(context).pushNamed('/youtube');
-              },
-              child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 5.5.w, vertical: 3.5.h),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFF0000),
-                  borderRadius: BorderRadius.circular(6.r),
-                ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  color: Colors.white,
-                  size: 14,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 3),
-          IconButton(
-            onPressed: () {
-              themeProvider.toggleTheme(!isDark);
-            },
-            splashRadius: 18,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            icon: Icon(
-              isDark ? Icons.wb_sunny_rounded : Icons.nightlight_round,
-              color: const Color(0xFFFF7A45),
-            ),
-            iconSize: 21,
-            tooltip: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-          ),
-          const SizedBox(width: 3),
-          RepaintBoundary(
-            child: ValueListenableBuilder<int>(
-              valueListenable: FeedService.unreadNotificationsNotifier,
-              builder: (context, count, _) {
-                return NotificationBellButton(
-                  unreadNotifications: count,
-                  onPressed: onNotificationsTap,
-                );
-              },
             ),
           ),
         ],
