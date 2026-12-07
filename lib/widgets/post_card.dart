@@ -65,6 +65,7 @@ class PostCard extends StatefulWidget {
     this.onAuthorFollow,
     this.showPinnedBadge = false,
     this.isHomeFeed = false,
+    this.autoplayVideos = true,
     this.onOpenVoiceRoom,
     super.key,
   });
@@ -87,6 +88,7 @@ class PostCard extends StatefulWidget {
   final VoidCallback? onAuthorFollow;
   final bool showPinnedBadge;
   final bool isHomeFeed;
+  final bool autoplayVideos;
   final ValueChanged<VoiceRoom>? onOpenVoiceRoom;
 
   @override
@@ -166,12 +168,9 @@ class _PostCardState extends State<PostCard> {
       return;
     }
 
-    setState(() {
-      _isLiking = true;
-    });
-
     final previous = _post;
     setState(() {
+      _isLiking = true;
       _post = _post.copyWith(
         likedByMe: !_post.likedByMe,
         likeCount: (_post.likeCount + (_post.likedByMe ? -1 : 1))
@@ -694,6 +693,7 @@ class _PostCardState extends State<PostCard> {
       builder: (context) => const DeletePostSheet(),
     );
 
+    if (!mounted) return;
     if (shouldDelete == true) {
       await _deletePost();
     }
@@ -813,6 +813,7 @@ class _PostCardState extends State<PostCard> {
         _showMessage('Unable to open messages with $authorUsername.');
       }
     } catch (e) {
+      if (!mounted) return;
       Navigator.of(context).pop(); // Close loading dialog
       _showMessage('Error opening messages.');
     }
@@ -1391,7 +1392,10 @@ class _PostCardState extends State<PostCard> {
                                  Stack(
                                    clipBehavior: Clip.none,
                                    children: [
-                                     VideoPreviewCard(post: _post),
+                                     VideoPreviewCard(
+                                       post: _post,
+                                       autoplayEnabled: widget.autoplayVideos,
+                                     ),
                                      ValueListenableBuilder<int>(
                                        valueListenable: FeedService
                                            .followingCacheVersionNotifier,
@@ -1415,7 +1419,10 @@ class _PostCardState extends State<PostCard> {
                                    ],
                                  )
                                else
-                                 VideoPreviewCard(post: _post),
+                                 VideoPreviewCard(
+                                   post: _post,
+                                   autoplayEnabled: widget.autoplayVideos,
+                                 ),
                              ],
                           ],
                         ),

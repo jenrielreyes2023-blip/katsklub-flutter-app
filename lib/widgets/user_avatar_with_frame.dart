@@ -13,6 +13,31 @@ import '../config/api_config.dart';
 
 final ValueNotifier<String> equippedAdminFrameNotifier = ValueNotifier<String>('none');
 
+/// Bounded LRU cache for decoded base64 avatar bytes so build() never re-decodes synchronously.
+final Map<String, Uint8List> _decodedDataAvatarCache = <String, Uint8List>{};
+const int _maxDecodedDataAvatarEntries = 24;
+
+Uint8List? _getOrDecodeDataAvatar(String dataUrl) {
+  final existing = _decodedDataAvatarCache.remove(dataUrl);
+  if (existing != null) {
+    _decodedDataAvatarCache[dataUrl] = existing;
+    return existing;
+  }
+  try {
+    final commaIdx = dataUrl.indexOf(',');
+    final b64Str = commaIdx != -1 ? dataUrl.substring(commaIdx + 1) : dataUrl;
+    final bytes = base64Decode(b64Str);
+    if (bytes.isEmpty) return null;
+    if (_decodedDataAvatarCache.length >= _maxDecodedDataAvatarEntries) {
+      _decodedDataAvatarCache.remove(_decodedDataAvatarCache.keys.first);
+    }
+    _decodedDataAvatarCache[dataUrl] = bytes;
+    return bytes;
+  } catch (_) {
+    return null;
+  }
+}
+
 class UserAvatarWithFrame extends StatelessWidget {
   const UserAvatarWithFrame({
     super.key,
@@ -66,18 +91,18 @@ class UserAvatarWithFrame extends StatelessWidget {
         ),
       );
     } else if (cleanUrl.startsWith('data:')) {
-      Uint8List? memoryBytes;
-      try {
-        final commaIdx = cleanUrl.indexOf(',');
-        final b64Str = commaIdx != -1 ? cleanUrl.substring(commaIdx + 1) : cleanUrl;
-        memoryBytes = base64Decode(b64Str);
-      } catch (_) {}
+      final memoryBytes = _getOrDecodeDataAvatar(cleanUrl);
+      final cachePx = (innerRadius * 3.0).round().clamp(48, 250);
 
       if (memoryBytes != null && memoryBytes.isNotEmpty) {
         avatarChild = CircleAvatar(
           radius: innerRadius,
           backgroundColor: const Color(0xFFE5E7EB),
-          backgroundImage: MemoryImage(memoryBytes),
+          backgroundImage: ResizeImage.resizeIfNeeded(
+            cachePx,
+            cachePx,
+            MemoryImage(memoryBytes),
+          ),
         );
       } else {
         avatarChild = CircleAvatar(
@@ -99,10 +124,11 @@ class UserAvatarWithFrame extends StatelessWidget {
           lowerUrl.contains('.gif') ||
           lowerUrl.contains('animated');
       final cachePx = (innerRadius * 3.0).round().clamp(48, 250);
+      final animCachePx = cachePx.clamp(48, 160);
       avatarChild = CachedNetworkImage(
         imageUrl: ApiConfig.assetUrl(cleanUrl),
-        memCacheWidth: isAnim ? null : cachePx,
-        memCacheHeight: isAnim ? null : cachePx,
+        memCacheWidth: isAnim ? animCachePx : cachePx,
+        memCacheHeight: isAnim ? animCachePx : cachePx,
         maxWidthDiskCache: isAnim ? null : 300,
         maxHeightDiskCache: isAnim ? null : 300,
         imageBuilder: (context, imageProvider) => CircleAvatar(
@@ -349,12 +375,22 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
   }
 
   @override
+  void didUpdateWidget(covariant _LottieFrameOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.framePath != widget.framePath) {
+      _controller.stop();
+      _controller.reset();
+    }
+  }
+
+  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
   void _onLoaded(LottieComposition composition) {
+    if (!mounted) return;
     _controller.duration = composition.duration;
     final pathLower = widget.framePath.toLowerCase();
     if (pathLower.contains('wing_frame')) {
@@ -371,43 +407,84 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
     final isRemote = widget.framePath.startsWith('http://') ||
         widget.framePath.startsWith('https://');
 
-    return RepaintBoundary(
-      child: isRemote
-          ? Lottie.network(
-              widget.framePath,
-              width: widget.frameSize,
-              height: widget.frameSize,
-              fit: BoxFit.contain,
-              controller: _controller,
-              onLoaded: _onLoaded,
-              errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-            )
-          : Lottie.asset(
-              widget.framePath,
-              width: widget.frameSize,
-              height: widget.frameSize,
-              fit: BoxFit.contain,
-              controller: _controller,
-              onLoaded: _onLoaded,
-              errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-            ),
-    );
+    return isRemote
+        ? Lottie.network(
+            widget.framePath,
+            width: widget.frameSize,
+            height: widget.frameSize,
+            fit: BoxFit.contain,
+            controller: _controller,
+            onLoaded: _onLoaded,
+            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+          )
+        : Lottie.asset(
+            widget.framePath,
+            width: widget.frameSize,
+            height: widget.frameSize,
+            fit: BoxFit.contain,
+            controller: _controller,
+            onLoaded: _onLoaded,
+            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+          );
   }
 }
 
-/// Global in-memory cache for parsed SVGA animation entities.
-/// Prevents redundant zip decompression, protobuf parsing, and texture re-uploads.
+/// Bounded reference-counted LRU in-memory cache for parsed SVGA animation entities.
+/// Prevents redundant zip decompression/protobuf parsing while bounding GPU texture memory.
 class _SvgaCacheManager {
+  static const int _maxEntries = 8;
   static final Map<String, MovieEntity> _cache = {};
+  static final Map<String, int> _refCounts = {};
   static final Map<String, Future<MovieEntity?>> _inFlight = {};
 
-  static MovieEntity? get(String path) => _cache[path];
+  static MovieEntity? get(String path) {
+    final entity = _cache.remove(path);
+    if (entity != null) {
+      _cache[path] = entity; // mark most-recently-used
+    }
+    return entity;
+  }
+
+  static void acquire(String path) {
+    _refCounts[path] = (_refCounts[path] ?? 0) + 1;
+  }
+
+  static void release(String path) {
+    final count = (_refCounts[path] ?? 0) - 1;
+    if (count <= 0) {
+      _refCounts.remove(path);
+      _evictIfNeeded();
+    } else {
+      _refCounts[path] = count;
+    }
+  }
 
   static void put(String path, MovieEntity entity) {
-    // Crucial: set autorelease = false so that when any SVGAAnimationController
-    // is disposed, it will not dispose the shared decoded textures!
+    // Keep autorelease = false so individual controller disposal does not free shared textures.
     entity.autorelease = false;
+    final previous = _cache.remove(path);
+    if (previous != null && !identical(previous, entity) && (_refCounts[path] ?? 0) <= 0) {
+      try {
+        previous.dispose();
+      } catch (_) {}
+    }
     _cache[path] = entity;
+    _evictIfNeeded();
+  }
+
+  static void _evictIfNeeded() {
+    if (_cache.length <= _maxEntries) return;
+    final keys = _cache.keys.toList(growable: false);
+    for (final key in keys) {
+      if (_cache.length <= _maxEntries) break;
+      if ((_refCounts[key] ?? 0) > 0) continue;
+      final evicted = _cache.remove(key);
+      if (evicted != null) {
+        try {
+          evicted.dispose();
+        } catch (_) {}
+      }
+    }
   }
 }
 
@@ -428,6 +505,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     with SingleTickerProviderStateMixin {
   SVGAAnimationController? _controller;
   String? _loadedPath;
+  String? _acquiredPath;
 
   @override
   void initState() {
@@ -440,7 +518,30 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
   void didUpdateWidget(covariant _SvgaFrameOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.framePath != widget.framePath) {
+      _detachCurrentItem();
       _loadSvga();
+    }
+  }
+
+  void _attachItem(String path, MovieEntity videoItem) {
+    if (_acquiredPath != path) {
+      if (_acquiredPath != null) {
+        _SvgaCacheManager.release(_acquiredPath!);
+      }
+      _SvgaCacheManager.acquire(path);
+      _acquiredPath = path;
+    }
+    _controller?.videoItem = videoItem;
+    _controller?.repeat();
+  }
+
+  void _detachCurrentItem() {
+    _controller?.stop();
+    _controller?.videoItem = null;
+    if (_acquiredPath != null) {
+      final prev = _acquiredPath!;
+      _acquiredPath = null;
+      _SvgaCacheManager.release(prev);
     }
   }
 
@@ -453,8 +554,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     if (cached != null) {
       if (mounted && _loadedPath == targetPath) {
         setState(() {
-          _controller?.videoItem = cached;
-          _controller?.repeat();
+          _attachItem(targetPath, cached);
         });
       }
       return;
@@ -466,8 +566,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
         final videoItem = await _SvgaCacheManager._inFlight[targetPath];
         if (videoItem != null && mounted && _loadedPath == targetPath) {
           setState(() {
-            _controller?.videoItem = videoItem;
-            _controller?.repeat();
+            _attachItem(targetPath, videoItem);
           });
         }
       } catch (_) {}
@@ -515,7 +614,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
         }
       }
 
-      if (_loadedPath != targetPath || bytes == null || bytes.isEmpty) {
+      if (bytes == null || bytes.isEmpty) {
         completer.complete(null);
         return;
       }
@@ -561,13 +660,14 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
 
       if (mounted && _loadedPath == targetPath) {
         setState(() {
-          _controller?.videoItem = videoItem;
-          _controller?.repeat();
+          _attachItem(targetPath, videoItem);
         });
       }
     } catch (e) {
       debugPrint('Error loading SVGA frame $targetPath: $e');
-      completer.complete(null);
+      if (!completer.isCompleted) {
+        completer.complete(null);
+      }
     } finally {
       _SvgaCacheManager._inFlight.remove(targetPath);
     }
@@ -575,6 +675,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
 
   @override
   void dispose() {
+    _detachCurrentItem();
     _controller?.dispose();
     super.dispose();
   }
@@ -587,16 +688,14 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
         height: widget.frameSize,
       );
     }
-    return RepaintBoundary(
-      child: SizedBox(
-        width: widget.frameSize,
-        height: widget.frameSize,
-        child: SVGAImage(
-          _controller!,
-          fit: BoxFit.contain,
-          allowDrawingOverflow: false,
-          clearsAfterStop: false,
-        ),
+    return SizedBox(
+      width: widget.frameSize,
+      height: widget.frameSize,
+      child: SVGAImage(
+        _controller!,
+        fit: BoxFit.contain,
+        allowDrawingOverflow: false,
+        clearsAfterStop: false,
       ),
     );
   }

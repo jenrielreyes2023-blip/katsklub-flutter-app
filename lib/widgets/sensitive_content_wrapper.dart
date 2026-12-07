@@ -23,20 +23,16 @@ class _SensitiveContentWrapperState extends State<SensitiveContentWrapper> {
       return widget.child;
     }
 
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        Visibility(
-          visible: false,
-          maintainSize: true,
-          maintainState: true,
-          maintainAnimation: true,
-          child: IgnorePointer(child: widget.child),
-        ),
-        Positioned.fill(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.hasBoundedHeight) {
+          return SizedBox.expand(child: _buildPlaceholder());
+        }
+        return AspectRatio(
+          aspectRatio: 4 / 3,
           child: _buildPlaceholder(),
-        ),
-      ],
+        );
+      },
     );
   }
 

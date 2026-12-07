@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:video_player/video_player.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import '../config/api_config.dart';
 import '../models/post.dart';
 import '../models/user.dart';
 import '../services/feed_service.dart';
+import '../services/normal_video_playback_session.dart';
 import '../widgets/comments_modal.dart';
 import '../widgets/loading_skeletons.dart';
 import '../widgets/custom_icons.dart';
@@ -83,7 +85,9 @@ class _FeedScreenState extends State<FeedScreen>
   StreamSubscription<ProfileStatsChange>? _profileStatsSubscription;
   StreamSubscription<void>? _postcardThemesResetSubscription;
   final Set<String> _prefetchedPostImages = <String>{};
-  bool _isMediaClamping = false;
+  final ValueNotifier<bool> _isMediaClampingNotifier = ValueNotifier<bool>(false);
+  bool _hasTriggeredInitialLoad = false;
+  int _feedLoadGeneration = 0;
 
   @override
   bool get wantKeepAlive => true;
@@ -99,9 +103,12 @@ class _FeedScreenState extends State<FeedScreen>
       onClampStateChanged: _handleClampStateChanged,
     );
     _bindFeedEvents();
-    _loadInitialFeed();
-    _loadFollowedUsers();
-    _loadSuggestedCreators();
+    if (widget.isTabActive) {
+      _hasTriggeredInitialLoad = true;
+      _loadInitialFeed();
+      _loadFollowedUsers();
+      _loadSuggestedCreators();
+    }
   }
 
   @override
@@ -109,6 +116,7 @@ class _FeedScreenState extends State<FeedScreen>
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _mediaSnapCoordinator.dispose();
+    _isMediaClampingNotifier.dispose();
     _peopleSearchDebounce?.cancel();
     _peopleSearchController.dispose();
     _postDeletedSubscription?.cancel();
@@ -243,21 +251,45 @@ class _FeedScreenState extends State<FeedScreen>
   @override
   void didUpdateWidget(FeedScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.isTabActive && !widget.isTabActive) {
+      if (!normalVideoPlaybackSession.viewerOpen) {
+        normalVideoPlaybackSession.pause();
+      }
+    }
+
     final userChanged = oldWidget.user.id != widget.user.id;
     final tokenChanged = oldWidget.refreshToken != widget.refreshToken;
 
-    if (userChanged || tokenChanged) {
-      if (userChanged) {
-        setState(() {
-          _posts = [];
-          _railReels = [];
-          _isInitialLoading = true;
-          _hasLoadedInitialContent = false;
-          _nextOffset = 0;
-          _hasMore = true;
-          _isLoadingMore = false;
-        });
+    if (userChanged) {
+      _prefetchedPostImages.clear();
+      _mediaSnapCoordinator.clearKeys();
+      _hasTriggeredInitialLoad = widget.isTabActive;
+      setState(() {
+        _posts = [];
+        _railReels = [];
+        _isInitialLoading = true;
+        _hasLoadedInitialContent = false;
+        _nextOffset = 0;
+        _hasMore = true;
+        _isLoadingMore = false;
+      });
+      if (widget.isTabActive) {
+        _loadInitialFeed();
+        _loadFollowedUsers();
+        _loadSuggestedCreators();
       }
+      return;
+    }
+
+    if (!_hasTriggeredInitialLoad && widget.isTabActive) {
+      _hasTriggeredInitialLoad = true;
+      _loadInitialFeed();
+      _loadFollowedUsers();
+      _loadSuggestedCreators();
+      return;
+    }
+
+    if (tokenChanged && _hasTriggeredInitialLoad) {
       _loadInitialFeed();
       _loadFollowedUsers();
     }
@@ -288,23 +320,29 @@ class _FeedScreenState extends State<FeedScreen>
   }
 
   Future<void> _loadInitialFeed() async {
+    final generation = ++_feedLoadGeneration;
+    _prefetchedPostImages.clear();
     final shouldShowSkeleton = !_hasLoadedInitialContent && _posts.isEmpty;
     setState(() {
       _isInitialLoading = shouldShowSkeleton;
       _isLoadingMore = false;
       _hasMore = true;
-      _railReels = [];
-      _railReelsLocked = false;
-      _nextOffset = 0;
       if (shouldShowSkeleton) {
         _posts = [];
+        _railReels = [];
       }
+      _railReelsLocked = false;
+      _nextOffset = 0;
     });
 
     try {
-      final seed = await _loadInitialFeedSeed();
-      final railReels = await _loadRailReelsSeed();
-      if (!mounted) return;
+      final results = await Future.wait<dynamic>([
+        _loadInitialFeedSeed(),
+        _loadRailReelsSeed(),
+      ]);
+      if (!mounted || generation != _feedLoadGeneration) return;
+      final seed = results[0] as _FeedSeedResult;
+      final railReels = results[1] as List<Post>;
       setState(() {
         _posts = seed.posts;
         _railReels = railReels;
@@ -315,14 +353,15 @@ class _FeedScreenState extends State<FeedScreen>
         _hasLoadedInitialContent = true;
       });
     } catch (e, stack) {
-      print('DEBUG: _loadInitialFeed caught error: $e');
-      print(stack);
-      if (!mounted) return;
+      debugPrint('DEBUG: _loadInitialFeed caught error: $e');
+      debugPrint('$stack');
+      if (!mounted || generation != _feedLoadGeneration) return;
       setState(() {
-        _posts = [];
-        _railReels = [];
+        if (_posts.isEmpty) {
+          _railReels = [];
+          _hasMore = false;
+        }
         _railReelsLocked = true;
-        _hasMore = false;
         _isInitialLoading = false;
         _hasLoadedInitialContent = true;
       });
@@ -360,6 +399,7 @@ class _FeedScreenState extends State<FeedScreen>
     if (_isLoadingMore || !_hasMore) {
       return;
     }
+    final generation = _feedLoadGeneration;
 
     setState(() {
       _isLoadingMore = true;
@@ -370,7 +410,7 @@ class _FeedScreenState extends State<FeedScreen>
         offset: _nextOffset,
         limit: _pageSize,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _feedLoadGeneration) return;
       setState(() {
         final mergedPosts = _mergePosts(_posts, page.posts);
         _posts = mergedPosts;
@@ -382,12 +422,11 @@ class _FeedScreenState extends State<FeedScreen>
         _isLoadingMore = false;
       });
     } catch (e, stack) {
-      print('DEBUG: _loadMoreFeed caught error: $e');
-      print(stack);
-      if (!mounted) return;
+      debugPrint('DEBUG: _loadMoreFeed caught error: $e');
+      debugPrint('$stack');
+      if (!mounted || generation != _feedLoadGeneration) return;
       setState(() {
         _isLoadingMore = false;
-        _hasMore = false;
       });
     }
   }
@@ -437,11 +476,12 @@ class _FeedScreenState extends State<FeedScreen>
   Widget build(BuildContext context) {
     super.build(context);
     final posts = _visiblePosts(_posts);
-    final exploreMediaPosts = _getExploreMediaPosts(posts);
-    final people = _visiblePeople();
-    final hashtags = _visibleHashtags();
-    final searchEntries = _buildSearchEntries(people, hashtags);
-    final headerHeight = _activeTab == 'explore' ? 104.0 : 48.0;
+    final isExplore = _activeTab == 'explore';
+    final exploreMediaPosts = isExplore ? _getExploreMediaPosts(posts) : const <Post>[];
+    final people = isExplore ? _visiblePeople() : const <User>[];
+    final hashtags = isExplore ? _visibleHashtags() : const <HashtagResult>[];
+    final searchEntries = isExplore ? _buildSearchEntries(people, hashtags) : const <_SearchEntry>[];
+    final headerHeight = isExplore ? 104.0 : 48.0;
 
     return Stack(
       children: [
@@ -462,7 +502,7 @@ class _FeedScreenState extends State<FeedScreen>
               child: CustomScrollView(
                 key: const PageStorageKey<String>('feed-post-list'),
                 controller: _scrollController,
-                cacheExtent: 550,
+                cacheExtent: 350,
                 physics: const FeedMomentumScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
@@ -477,6 +517,10 @@ class _FeedScreenState extends State<FeedScreen>
                         onSearchChanged: _handlePeopleSearchChanged,
                         onChanged: (tab) {
                           HapticFeedback.lightImpact();
+                          if (tab != 'posts' &&
+                              !normalVideoPlaybackSession.viewerOpen) {
+                            normalVideoPlaybackSession.pause();
+                          }
                           setState(() {
                             _activeTab = tab;
                           });
@@ -517,7 +561,11 @@ class _FeedScreenState extends State<FeedScreen>
           right: 0,
           bottom: 24,
           child: Center(
-            child: MediaLoadingChip(visible: _isMediaClamping),
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _isMediaClampingNotifier,
+              builder: (context, isClamping, _) =>
+                  MediaLoadingChip(visible: isClamping),
+            ),
           ),
         ),
       ],
@@ -555,16 +603,27 @@ class _FeedScreenState extends State<FeedScreen>
       for (var i = currentIndex + 1; i <= end; i++) {
         final post = posts[i];
         if (!_prefetchedPostImages.add(post.id)) continue;
-        final urls = <String>[];
-        if (post.imageUrls.isNotEmpty) urls.add(post.imageUrls.first);
-        if (post.videoPosterUrl.trim().isNotEmpty) {
-          urls.add(post.videoPosterUrl);
+        if (post.imageUrls.isNotEmpty) {
+          final resolved = ApiConfig.assetUrl(post.imageUrls.first);
+          if (resolved.isNotEmpty) {
+            final provider = ResizeImage.resizeIfNeeded(
+              600,
+              null,
+              CachedNetworkImageProvider(resolved, maxWidth: 600),
+            );
+            precacheImage(provider, context).catchError((_) {});
+          }
         }
-        for (final url in urls) {
-          final resolved = ApiConfig.assetUrl(url);
-          if (resolved.isEmpty) continue;
-          precacheImage(CachedNetworkImageProvider(resolved), context)
-              .catchError((_) {});
+        if (post.videoPosterUrl.trim().isNotEmpty) {
+          final resolved = ApiConfig.assetUrl(post.videoPosterUrl);
+          if (resolved.isNotEmpty) {
+            final provider = ResizeImage.resizeIfNeeded(
+              800,
+              null,
+              CachedNetworkImageProvider(resolved, maxWidth: 800),
+            );
+            precacheImage(provider, context).catchError((_) {});
+          }
         }
       }
     });
@@ -676,10 +735,8 @@ class _FeedScreenState extends State<FeedScreen>
   }
 
   void _handleClampStateChanged(bool isClamping) {
-    if (!mounted || _isMediaClamping == isClamping) return;
-    setState(() {
-      _isMediaClamping = isClamping;
-    });
+    if (!mounted || _isMediaClampingNotifier.value == isClamping) return;
+    _isMediaClampingNotifier.value = isClamping;
   }
 
   bool _handleFeedScrollNotification(
@@ -800,19 +857,12 @@ class _FeedScreenState extends State<FeedScreen>
       return true;
     }
 
-    final currentUsername = (widget.user.username ?? '')
-        .trim()
-        .replaceFirst(RegExp(r'^@'), '')
-        .toLowerCase();
+    final currentUsername = _normalizeUsername(widget.user.username);
     if (currentUsername.isEmpty) {
       return false;
     }
 
-    final postUsername = post.authorUsername
-        .trim()
-        .replaceFirst(RegExp(r'^@'), '')
-        .toLowerCase();
-    return postUsername == currentUsername;
+    return _normalizeUsername(post.authorUsername) == currentUsername;
   }
 
   bool _isFollowedUsername(String? username) {
@@ -820,10 +870,10 @@ class _FeedScreenState extends State<FeedScreen>
   }
 
   String _normalizeUsername(String? username) {
-    return (username ?? '')
-        .trim()
-        .replaceFirst(RegExp(r'^@'), '')
-        .toLowerCase();
+    final trimmed = (username ?? '').trim();
+    if (trimmed.isEmpty) return '';
+    final stripped = trimmed.startsWith('@') ? trimmed.substring(1) : trimmed;
+    return stripped.toLowerCase();
   }
 
   void _handlePeopleSearchChanged(String value) {
@@ -1277,6 +1327,7 @@ class _FeedScreenState extends State<FeedScreen>
     return PostCard(
       key: ValueKey<String>('feed-post-card-${post.id}'),
       post: post,
+      autoplayVideos: widget.isTabActive && _activeTab == 'posts',
       onOpenPost: _openPost,
       onOpenImages: _openImages,
       onOpenAuthor: _openAuthor,
@@ -1571,14 +1622,9 @@ class _ReelsRail extends StatefulWidget {
   State<_ReelsRail> createState() => _ReelsRailState();
 }
 
-class _ReelsRailState extends State<_ReelsRail>
-    with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
+class _ReelsRailState extends State<_ReelsRail> {
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final cardWidth = (screenWidth * 0.50).clamp(185.0, 220.0);
@@ -1664,6 +1710,8 @@ class _ReelPreviewCard extends StatefulWidget {
 class _ReelPreviewCardState extends State<_ReelPreviewCard> {
   VideoPlayerController? _videoController;
   bool _isInitialized = false;
+  bool _isVisible = true;
+  int _initGen = 0;
 
   @override
   void initState() {
@@ -1679,7 +1727,9 @@ class _ReelPreviewCardState extends State<_ReelPreviewCard> {
     if (widget.isFirstCard != oldWidget.isFirstCard ||
         widget.reel.videoUrl != oldWidget.reel.videoUrl) {
       _disposeVideo();
-      if (widget.isFirstCard && widget.reel.videoUrl.trim().isNotEmpty) {
+      if (widget.isFirstCard &&
+          _isVisible &&
+          widget.reel.videoUrl.trim().isNotEmpty) {
         _initPreviewLoop();
       }
     }
@@ -1688,6 +1738,7 @@ class _ReelPreviewCardState extends State<_ReelPreviewCard> {
   void _initPreviewLoop() {
     final videoUrl = ApiConfig.assetUrl(widget.reel.videoUrl.trim());
     if (videoUrl.isEmpty) return;
+    final gen = ++_initGen;
 
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(videoUrl),
@@ -1695,7 +1746,7 @@ class _ReelPreviewCardState extends State<_ReelPreviewCard> {
     );
 
     controller.initialize().then((_) {
-      if (!mounted) {
+      if (!mounted || gen != _initGen || !widget.isFirstCard || !_isVisible) {
         controller.dispose();
         return;
       }
@@ -1707,7 +1758,9 @@ class _ReelPreviewCardState extends State<_ReelPreviewCard> {
         _videoController = controller;
         _isInitialized = true;
       });
-    }).catchError((_) {});
+    }).catchError((_) {
+      controller.dispose();
+    });
   }
 
   void _loopListener() {
@@ -1720,11 +1773,27 @@ class _ReelPreviewCardState extends State<_ReelPreviewCard> {
   }
 
   void _disposeVideo() {
+    _initGen++;
     _videoController?.removeListener(_loopListener);
     _videoController?.pause();
     _videoController?.dispose();
     _videoController = null;
     _isInitialized = false;
+  }
+
+  void _handleVisibilityChanged(VisibilityInfo info) {
+    final nowVisible = info.visibleFraction >= 0.2;
+    if (nowVisible == _isVisible) return;
+    _isVisible = nowVisible;
+    if (!nowVisible) {
+      _videoController?.pause();
+    } else if (widget.isFirstCard) {
+      if (_videoController != null && _isInitialized) {
+        _videoController!.play();
+      } else if (widget.reel.videoUrl.trim().isNotEmpty) {
+        _initPreviewLoop();
+      }
+    }
   }
 
   @override
@@ -1737,6 +1806,17 @@ class _ReelPreviewCardState extends State<_ReelPreviewCard> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final posterUrl = _railPosterUrl(widget.reel);
+
+    final card = _buildCardBody(context, isDark, posterUrl);
+    if (!widget.isFirstCard) return card;
+    return VisibilityDetector(
+      key: ValueKey<String>('reel-preview-vis-${widget.reel.id}'),
+      onVisibilityChanged: _handleVisibilityChanged,
+      child: card,
+    );
+  }
+
+  Widget _buildCardBody(BuildContext context, bool isDark, String posterUrl) {
 
     return GestureDetector(
       onTap: widget.onTap,

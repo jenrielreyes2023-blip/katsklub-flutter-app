@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -16,10 +17,12 @@ import 'loading_skeletons.dart'; // For SkeletonPulse
 class VideoPreviewCard extends StatefulWidget {
   const VideoPreviewCard({
     required this.post,
+    this.autoplayEnabled = true,
     super.key,
   });
 
   final Post post;
+  final bool autoplayEnabled;
 
   @override
   State<VideoPreviewCard> createState() => VideoPreviewCardState();
@@ -27,21 +30,47 @@ class VideoPreviewCard extends StatefulWidget {
 
 class VideoPreviewCardState extends State<VideoPreviewCard> {
   bool _wasMostlyVisible = false;
+  bool _wasActivePost = false;
+  Timer? _autoplayDebounceTimer;
 
   @override
   void initState() {
     super.initState();
+    _wasActivePost = normalVideoPlaybackSession.isActivePost(widget.post.id);
     normalVideoPlaybackSession.addListener(_handleSessionChanged);
   }
 
   @override
+  void didUpdateWidget(covariant VideoPreviewCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.autoplayEnabled && !widget.autoplayEnabled) {
+      _autoplayDebounceTimer?.cancel();
+      _autoplayDebounceTimer = null;
+      _wasMostlyVisible = false;
+      final session = normalVideoPlaybackSession;
+      if (session.isActivePost(widget.post.id) && !session.viewerOpen) {
+        session.pause();
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    _autoplayDebounceTimer?.cancel();
+    _autoplayDebounceTimer = null;
     normalVideoPlaybackSession.removeListener(_handleSessionChanged);
+    final session = normalVideoPlaybackSession;
+    if (session.isActivePost(widget.post.id) && !session.viewerOpen) {
+      session.pause();
+    }
     super.dispose();
   }
 
   void _handleSessionChanged() {
-    if (mounted) {
+    if (!mounted) return;
+    final isNowActive = normalVideoPlaybackSession.isActivePost(widget.post.id);
+    if (isNowActive || _wasActivePost) {
+      _wasActivePost = isNowActive;
       setState(() {});
     }
   }
@@ -89,7 +118,9 @@ class VideoPreviewCardState extends State<VideoPreviewCard> {
     final hidden = info.visibleFraction <= 0.05;
     final session = normalVideoPlaybackSession;
 
-    if (hidden) {
+    if (!widget.autoplayEnabled || hidden) {
+      _autoplayDebounceTimer?.cancel();
+      _autoplayDebounceTimer = null;
       _wasMostlyVisible = false;
       if (session.isActivePost(widget.post.id) &&
           !session.viewerOpen &&
@@ -107,12 +138,17 @@ class VideoPreviewCardState extends State<VideoPreviewCard> {
         return;
       }
 
-      final alreadyActive = session.isActivePost(widget.post.id) &&
-          session.controller != null &&
-          session.controller!.value.isInitialized;
-
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || session.viewerOpen) return;
+      _autoplayDebounceTimer?.cancel();
+      _autoplayDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+        if (!mounted ||
+            !_wasMostlyVisible ||
+            !widget.autoplayEnabled ||
+            session.viewerOpen) {
+          return;
+        }
+        final alreadyActive = session.isActivePost(widget.post.id) &&
+            session.controller != null &&
+            session.controller!.value.isInitialized;
         if (alreadyActive) {
           normalVideoPlaybackSession.play(muted: normalVideoMuted());
         } else {

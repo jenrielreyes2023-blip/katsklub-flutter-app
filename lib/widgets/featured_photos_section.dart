@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -10,6 +11,30 @@ import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import '../screens/visitors_screen.dart';
 import 'loading_skeletons.dart';
+
+final Map<String, Uint8List> _decodedFeaturedDataImageCache = <String, Uint8List>{};
+const int _maxDecodedFeaturedDataImageEntries = 16;
+
+Uint8List? _getOrDecodeFeaturedDataImage(String dataUrl) {
+  final existing = _decodedFeaturedDataImageCache.remove(dataUrl);
+  if (existing != null) {
+    _decodedFeaturedDataImageCache[dataUrl] = existing;
+    return existing;
+  }
+  try {
+    final commaIdx = dataUrl.indexOf(',');
+    final base64Part = commaIdx != -1 ? dataUrl.substring(commaIdx + 1) : dataUrl;
+    final bytes = base64Decode(base64Part);
+    if (bytes.isEmpty) return null;
+    if (_decodedFeaturedDataImageCache.length >= _maxDecodedFeaturedDataImageEntries) {
+      _decodedFeaturedDataImageCache.remove(_decodedFeaturedDataImageCache.keys.first);
+    }
+    _decodedFeaturedDataImageCache[dataUrl] = bytes;
+    return bytes;
+  } catch (_) {
+    return null;
+  }
+}
 
 String _mimeFromPath(String path) {
   final lower = path.toLowerCase();
@@ -51,13 +76,15 @@ Widget _buildFeaturedImage(
     );
   }
   if (cleanUrl.startsWith('data:')) {
-    try {
-      final base64Part = cleanUrl.contains(',') ? cleanUrl.split(',').last : cleanUrl;
+    final decodedBytes = _getOrDecodeFeaturedDataImage(cleanUrl);
+    if (decodedBytes != null) {
       return Image.memory(
-        base64Decode(base64Part),
+        decodedBytes,
         fit: fit,
         width: double.infinity,
         height: double.infinity,
+        cacheWidth: memCacheWidth,
+        cacheHeight: memCacheHeight,
         errorBuilder: (context, __, ___) {
           final isDark = Theme.of(context).brightness == Brightness.dark;
           return Container(
@@ -72,7 +99,7 @@ Widget _buildFeaturedImage(
           );
         },
       );
-    } catch (_) {}
+    }
   }
   return CachedNetworkImage(
     imageUrl: ApiConfig.assetUrl(cleanUrl),
@@ -154,6 +181,7 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
           .toList();
       final username = widget.user.username ?? '';
       final newCount = await FeedService().computeNewVisitorsCount(username, visitors);
+      if (!mounted) return;
       widget.onUpdated?.call(widget.user.copyWith(
         recentVisitors: visitorInfos,
         newVisitorsCount: newCount,
@@ -312,11 +340,11 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
         if (username != null && username.isNotEmpty) {
           await FeedService().markVisitorsAsChecked(username);
         }
+        if (!mounted) return;
         widget.onUpdated?.call(widget.user.copyWith(
           newVisitorsCount: 0,
         ));
 
-        if (!mounted) return;
         await Navigator.push(
           context,
           MaterialPageRoute(
@@ -330,6 +358,7 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
           if (updatedUser != null && mounted) {
             try {
               final refreshedVisitors = await FeedService().loadProfileVisitors();
+              if (!mounted) return;
               final visitorInfos = refreshedVisitors
                   .where((v) => (v.username ?? '').isNotEmpty)
                   .map((v) => ProfileVisitorInfo(
@@ -346,6 +375,7 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
                 newVisitorsCount: 0,
               ));
             } catch (_) {
+              if (!mounted) return;
               widget.onUpdated?.call(updatedUser.copyWith(
                 recentVisitors: widget.user.recentVisitors,
                 newVisitorsCount: 0,
@@ -1080,6 +1110,7 @@ class _AddPhotoBottomSheetState extends State<_AddPhotoBottomSheet> {
         maxHeight: 1200,
       );
 
+      if (!mounted) return;
       if (picked != null) {
         setState(() {
           _selectedLocalPath = picked.path;

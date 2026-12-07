@@ -94,8 +94,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   bool _isHomeMenuOpen = false;
   final ValueNotifier<bool> _isHeaderVisibleNotifier = ValueNotifier<bool>(true);
-  bool _isMediaClamping = false;
+  final ValueNotifier<bool> _isMediaClampingNotifier = ValueNotifier<bool>(false);
   final Set<String> _prefetchedPostImages = <String>{};
+  int _feedLoadGeneration = 0;
 
   List<User> _suggestions = const [];
   final Set<String> _followingUsernames = <String>{};
@@ -128,11 +129,15 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _loadPromotions() async {
-    final promos = await PromotionsService().getActivePromotionPosts();
-    if (mounted) {
-      setState(() {
-        _promotions = promos;
-      });
+    try {
+      final promos = await PromotionsService().getActivePromotionPosts();
+      if (mounted) {
+        setState(() {
+          _promotions = promos;
+        });
+      }
+    } catch (_) {
+      // Non-critical: keep existing promotions on network error
     }
   }
 
@@ -140,6 +145,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// background so the user never stares at a skeleton loader on repeat visits.
   Future<void> _restoreCachedHomePostsThenLoad() async {
     await _restoreCachedHomePosts();
+    if (!mounted) return;
     _loadHomeFeed();
   }
 
@@ -172,6 +178,8 @@ class _HomeScreenState extends State<HomeScreen>
         (frame != null && frame.isNotEmpty && frame != 'none')
             ? frame
             : 'none';
+    _prefetchedPostImages.clear();
+    _mediaSnapCoordinator.clearKeys();
     setState(() {
       _posts = [];
       _promotions = [];
@@ -198,6 +206,8 @@ class _HomeScreenState extends State<HomeScreen>
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _mediaSnapCoordinator.dispose();
+    _isHeaderVisibleNotifier.dispose();
+    _isMediaClampingNotifier.dispose();
     _postDeletedSubscription?.cancel();
     _postHiddenSubscription?.cancel();
     _postCreatedSubscription?.cancel();
@@ -253,6 +263,7 @@ class _HomeScreenState extends State<HomeScreen>
       _isRefreshing = true;
     });
     _isHeaderVisibleNotifier.value = true;
+    _prefetchedPostImages.clear();
     HapticFeedback.mediumImpact();
 
     final stopwatch = Stopwatch()..start();
@@ -520,6 +531,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _loadHomeFeed() async {
+    if (!mounted) return;
+    final generation = ++_feedLoadGeneration;
     final shouldShowSkeleton = !_hasLoadedInitialContent && _posts.isEmpty;
     setState(() {
       _isInitialLoading = shouldShowSkeleton;
@@ -528,28 +541,35 @@ class _HomeScreenState extends State<HomeScreen>
       _hasMore = true;
     });
 
-    final data = await _feedService.loadHomeFeed();
-    if (!mounted) return;
+    try {
+      final data = await _feedService.loadHomeFeed();
+      if (!mounted || generation != _feedLoadGeneration) return;
 
-    final uniquePosts = <Post>[];
-    final seenIds = <String>{};
-    for (final p in data.posts) {
-      if (seenIds.add(p.id)) {
-        uniquePosts.add(p);
+      final uniquePosts = <Post>[];
+      final seenIds = <String>{};
+      for (final p in data.posts) {
+        if (seenIds.add(p.id)) {
+          uniquePosts.add(p);
+        }
       }
-    }
 
-    setState(() {
-      _posts = uniquePosts;
-      _storyGroups = _buildStoryGroups(data.stories);
-      _ownStories = _getOwnStories(data.stories);
-      _unreadNotifications = data.unreadNotifications;
-      _isInitialLoading = false;
-      _hasLoadedInitialContent = true;
-      _nextOffset = data.postsOffset + data.posts.length;
-      _hasMore = data.postsHasMore;
-      _hasLoadedNetworkFeed = true;
-    });
+      setState(() {
+        _posts = uniquePosts;
+        _storyGroups = _buildStoryGroups(data.stories);
+        _ownStories = _getOwnStories(data.stories);
+        _unreadNotifications = data.unreadNotifications;
+        _isInitialLoading = false;
+        _hasLoadedInitialContent = true;
+        _nextOffset = data.postsOffset + data.posts.length;
+        _hasMore = data.postsHasMore;
+        _hasLoadedNetworkFeed = true;
+      });
+    } catch (_) {
+      if (!mounted || generation != _feedLoadGeneration) return;
+      setState(() {
+        _isInitialLoading = false;
+      });
+    }
   }
 
   void _handleScroll() {
@@ -589,7 +609,7 @@ class _HomeScreenState extends State<HomeScreen>
               child: CustomScrollView(
                 controller: _scrollController,
                 key: const PageStorageKey<String>('home-post-list'),
-                cacheExtent: 1500,
+                cacheExtent: 500,
                 physics: const FeedMomentumScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
@@ -672,7 +692,11 @@ class _HomeScreenState extends State<HomeScreen>
             right: 0,
             bottom: 24.h,
             child: Center(
-              child: MediaLoadingChip(visible: _isMediaClamping),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _isMediaClampingNotifier,
+                builder: (context, isClamping, _) =>
+                    MediaLoadingChip(visible: isClamping),
+              ),
             ),
           ),
         ],
@@ -733,10 +757,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void _handleClampStateChanged(bool isClamping) {
-    if (!mounted || _isMediaClamping == isClamping) return;
-    setState(() {
-      _isMediaClamping = isClamping;
-    });
+    if (!mounted || _isMediaClampingNotifier.value == isClamping) return;
+    _isMediaClampingNotifier.value = isClamping;
   }
 
   static const int _kSuggestionsInlineAfter = 5;
@@ -776,16 +798,27 @@ class _HomeScreenState extends State<HomeScreen>
       for (var i = currentIndex + 1; i <= end; i++) {
         final post = posts[i];
         if (!_prefetchedPostImages.add(post.id)) continue;
-        final urls = <String>[];
-        if (post.imageUrls.isNotEmpty) urls.add(post.imageUrls.first);
-        if (post.videoPosterUrl.trim().isNotEmpty) {
-          urls.add(post.videoPosterUrl);
+        if (post.imageUrls.isNotEmpty) {
+          final resolved = ApiConfig.assetUrl(post.imageUrls.first);
+          if (resolved.isNotEmpty) {
+            final provider = ResizeImage.resizeIfNeeded(
+              600,
+              null,
+              CachedNetworkImageProvider(resolved, maxWidth: 600),
+            );
+            precacheImage(provider, context).catchError((_) {});
+          }
         }
-        for (final url in urls) {
-          final resolved = ApiConfig.assetUrl(url);
-          if (resolved.isEmpty) continue;
-          precacheImage(CachedNetworkImageProvider(resolved), context)
-              .catchError((_) {});
+        if (post.videoPosterUrl.trim().isNotEmpty) {
+          final resolved = ApiConfig.assetUrl(post.videoPosterUrl);
+          if (resolved.isNotEmpty) {
+            final provider = ResizeImage.resizeIfNeeded(
+              800,
+              null,
+              CachedNetworkImageProvider(resolved, maxWidth: 800),
+            );
+            precacheImage(provider, context).catchError((_) {});
+          }
         }
       }
     });
@@ -1026,6 +1059,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadMoreHomePosts() async {
     if (_isLoadingMore || !_hasMore) return;
+    final generation = _feedLoadGeneration;
 
     setState(() {
       _isLoadingMore = true;
@@ -1042,7 +1076,7 @@ class _HomeScreenState extends State<HomeScreen>
           offset: currentOffset,
           limit: 10,
         );
-        if (!mounted) return;
+        if (!mounted || generation != _feedLoadGeneration) return;
         if (page.posts.isEmpty) {
           hasMore = false;
           break;
@@ -1062,7 +1096,7 @@ class _HomeScreenState extends State<HomeScreen>
         attempts++;
         if (!hasMore) break;
       }
-      if (!mounted) return;
+      if (!mounted || generation != _feedLoadGeneration) return;
       setState(() {
         _posts = [..._posts, ...allNew];
         _nextOffset = currentOffset;
@@ -1070,10 +1104,9 @@ class _HomeScreenState extends State<HomeScreen>
         _isLoadingMore = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _feedLoadGeneration) return;
       setState(() {
         _isLoadingMore = false;
-        _hasMore = false;
       });
     }
   }
@@ -1123,10 +1156,9 @@ class _HomeScreenState extends State<HomeScreen>
 
     for (int i = 0; i < filtered.length; i++) {
       result.add(filtered[i]);
-      // Inject promotion every 15 posts
-      if ((i + 1) % 15 == 0) {
-        final promo = _promotions[promoIndex % _promotions.length];
-        result.add(promo);
+      // Inject each unique promotion once every 15 posts to avoid duplicate GlobalKeys
+      if ((i + 1) % 15 == 0 && promoIndex < _promotions.length) {
+        result.add(_promotions[promoIndex]);
         promoIndex++;
       }
     }
@@ -1471,9 +1503,10 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _openCreateStory() async {
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => CreateStoryScreen(user: widget.user),
+        builder: (_) => CreateStoryScreen(user: _currentUser),
       ),
     );
+    if (!mounted) return;
     if (created == true) {
       _loadHomeFeed();
     }

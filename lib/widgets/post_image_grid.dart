@@ -291,8 +291,17 @@ class _SinglePostImage extends StatefulWidget {
 
 class _SinglePostImageState extends State<_SinglePostImage> {
   static final Map<String, double> _ratioCache = <String, double>{};
+  static const int _maxRatioCacheEntries = 200;
   static const double _placeholderAspectRatio = 1.0;
   static const double _maxLandscapeAspectRatio = 1.91;
+
+  static void _cacheRatio(String url, double ratio) {
+    _ratioCache.remove(url);
+    if (_ratioCache.length >= _maxRatioCacheEntries) {
+      _ratioCache.remove(_ratioCache.keys.first);
+    }
+    _ratioCache[url] = ratio;
+  }
 
   double? _aspectRatio;
   BoxFit _fit = BoxFit.cover;
@@ -317,7 +326,7 @@ class _SinglePostImageState extends State<_SinglePostImage> {
   void _hydrateAspectRatio() {
     final initialRatio = widget.initialAspectRatio;
     if (initialRatio != null && initialRatio > 0) {
-      _ratioCache[widget.url] = initialRatio;
+      _cacheRatio(widget.url, initialRatio);
       _applyRatio(initialRatio, triggerSetState: false);
       return;
     }
@@ -332,16 +341,13 @@ class _SinglePostImageState extends State<_SinglePostImage> {
   }
 
   Future<void> _resolveRatio() async {
-    final ratio = await _ImageAspectResolver.resolve(widget.url);
-    if (!mounted || ratio == null || ratio <= 0) {
+    final targetUrl = widget.url;
+    final ratio = await _ImageAspectResolver.resolve(targetUrl);
+    if (!mounted || widget.url != targetUrl || ratio == null || ratio <= 0) {
       return;
     }
 
-    _ratioCache[widget.url] = ratio;
-
-    if (!mounted) {
-      return;
-    }
+    _cacheRatio(targetUrl, ratio);
 
     _applyRatio(ratio, triggerSetState: true);
   }
@@ -526,12 +532,19 @@ class _SampleImage extends StatelessWidget {
 }
 
 class _ImageAspectResolver {
-  static Future<double?> resolve(String url) async {
+  static Future<double?> resolve(String url, {int cacheWidth = 600}) async {
     if (url.startsWith('sample://')) {
       return 1;
     }
 
-    final provider = CachedNetworkImageProvider(ApiConfig.assetUrl(url));
+    final provider = ResizeImage.resizeIfNeeded(
+      cacheWidth,
+      null,
+      CachedNetworkImageProvider(
+        ApiConfig.assetUrl(url),
+        maxWidth: cacheWidth,
+      ),
+    );
     final stream = provider.resolve(const ImageConfiguration());
     final completer = Completer<double?>();
     late final ImageStreamListener listener;

@@ -16,9 +16,59 @@ class TopUsersHomeCard extends StatefulWidget {
 }
 
 class _TopUsersHomeCardState extends State<TopUsersHomeCard>
-    with TickerProviderStateMixin, AutomaticKeepAliveClientMixin {
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin {
   final FeedService _feedService = FeedService();
   static List<User> _cachedUsers = [];
+  static final List<User> _mockUserList = [
+    User.fromJson(const {
+      'username': 'gemini',
+      'fullName': 'Gemini AI',
+      'charmPoints': 319283,
+      'isVerified': true,
+    }),
+    User.fromJson(const {
+      'username': 'kat_boss',
+      'fullName': 'Kat Boss',
+      'charmPoints': 222695,
+      'isVerified': true,
+    }),
+    User.fromJson(const {
+      'username': 'music_fanatic',
+      'fullName': 'Music Fanatic',
+      'charmPoints': 207150,
+    }),
+    User.fromJson(const {
+      'username': 'katsklub_dev',
+      'fullName': 'KatsKlub Dev',
+      'charmPoints': 196963,
+      'isVerified': true,
+    }),
+    User.fromJson(const {
+      'username': 'traveler_01',
+      'fullName': 'Traveler One',
+      'charmPoints': 133679,
+    }),
+    User.fromJson(const {
+      'username': 'designer_cat',
+      'fullName': 'Designer Cat',
+      'charmPoints': 129929,
+    }),
+    User.fromJson(const {
+      'username': 'sythe_user',
+      'fullName': 'SYTHE',
+      'charmPoints': 122294,
+    }),
+    User.fromJson(const {
+      'username': 'haize_2.0',
+      'fullName': 'haize 2.0',
+      'charmPoints': 117635,
+    }),
+    User.fromJson(const {
+      'username': 'cent_aams',
+      'fullName': 'CENT aams',
+      'charmPoints': 90226,
+    }),
+  ];
 
   List<User> _users = _cachedUsers;
   bool _isLoading = _cachedUsers.isEmpty;
@@ -37,18 +87,27 @@ class _TopUsersHomeCardState extends State<TopUsersHomeCard>
       vsync: this,
       duration: const Duration(milliseconds: 250),
     );
+    _expandController.addStatusListener(_handleExpandStatusChanged);
     _expandAnimation = CurvedAnimation(
       parent: _expandController,
       curve: Curves.easeInOut,
     );
     if (_isExpanded) {
       _expandController.value = 1.0;
+      _loadTopUsers();
     }
-    _loadTopUsers();
+  }
+
+  void _handleExpandStatusChanged(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.dismissed || status == AnimationStatus.forward) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
+    _expandController.removeStatusListener(_handleExpandStatusChanged);
     _expandController.dispose();
     super.dispose();
   }
@@ -58,11 +117,11 @@ class _TopUsersHomeCardState extends State<TopUsersHomeCard>
     if (!force && _lastFetchTime != null && now.difference(_lastFetchTime!) < const Duration(minutes: 5)) {
       return;
     }
-    _lastFetchTime = now;
 
     try {
       final list = await _feedService.loadLeaderboard(forceRefresh: force);
       if (list.length >= 3 && mounted) {
+        _lastFetchTime = DateTime.now();
         _cachedUsers = list;
         setState(() {
           _users = list;
@@ -115,6 +174,7 @@ class _TopUsersHomeCardState extends State<TopUsersHomeCard>
     return Image.asset(
       User.getCharmBadgeAsset(level),
       height: 14,
+      cacheHeight: 42,
       fit: BoxFit.contain,
     );
   }
@@ -491,59 +551,8 @@ class _TopUsersHomeCardState extends State<TopUsersHomeCard>
       activeUsers.addAll(_users);
     }
 
-    final mockUserList = [
-      User.fromJson(const {
-        'username': 'gemini',
-        'fullName': 'Gemini AI',
-        'charmPoints': 319283,
-        'isVerified': true,
-      }),
-      User.fromJson(const {
-        'username': 'kat_boss',
-        'fullName': 'Kat Boss',
-        'charmPoints': 222695,
-        'isVerified': true,
-      }),
-      User.fromJson(const {
-        'username': 'music_fanatic',
-        'fullName': 'Music Fanatic',
-        'charmPoints': 207150,
-      }),
-      User.fromJson(const {
-        'username': 'katsklub_dev',
-        'fullName': 'KatsKlub Dev',
-        'charmPoints': 196963,
-        'isVerified': true,
-      }),
-      User.fromJson(const {
-        'username': 'traveler_01',
-        'fullName': 'Traveler One',
-        'charmPoints': 133679,
-      }),
-      User.fromJson(const {
-        'username': 'designer_cat',
-        'fullName': 'Designer Cat',
-        'charmPoints': 129929,
-      }),
-      User.fromJson(const {
-        'username': 'sythe_user',
-        'fullName': 'SYTHE',
-        'charmPoints': 122294,
-      }),
-      User.fromJson(const {
-        'username': 'haize_2.0',
-        'fullName': 'haize 2.0',
-        'charmPoints': 117635,
-      }),
-      User.fromJson(const {
-        'username': 'cent_aams',
-        'fullName': 'CENT aams',
-        'charmPoints': 90226,
-      }),
-    ];
-
     while (activeUsers.length < 9) {
-      activeUsers.add(mockUserList[activeUsers.length]);
+      activeUsers.add(_mockUserList[activeUsers.length]);
     }
 
     return RepaintBoundary(
@@ -642,23 +651,24 @@ class _TopUsersHomeCardState extends State<TopUsersHomeCard>
                 ],
               ),
             ),
-            SizeTransition(
-              sizeFactor: _expandAnimation,
-              axis: Axis.vertical,
-              axisAlignment: -1.0,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  children: [
-                    if (_isLoading)
-                      _buildSkeletonContent(context, isDark)
-                    else
-                      _buildGridContent(context, activeUsers, isDark),
-                    const SizedBox(height: 16),
-                  ],
+            if (!_expandController.isDismissed)
+              SizeTransition(
+                sizeFactor: _expandAnimation,
+                axis: Axis.vertical,
+                axisAlignment: -1.0,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(
+                    children: [
+                      if (_isLoading)
+                        _buildSkeletonContent(context, isDark)
+                      else
+                        _buildGridContent(context, activeUsers, isDark),
+                      const SizedBox(height: 16),
+                    ],
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
