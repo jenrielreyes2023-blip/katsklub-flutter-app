@@ -5318,9 +5318,8 @@ class _MessagesScreenState extends State<MessagesScreen>
       );
     }
 
-    if (!failed && stillSameThread && AiChatService.hasMention(body)) {
-      _triggerDinoReply(thread.id, body);
-    }
+    // AI Dino replies are now generated, persisted, and broadcast via Socket.IO by the backend
+    // so all participants in the conversation see Dino's replies in real time.
   }
 
   Future<void> _triggerDinoReply(int threadId, String userText) async {
