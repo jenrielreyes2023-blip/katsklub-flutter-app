@@ -124,15 +124,21 @@ class _RemoteThemedSvgIconState extends State<RemoteThemedSvgIcon> {
 
   @override
   Widget build(BuildContext context) {
+    // A resolved remote SVG carries its own colours (e.g. multicolour
+    // Christmas icons), so it must not be flattened by the nav tint.
+    // The bundled fallback stays tinted with [color] as before.
+    final isRemote = _resolvedSvg != null;
     final svgData = _resolvedSvg ?? widget.fallbackSvg;
     return SvgPicture.string(
       svgData,
       width: widget.size,
       height: widget.size,
-      colorFilter: ColorFilter.mode(
-        widget.color,
-        BlendMode.srcIn,
-      ),
+      colorFilter: isRemote
+          ? null
+          : ColorFilter.mode(
+              widget.color,
+              BlendMode.srcIn,
+            ),
     );
   }
 }
