@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 
 import '../config/api_config.dart';
@@ -639,10 +638,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               (isCurrentRoute && normalVideoOverlayController.isOpen)
                   ? null
                   : RepaintBoundary(
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Container(
+                      child: Container(
                             decoration: BoxDecoration(
                               color: remoteTheme.headerBackground(isDark),
                               border: Border(
@@ -699,105 +695,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                               ],
                             ),
                           ),
-                          if (remoteTheme.themeKey == 'christmas')
-                            Positioned(
-                              top: -6,
-                              left: 0,
-                              right: 0,
-                              height: 14,
-                              child: IgnorePointer(
-                                child: SvgPicture.string(
-                                  _christmasGarlandSvg,
-                                  width: double.infinity,
-                                  height: 14,
-                                  fit: BoxFit.fill,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
                     ),
         ),
       ),
     );
   }
 }
-
-/// Holly garland strip shown along the top edge of the bottom nav while the
-/// Christmas theme is active. Stretched to the nav width.
-const String _christmasGarlandSvg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 14">
-  <path d="M0 8 Q45 4 90 8 T180 8 T270 8 T360 8" stroke="#14532D" stroke-width="1.2" fill="none"/>
-  <g>
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#15803D"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#1E9E4A"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-  <g transform="translate(40,0)">
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#1E9E4A"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#15803D"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-  <g transform="translate(80,0)">
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#15803D"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#1E9E4A"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-  <g transform="translate(120,0)">
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#1E9E4A"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#15803D"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-  <g transform="translate(160,0)">
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#15803D"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#1E9E4A"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-  <g transform="translate(200,0)">
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#1E9E4A"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#15803D"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-  <g transform="translate(240,0)">
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#15803D"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#1E9E4A"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-  <g transform="translate(280,0)">
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#1E9E4A"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#15803D"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-  <g transform="translate(320,0)">
-    <path d="M8 8 Q13 1 20 5 Q14 10 8 8 Z" fill="#15803D"/>
-    <path d="M32 8 Q27 1 20 5 Q26 10 32 8 Z" fill="#1E9E4A"/>
-    <circle cx="18" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="22" cy="3.2" r="1.7" fill="#D92D20"/>
-    <circle cx="20" cy="6.4" r="1.5" fill="#FF5A4E"/>
-  </g>
-</svg>''';
-
-/// Santa hat overlay for the profile avatar while the Christmas theme is active.
-const String _santaHatSvg = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 24">
-  <path d="M5 17C6.5 9.5 11 3.5 17.5 3 22 2.7 25.5 4.5 27.5 7.5 25.8 8.3 23.5 8.3 21.5 7.6 17.5 6.6 13.5 10.5 11.5 17H5z" fill="#D92D20"/>
-  <circle cx="28.6" cy="8.6" r="2.9" fill="#FFFFFF"/>
-  <rect x="2.5" y="15.5" width="25" height="6" rx="3" fill="#FFFFFF"/>
-</svg>''';
 
 class _HomeNavIcon extends StatelessWidget {
   const _HomeNavIcon({this.isSelected = false});
@@ -1025,25 +928,6 @@ class _ProfileNavIcon extends StatelessWidget {
         ),
       ),
     );
-    if (remoteTheme.themeKey != 'christmas') return avatar;
-    return Stack(
-      clipBehavior: Clip.none,
-      alignment: Alignment.center,
-      children: [
-        avatar,
-        Positioned(
-          top: -10,
-          right: -7,
-          child: Transform.rotate(
-            angle: -0.28,
-            child: SvgPicture.string(
-              _santaHatSvg,
-              width: 22,
-              height: 17,
-            ),
-          ),
-        ),
-      ],
-    );
+    return avatar;
   }
 }
