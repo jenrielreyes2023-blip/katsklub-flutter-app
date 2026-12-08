@@ -394,55 +394,36 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
             ),
           ),
 
-          // Selected Gift Charm / Gold Bonus Hint (below category tabs)
-          if (_selectedTabIndex == 1)
-            Padding(
-              padding: EdgeInsets.only(top: 2.h, bottom: 4.h),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Builder(
-                  builder: (_) {
-                    final charm = (_selectedGift.coins / 5).floor().clamp(1, 999999);
-                    final hasRandomGold = _selectedGift.coins >= 100;
-                    return RichText(
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      text: TextSpan(
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          fontSize: 9.5.sp,
-                          fontWeight: FontWeight.w400,
-                        ),
-                        children: [
-                          TextSpan(
-                            text: 'Receiver ',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.65),
-                            ),
+          // Fixed-height hint row so bottomsheet height never shifts when switching tabs
+          SizedBox(
+            height: 16.h,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _selectedTabIndex == 1
+                  ? Builder(
+                      builder: (_) {
+                        final charm =
+                            (_selectedGift.coins / 5).floor().clamp(1, 999999);
+                        final hasRandomGold = _selectedGift.coins >= 100;
+                        final text = hasRandomGold
+                            ? "Receiver's charm +$charm, get a random amount of gold"
+                            : "Receiver's charm +$charm";
+                        return Text(
+                          text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            color: Colors.white.withValues(alpha: 0.62),
+                            fontSize: 8.5.sp,
+                            fontWeight: FontWeight.w400,
                           ),
-                          TextSpan(
-                            text: 'Charm +$charm',
-                            style: const TextStyle(
-                              color: Color(0xFFFFD166),
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          if (hasRandomGold)
-                            TextSpan(
-                              text: ', get a random amount of gold',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.72),
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            )
-          else
-            SizedBox(height: 5.h),
+                        );
+                      },
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
 
           // Ultra-compact Gift Grid (under "Gift" tab) or compact placeholder for other tabs
           SizedBox(
