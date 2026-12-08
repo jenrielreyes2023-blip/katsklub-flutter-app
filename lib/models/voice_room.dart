@@ -360,6 +360,7 @@ class VoiceRoomMessage {
   final VoiceRoomGift? gift;
   final VoiceRoomUser? giftReceiver;
   final int giftQuantity;
+  final int giftComboCount;
   final int charmGained;
 
   bool get isGiftMessage => gift != null && giftReceiver != null;
@@ -373,6 +374,7 @@ class VoiceRoomMessage {
     this.gift,
     this.giftReceiver,
     this.giftQuantity = 1,
+    this.giftComboCount = 1,
     this.charmGained = 0,
   });
 

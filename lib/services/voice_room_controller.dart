@@ -1634,46 +1634,23 @@ class VoiceRoomController extends ChangeNotifier {
     VoiceRoomUser receiver,
     int comboCount,
   ) {
-    final qty = comboCount.clamp(1, 999999);
+    final combo = comboCount.clamp(1, 999999);
     final perGiftCharm = (gift.coins / 5).floor().clamp(1, 999999);
-    final totalCharm = perGiftCharm * qty;
     final now = DateTime.now();
-
-    if (qty > 1 && _messages.isNotEmpty) {
-      for (int i = _messages.length - 1; i >= 0 && i >= _messages.length - 6; i--) {
-        final existing = _messages[i];
-        if (existing.isGiftMessage &&
-            existing.sender.id == sender.id &&
-            existing.giftReceiver?.id == receiver.id &&
-            existing.gift?.id == gift.id &&
-            now.difference(existing.createdAt).inSeconds <= 10) {
-          _messages[i] = VoiceRoomMessage(
-            id: existing.id,
-            message: 'Send ${receiver.fullName} ${gift.name} x$qty, ${gift.chatCaption}',
-            sender: sender,
-            createdAt: now,
-            isSystem: false,
-            gift: gift,
-            giftReceiver: receiver,
-            giftQuantity: qty,
-            charmGained: totalCharm,
-          );
-          return;
-        }
-      }
-    }
+    final comboSuffix = combo > 1 ? ' ($combo combo)' : '';
 
     _messages.add(
       VoiceRoomMessage(
-        id: 'gift-${now.millisecondsSinceEpoch}',
-        message: 'Send ${receiver.fullName} ${gift.name} x$qty, ${gift.chatCaption}',
+        id: 'gift-${now.millisecondsSinceEpoch}-$combo',
+        message: 'Send ${receiver.fullName} ${gift.name} x1$comboSuffix, ${gift.chatCaption}',
         sender: sender,
         createdAt: now,
         isSystem: false,
         gift: gift,
         giftReceiver: receiver,
-        giftQuantity: qty,
-        charmGained: totalCharm,
+        giftQuantity: 1,
+        giftComboCount: combo,
+        charmGained: perGiftCharm,
       ),
     );
     if (_messages.length > 100) {

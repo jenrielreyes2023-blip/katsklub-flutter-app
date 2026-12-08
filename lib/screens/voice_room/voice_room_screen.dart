@@ -2427,6 +2427,14 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                                     fontWeight: FontWeight.w700,
                                                   ),
                                                 ),
+                                                if (msg.giftComboCount > 1)
+                                                  TextSpan(
+                                                    text: ' (${msg.giftComboCount} combo)',
+                                                    style: const TextStyle(
+                                                      color: Color(0xFFFF6B9D),
+                                                      fontWeight: FontWeight.w800,
+                                                    ),
+                                                  ),
                                                 TextSpan(
                                                   text: ', ${msg.gift!.chatCaption}',
                                                   style: TextStyle(
