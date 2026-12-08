@@ -1812,23 +1812,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         backgroundColor: const Color(0xFF2A2B30),
         body: Stack(
           children: [
-            // Seamless #2A2B30 (top/seats) -> #212227 (bottom/chat) vertical blend (no split seam)
+            // Unified solid #2A2B30 Voice Room Background
             const Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0xFF2A2B30),
-                      Color(0xFF2A2B30),
-                      Color(0xFF212227),
-                      Color(0xFF212227),
-                    ],
-                    stops: [0.0, 0.36, 0.56, 1.0],
-                  ),
-                ),
-              ),
+              child: ColoredBox(color: Color(0xFF2A2B30)),
             ),
 
             SafeArea(
@@ -2203,7 +2189,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             margin: EdgeInsets.symmetric(vertical: 2.5.h),
                             padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
                             decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.38),
+                              color: const Color(0xFF212227),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: accentColor.withValues(alpha: 0.28),
@@ -2391,7 +2377,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                   child: Container(
                                     padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.44),
+                                      color: const Color(0xFF212227),
                                       borderRadius: BorderRadius.circular(12.r),
                                       border: Border.all(
                                         color: const Color(0xFFFFB800).withValues(alpha: 0.30),
@@ -2485,7 +2471,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                         ? EdgeInsets.all(3.r)
                                         : EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
                                     decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.42),
+                                      color: const Color(0xFF212227),
                                       borderRadius: BorderRadius.circular(12.r),
                                       border: Border.all(
                                         color: Colors.white.withValues(alpha: 0.08),
