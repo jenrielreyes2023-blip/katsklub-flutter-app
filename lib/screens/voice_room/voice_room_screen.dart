@@ -1788,7 +1788,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
     if (room == null) {
       return const Scaffold(
-        backgroundColor: Color(0xFF282828),
+        backgroundColor: Color(0xFF2A2B30),
         body: Center(child: CircularProgressIndicator()),
       );
     }
@@ -1809,12 +1809,12 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         Navigator.of(context).pop();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF282828),
+        backgroundColor: const Color(0xFF2A2B30),
         body: Stack(
           children: [
             // Solid #343434 Voice Room Background
             const Positioned.fill(
-              child: ColoredBox(color: Color(0xFF282828)),
+              child: ColoredBox(color: Color(0xFF2A2B30)),
             ),
 
             SafeArea(
