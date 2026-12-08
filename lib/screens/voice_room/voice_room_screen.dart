@@ -2140,9 +2140,12 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
                 // Live Floating Chat Stream (Directly under seats 5, 6, 7, 8)
                 Expanded(
-                  child: RepaintBoundary(
-                    child: Container(
-                      margin: EdgeInsets.symmetric(horizontal: 14.w),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      RepaintBoundary(
+                        child: Container(
+                          margin: EdgeInsets.symmetric(horizontal: 14.w),
                     child: ListView.builder(
                       controller: _chatScrollController,
                       padding: EdgeInsets.only(top: 2.h, bottom: 4.h),
@@ -2527,6 +2530,24 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     ),
                   ),
                 ),
+                      // Left-edge Slanted Gift Banner aligned directly below the seats
+                      if (controller.activePlayingGift != null)
+                        Positioned(
+                          top: 2.h,
+                          left: 0,
+                          child: IgnorePointer(
+                            child: _SlantedGiftBanner(
+                              key: ValueKey(
+                                'gift_banner_${controller.activeGiftSender?.id}_${controller.activeGiftReceiver?.id}_${controller.activePlayingGift?.id}',
+                              ),
+                              sender: controller.activeGiftSender,
+                              receiver: controller.activeGiftReceiver,
+                              gift: controller.activePlayingGift!,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
 
                 SizedBox(height: 10.h),
@@ -3042,26 +3063,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
           // Full Screen SVGA Gift Player Animation Overlay
           if (controller.activePlayingGift != null && _svgaController != null)
-            IgnorePointer(
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: SVGAImage(_svgaController!),
-                  ),
-
-                  Positioned(
-                    top: 96.h,
-                    left: 10.w,
-                    child: _SlantedGiftBanner(
-                      key: ValueKey(
-                        'gift_banner_${controller.activeGiftSender?.id}_${controller.activeGiftReceiver?.id}_${controller.activePlayingGift?.id}',
-                      ),
-                      sender: controller.activeGiftSender,
-                      receiver: controller.activeGiftReceiver,
-                      gift: controller.activePlayingGift!,
-                    ),
-                  ),
-                ],
+            Positioned.fill(
+              child: IgnorePointer(
+                child: SVGAImage(_svgaController!),
               ),
             ),
         ],
@@ -3339,13 +3343,12 @@ class _SlantedGiftBanner extends StatelessWidget {
         child: CustomPaint(
           painter: _SlantedBannerBorderPainter(
             slant: 14.w,
-            radius: 10.r,
             borderColor: const Color(0xFFFFD166).withValues(alpha: 0.45),
           ),
           child: ClipPath(
-            clipper: _SlantedBannerClipper(slant: 14.w, radius: 10.r),
+            clipper: _SlantedBannerClipper(slant: 14.w),
             child: Container(
-              padding: EdgeInsets.fromLTRB(7.w, 5.h, 20.w, 5.h),
+              padding: EdgeInsets.fromLTRB(10.w, 5.h, 20.w, 5.h),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.centerLeft,
@@ -3438,43 +3441,42 @@ class _SlantedGiftBanner extends StatelessWidget {
 }
 
 class _SlantedBannerClipper extends CustomClipper<Path> {
-  const _SlantedBannerClipper({required this.slant, required this.radius});
+  const _SlantedBannerClipper({required this.slant});
   final double slant;
-  final double radius;
 
   @override
   Path getClip(Size size) {
-    final r = radius.clamp(0.0, size.height / 2);
     final s = slant.clamp(0.0, size.width * 0.25);
     return Path()
-      ..moveTo(r, 0)
+      ..moveTo(0, 0)
       ..lineTo(size.width, 0)
       ..lineTo(size.width - s, size.height)
-      ..lineTo(r, size.height)
-      ..quadraticBezierTo(0, size.height, 0, size.height - r)
-      ..lineTo(0, r)
-      ..quadraticBezierTo(0, 0, r, 0)
+      ..lineTo(0, size.height)
       ..close();
   }
 
   @override
   bool shouldReclip(covariant _SlantedBannerClipper oldClipper) =>
-      oldClipper.slant != slant || oldClipper.radius != radius;
+      oldClipper.slant != slant;
 }
 
 class _SlantedBannerBorderPainter extends CustomPainter {
   const _SlantedBannerBorderPainter({
     required this.slant,
-    required this.radius,
     required this.borderColor,
   });
   final double slant;
-  final double radius;
   final Color borderColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = _SlantedBannerClipper(slant: slant, radius: radius).getClip(size);
+    final s = slant.clamp(0.0, size.width * 0.25);
+    // Open on the left edge (no left border line) so it emerges cleanly from the screen side
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width - s, size.height)
+      ..lineTo(0, size.height);
     final paint = Paint()
       ..color = borderColor
       ..style = PaintingStyle.stroke
@@ -3484,7 +3486,5 @@ class _SlantedBannerBorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SlantedBannerBorderPainter oldDelegate) =>
-      oldDelegate.slant != slant ||
-      oldDelegate.radius != radius ||
-      oldDelegate.borderColor != borderColor;
+      oldDelegate.slant != slant || oldDelegate.borderColor != borderColor;
 }
