@@ -65,6 +65,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   final ScrollController _chatScrollController = ScrollController();
   SVGAAnimationController? _svgaController;
   int _lastHandledGiftToken = -1;
+  final List<int> _activeRoseTokens = [];
   bool _isSpeakerMuted = false;
 
   @override
@@ -104,10 +105,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
     // Play SVGA Gift animation whenever a new gift token is emitted (except custom-animated Red Rose)
     final activeGift = controller.activePlayingGift;
-    if (activeGift != null && activeGift.svgaUrl.isNotEmpty) {
+    if (activeGift != null) {
       if (_lastHandledGiftToken != controller.giftPlayToken) {
         _lastHandledGiftToken = controller.giftPlayToken;
-        if (activeGift.id != 'gift_rose') {
+        if (activeGift.id == 'gift_rose') {
+          _activeRoseTokens.add(controller.giftPlayToken);
+          if (_activeRoseTokens.length > 8) {
+            _activeRoseTokens.removeAt(0);
+          }
+        } else if (activeGift.svgaUrl.isNotEmpty) {
           _playSvgaGift(activeGift.svgaUrl);
         }
       }
@@ -3072,17 +3078,27 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
-          // Custom Center Rise-Fade-In & Drop-Fade-Out Red Rose Animation Overlay
-          if (controller.activePlayingGift?.id == 'gift_rose')
+          // Stacked non-interrupting Red Rose animations (each finishes its full rise -> drop fade-out)
+          for (final roseToken in _activeRoseTokens)
             Positioned.fill(
               child: IgnorePointer(
                 child: _RedRoseGiftOverlay(
-                  key: ValueKey('rose_gift_${controller.giftPlayToken}'),
+                  key: ValueKey('rose_gift_$roseToken'),
+                  onCompleted: () {
+                    if (mounted) {
+                      setState(() {
+                        _activeRoseTokens.remove(roseToken);
+                      });
+                    }
+                  },
                 ),
               ),
-            )
+            ),
+
           // Full Screen SVGA Gift Player Animation Overlay (all other gifts)
-          else if (controller.activePlayingGift != null && _svgaController != null)
+          if (controller.activePlayingGift != null &&
+              controller.activePlayingGift?.id != 'gift_rose' &&
+              _svgaController != null)
             Positioned.fill(
               child: IgnorePointer(
                 child: SVGAImage(_svgaController!),
@@ -3754,9 +3770,10 @@ class _ComboCountdownRingPainter extends CustomPainter {
 }
 
 /// Romantic single Red Rose gift animation:
-/// Rises gently with fade-in to center -> soft glowing bloom -> drops gently with fade-out.
+/// Rises smoothly with fade-in to center -> immediately drops with fade-out (never interrupted by combos).
 class _RedRoseGiftOverlay extends StatefulWidget {
-  const _RedRoseGiftOverlay({super.key});
+  const _RedRoseGiftOverlay({super.key, this.onCompleted});
+  final VoidCallback? onCompleted;
 
   @override
   State<_RedRoseGiftOverlay> createState() => _RedRoseGiftOverlayState();
@@ -3771,8 +3788,14 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    )..forward();
+      duration: const Duration(milliseconds: 1350),
+    );
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        widget.onCompleted?.call();
+      }
+    });
+    _controller.forward();
   }
 
   @override
@@ -3788,33 +3811,32 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
       builder: (context, _) {
         final t = _controller.value;
 
-        // Phase 1 (0.00 -> 0.28): Rise from below (+70.h -> 0) & fade in (0 -> 1)
-        // Phase 2 (0.28 -> 0.65): Gentle center bloom hover
-        // Phase 3 (0.65 -> 1.00): Drop downward (0 -> +88.h) & fade out (1 -> 0)
+        // Phase 1 (0.00 -> 0.36): Rise smoothly (+66.h -> 0) & fade in (0 -> 1)
+        // Phase 2 (0.36 -> 0.44): Brief peak at top
+        // Phase 3 (0.44 -> 1.00): Immediately drop downward (0 -> +92.h) & fade out (1 -> 0)
         double dy;
         double opacity;
         double scale;
         double angle;
 
-        if (t < 0.28) {
-          final p = Curves.easeOutCubic.transform(t / 0.28);
-          dy = 70.h * (1.0 - p);
-          opacity = Curves.easeOut.transform((t / 0.22).clamp(0.0, 1.0));
-          scale = 0.72 + (0.32 * p); // 0.72 -> 1.04
-          angle = -0.10 * (1.0 - p);
-        } else if (t < 0.65) {
-          final p = (t - 0.28) / 0.37;
-          final hover = math.sin(p * math.pi);
-          dy = -6.h * hover;
+        if (t < 0.36) {
+          final p = Curves.easeOutCubic.transform(t / 0.36);
+          dy = 66.h * (1.0 - p);
+          opacity = Curves.easeOut.transform((t / 0.28).clamp(0.0, 1.0));
+          scale = 0.74 + (0.28 * p); // 0.74 -> 1.02
+          angle = -0.09 * (1.0 - p);
+        } else if (t < 0.44) {
+          final p = (t - 0.36) / 0.08;
+          dy = -3.h * math.sin(p * math.pi);
           opacity = 1.0;
-          scale = 1.04 - (0.04 * p) + (0.04 * hover);
-          angle = 0.03 * math.sin(p * math.pi * 2);
+          scale = 1.02;
+          angle = 0.01 * p;
         } else {
-          final p = Curves.easeInCubic.transform((t - 0.65) / 0.35);
-          dy = 88.h * p;
+          final p = Curves.easeInCubic.transform((t - 0.44) / 0.56);
+          dy = 92.h * p;
           opacity = (1.0 - Curves.easeIn.transform(p)).clamp(0.0, 1.0);
-          scale = 1.0 - (0.16 * p);
-          angle = 0.14 * p;
+          scale = 1.02 - (0.18 * p);
+          angle = 0.01 + (0.14 * p);
         }
 
         final glowOpacity = (opacity * 0.65).clamp(0.0, 1.0);

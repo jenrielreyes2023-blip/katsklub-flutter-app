@@ -1620,8 +1620,8 @@ class VoiceRoomController extends ChangeNotifier {
 
     _giftClearTimer?.cancel();
     final token = _giftPlayToken;
-    // Stay visible slightly longer than the 5s Combo button so the left banner never vanishes mid-combo
-    _giftClearTimer = Timer(const Duration(milliseconds: 5200), () {
+    // Snappy 2.6s left gift banner duration (resets on every combo tap)
+    _giftClearTimer = Timer(const Duration(milliseconds: 2600), () {
       if (_giftPlayToken == token) {
         _activePlayingGift = null;
         _activeGiftSender = null;
