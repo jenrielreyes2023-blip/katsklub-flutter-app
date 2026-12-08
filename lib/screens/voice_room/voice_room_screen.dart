@@ -2363,9 +2363,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: const Color(0xFFFF8A50),
+                                        color: Colors.white.withValues(alpha: 0.92),
                                         fontSize: 11.5.sp,
-                                        fontWeight: FontWeight.w500,
+                                        fontWeight: FontWeight.w400,
                                       ),
                                     ),
                                   ),
@@ -2422,32 +2422,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                                 const TextSpan(text: 'Send '),
                                                 TextSpan(
                                                   text: msg.giftReceiver!.fullName,
-                                                  style: const TextStyle(
-                                                    color: Color(0xFFFF85B3),
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
                                                 ),
                                                 const TextSpan(text: ' '),
                                                 TextSpan(
                                                   text: '${msg.gift!.name} x${msg.giftQuantity}',
-                                                  style: const TextStyle(
-                                                    color: Color(0xFFFFD166),
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
                                                 ),
                                                 if (msg.giftComboCount > 1)
                                                   TextSpan(
                                                     text: ' (${msg.giftComboCount} combo)',
-                                                    style: const TextStyle(
-                                                      color: Color(0xFFFF6B9D),
-                                                      fontWeight: FontWeight.w800,
-                                                    ),
                                                   ),
                                                 TextSpan(
                                                   text: ', ${msg.gift!.chatCaption}',
-                                                  style: TextStyle(
-                                                    color: Colors.white.withValues(alpha: 0.90),
-                                                  ),
                                                 ),
                                               ],
                                             ),
@@ -2462,13 +2447,14 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                               style: TextStyle(
                                                 fontFamily: 'SF Pro Rounded',
                                                 fontSize: 10.5.sp,
+                                                fontWeight: FontWeight.w400,
                                                 height: 1.25,
                                               ),
                                               children: [
                                                 TextSpan(
                                                   text: 'Receiver received ',
                                                   style: TextStyle(
-                                                    color: Colors.white.withValues(alpha: 0.88),
+                                                    color: Colors.white.withValues(alpha: 0.90),
                                                     fontWeight: FontWeight.w400,
                                                   ),
                                                 ),
@@ -2476,7 +2462,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                                   text: 'Charm +${msg.charmGained}',
                                                   style: const TextStyle(
                                                     color: Color(0xFFFFD166),
-                                                    fontWeight: FontWeight.w700,
+                                                    fontWeight: FontWeight.w400,
                                                   ),
                                                 ),
                                               ],
@@ -3463,7 +3449,7 @@ class _SlantedGiftBanner extends StatelessWidget {
                                     fontFamily: 'SF Pro Rounded',
                                     color: Colors.white,
                                     fontSize: 10.5.sp,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w400,
                                     height: 1.15,
                                   ),
                                 ),
@@ -3475,21 +3461,20 @@ class _SlantedGiftBanner extends StatelessWidget {
                                     style: TextStyle(
                                       fontFamily: 'SF Pro Rounded',
                                       fontSize: 9.sp,
+                                      fontWeight: FontWeight.w400,
                                       height: 1.15,
                                     ),
                                     children: [
                                       TextSpan(
                                         text: 'Sent ',
                                         style: TextStyle(
-                                          color: Colors.white.withValues(alpha: 0.78),
-                                          fontWeight: FontWeight.w500,
+                                          color: Colors.white.withValues(alpha: 0.82),
                                         ),
                                       ),
                                       TextSpan(
                                         text: receiverName,
                                         style: const TextStyle(
-                                          color: Color(0xFFFFD166),
-                                          fontWeight: FontWeight.w700,
+                                          color: Colors.white,
                                         ),
                                       ),
                                     ],
@@ -3772,7 +3757,7 @@ class _ComboCountdownRingPainter extends CustomPainter {
 /// Romantic single Red Rose gift animation:
 /// Rises smoothly with fade-in to center -> immediately drops with fade-out (never interrupted by combos).
 class _RedRoseGiftOverlay extends StatefulWidget {
-  const _RedRoseGiftOverlay({super.key, this.onCompleted});
+  const _RedRoseGiftOverlay({this.onCompleted});
   final VoidCallback? onCompleted;
 
   @override

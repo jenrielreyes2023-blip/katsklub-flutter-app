@@ -259,7 +259,7 @@ class VoiceSeatWidget extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12.sp,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w400,
                   fontFamily: 'SF Pro Rounded',
                   color: effectiveAway ? Colors.white38 : Colors.white,
                 ),
@@ -280,8 +280,8 @@ class VoiceSeatWidget extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 10.sp,
-                fontWeight: FontWeight.w600,
-                color: Colors.white.withValues(alpha: 0.95),
+                fontWeight: FontWeight.w400,
+                color: Colors.white,
               ),
             ),
           ),
