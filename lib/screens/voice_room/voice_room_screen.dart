@@ -102,12 +102,14 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       });
     }
 
-    // Play SVGA Gift animation whenever a new gift token is emitted
+    // Play SVGA Gift animation whenever a new gift token is emitted (except custom-animated Red Rose)
     final activeGift = controller.activePlayingGift;
     if (activeGift != null && activeGift.svgaUrl.isNotEmpty) {
       if (_lastHandledGiftToken != controller.giftPlayToken) {
         _lastHandledGiftToken = controller.giftPlayToken;
-        _playSvgaGift(activeGift.svgaUrl);
+        if (activeGift.id != 'gift_rose') {
+          _playSvgaGift(activeGift.svgaUrl);
+        }
       }
     }
 
@@ -3070,8 +3072,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
-          // Full Screen SVGA Gift Player Animation Overlay
-          if (controller.activePlayingGift != null && _svgaController != null)
+          // Custom Center Rise-Fade-In & Drop-Fade-Out Red Rose Animation Overlay
+          if (controller.activePlayingGift?.id == 'gift_rose')
+            Positioned.fill(
+              child: IgnorePointer(
+                child: _RedRoseGiftOverlay(
+                  key: ValueKey('rose_gift_${controller.giftPlayToken}'),
+                ),
+              ),
+            )
+          // Full Screen SVGA Gift Player Animation Overlay (all other gifts)
+          else if (controller.activePlayingGift != null && _svgaController != null)
             Positioned.fill(
               child: IgnorePointer(
                 child: SVGAImage(_svgaController!),
@@ -3707,6 +3718,155 @@ class _ComboCountdownRingPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ComboCountdownRingPainter oldDelegate) =>
       oldDelegate.progress != progress;
+}
+
+/// Romantic single Red Rose gift animation:
+/// Rises gently with fade-in to center -> soft glowing bloom -> drops gently with fade-out.
+class _RedRoseGiftOverlay extends StatefulWidget {
+  const _RedRoseGiftOverlay({super.key});
+
+  @override
+  State<_RedRoseGiftOverlay> createState() => _RedRoseGiftOverlayState();
+}
+
+class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = _controller.value;
+
+        // Phase 1 (0.00 -> 0.28): Rise from below (+70.h -> 0) & fade in (0 -> 1)
+        // Phase 2 (0.28 -> 0.65): Gentle center bloom hover
+        // Phase 3 (0.65 -> 1.00): Drop downward (0 -> +88.h) & fade out (1 -> 0)
+        double dy;
+        double opacity;
+        double scale;
+        double angle;
+
+        if (t < 0.28) {
+          final p = Curves.easeOutCubic.transform(t / 0.28);
+          dy = 70.h * (1.0 - p);
+          opacity = Curves.easeOut.transform((t / 0.22).clamp(0.0, 1.0));
+          scale = 0.72 + (0.32 * p); // 0.72 -> 1.04
+          angle = -0.10 * (1.0 - p);
+        } else if (t < 0.65) {
+          final p = (t - 0.28) / 0.37;
+          final hover = math.sin(p * math.pi);
+          dy = -6.h * hover;
+          opacity = 1.0;
+          scale = 1.04 - (0.04 * p) + (0.04 * hover);
+          angle = 0.03 * math.sin(p * math.pi * 2);
+        } else {
+          final p = Curves.easeInCubic.transform((t - 0.65) / 0.35);
+          dy = 88.h * p;
+          opacity = (1.0 - Curves.easeIn.transform(p)).clamp(0.0, 1.0);
+          scale = 1.0 - (0.16 * p);
+          angle = 0.14 * p;
+        }
+
+        final glowOpacity = (opacity * 0.65).clamp(0.0, 1.0);
+
+        return Center(
+          child: Transform.translate(
+            offset: Offset(0, dy),
+            child: Opacity(
+              opacity: opacity.clamp(0.0, 1.0),
+              child: Transform.rotate(
+                angle: angle,
+                child: Transform.scale(
+                  scale: scale,
+                  child: SizedBox(
+                    width: 170.w,
+                    height: 170.w,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        // Soft romantic crimson/rose radial aura behind the rose
+                        Container(
+                          width: 150.w,
+                          height: 150.w,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: RadialGradient(
+                              colors: [
+                                const Color(0xFFFF2E63).withValues(alpha: 0.42 * glowOpacity),
+                                const Color(0xFFFF6B9D).withValues(alpha: 0.18 * glowOpacity),
+                                Colors.transparent,
+                              ],
+                              stops: const [0.0, 0.55, 1.0],
+                            ),
+                          ),
+                        ),
+                        // Tiny subtle sparkles orbiting the rose
+                        for (int i = 0; i < 6; i++)
+                          Builder(
+                            builder: (_) {
+                              final baseAngle = (i * math.pi / 3) + (t * 0.9);
+                              final dist = (48.w + (i.isEven ? 12.w : 4.w)) * (0.8 + 0.25 * math.sin(t * math.pi));
+                              final sx = math.cos(baseAngle) * dist;
+                              final sy = math.sin(baseAngle) * dist;
+                              final sparkleAlpha = (0.35 + 0.65 * math.sin((t * math.pi * 2) + i).abs()) * opacity;
+                              return Transform.translate(
+                                offset: Offset(sx, sy),
+                                child: Icon(
+                                  Icons.auto_awesome_rounded,
+                                  size: i.isEven ? 12.r : 9.r,
+                                  color: (i.isEven ? const Color(0xFFFFD166) : const Color(0xFFFFB3CE))
+                                      .withValues(alpha: sparkleAlpha.clamp(0.0, 1.0)),
+                                ),
+                              );
+                            },
+                          ),
+                        // Single lush Red Rose centered
+                        Text(
+                          '🌹',
+                          style: TextStyle(
+                            fontSize: 92.sp,
+                            height: 1.0,
+                            shadows: [
+                              Shadow(
+                                color: const Color(0xFFFF2E63).withValues(alpha: 0.55),
+                                blurRadius: 24,
+                              ),
+                              Shadow(
+                                color: Colors.black.withValues(alpha: 0.35),
+                                blurRadius: 12,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _SlantedBannerClipper extends CustomClipper<Path> {
