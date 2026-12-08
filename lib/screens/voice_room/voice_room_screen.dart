@@ -3078,12 +3078,12 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
-          // Stacked non-interrupting Red Rose animations (each finishes its full rise -> drop fade-out)
+          // Stacked non-interrupting Red Rose animations (key MUST be on Positioned.fill so removing finished roses never restarts active ones)
           for (final roseToken in _activeRoseTokens)
             Positioned.fill(
+              key: ValueKey('rose_gift_$roseToken'),
               child: IgnorePointer(
                 child: _RedRoseGiftOverlay(
-                  key: ValueKey('rose_gift_$roseToken'),
                   onCompleted: () {
                     if (mounted) {
                       setState(() {
