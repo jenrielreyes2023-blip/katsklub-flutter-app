@@ -2159,7 +2159,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           final isHq = msg.message.contains('high quality mode');
                           final isMusic = msg.message.contains('🎵') || msg.message.toLowerCase().contains('queued');
 
-                          Color accentColor = const Color(0xFFFFB800);
+                          Color accentColor = const Color(0xFFFFD166);
                           String badgePrefix = 'System: ';
                           String contentText = msg.message;
 
@@ -2168,20 +2168,22 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             badgePrefix = '';
                             contentText = msg.message;
                           } else if (isMusic) {
-                            accentColor = const Color(0xFFFF7A45);
+                            accentColor = const Color(0xFFFFD166);
                             badgePrefix = '';
                             contentText = msg.message;
                           } else if (isNotice) {
-                            accentColor = const Color(0xFFFF7A45);
+                            accentColor = const Color(0xFFFFD166);
                             badgePrefix = 'Notice: ';
                             contentText = msg.message.replaceFirst(RegExp(r'^Notice:\s*'), '');
                           } else if (isRegulations) {
-                            accentColor = const Color(0xFF10B981);
+                            accentColor = const Color(0xFFFFD166);
                             badgePrefix = 'System: ';
                             contentText = msg.message.replaceFirst(RegExp(r'^System:\s*'), '');
                           } else if (isHq) {
-                            accentColor = const Color(0xFF60A5FA);
+                            accentColor = const Color(0xFFFFD166);
                             badgePrefix = 'System: ';
+                            contentText = msg.message.replaceFirst(RegExp(r'^System:\s*'), '');
+                          } else {
                             contentText = msg.message.replaceFirst(RegExp(r'^System:\s*'), '');
                           }
 
@@ -2191,10 +2193,6 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             decoration: BoxDecoration(
                               color: const Color(0xFF212227),
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: accentColor.withValues(alpha: 0.28),
-                                width: 0.8,
-                              ),
                             ),
                             child: isFlirt
                                 ? Row(
@@ -2210,9 +2208,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                         child: Text(
                                           msg.message.replaceFirst('💘 ', ''),
                                           style: TextStyle(
-                                            color: const Color(0xFFFFB3CE),
+                                            color: Colors.white.withValues(alpha: 0.95),
                                             fontSize: 11.5.sp,
-                                            fontWeight: FontWeight.w600,
+                                            fontWeight: FontWeight.w400,
                                             fontFamily: 'SF Pro Rounded',
                                           ),
                                         ),
@@ -2229,9 +2227,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                         child: Text(
                                           msg.message,
                                           style: TextStyle(
-                                            color: accentColor,
+                                            color: Colors.white.withValues(alpha: 0.95),
                                             fontSize: 11.5.sp,
-                                            fontWeight: FontWeight.w600,
+                                            fontWeight: FontWeight.w400,
                                           ),
                                         ),
                                       ),
@@ -2249,7 +2247,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                               style: TextStyle(
                                                 color: Colors.white.withValues(alpha: 0.95),
                                                 fontSize: 11.5.sp,
-                                                fontWeight: FontWeight.w500,
+                                                fontWeight: FontWeight.w400,
                                                 fontFamily: 'SF Pro Rounded',
                                               ),
                                             ),
@@ -2259,12 +2257,25 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                     : RichText(
                                     text: TextSpan(
                                       children: [
+                                        WidgetSpan(
+                                          alignment: PlaceholderAlignment.middle,
+                                          child: Padding(
+                                            padding: EdgeInsets.only(right: 4.w),
+                                            child: Icon(
+                                              isNotice
+                                                  ? Icons.volume_up_rounded
+                                                  : Icons.notifications_rounded,
+                                              color: const Color(0xFFFFD166),
+                                              size: 13.r,
+                                            ),
+                                          ),
+                                        ),
                                         TextSpan(
                                           text: badgePrefix,
                                           style: TextStyle(
-                                            color: accentColor,
+                                            color: const Color(0xFFFFD166),
                                             fontSize: 11.5.sp,
-                                            fontWeight: FontWeight.w700,
+                                            fontWeight: FontWeight.w400,
                                             fontFamily: 'SF Pro Rounded',
                                           ),
                                         ),
@@ -2379,10 +2390,6 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                     decoration: BoxDecoration(
                                       color: const Color(0xFF212227),
                                       borderRadius: BorderRadius.circular(12.r),
-                                      border: Border.all(
-                                        color: const Color(0xFFFFB800).withValues(alpha: 0.30),
-                                        width: 0.8,
-                                      ),
                                     ),
                                     child: IntrinsicWidth(
                                       child: Column(
@@ -2473,10 +2480,6 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                     decoration: BoxDecoration(
                                       color: const Color(0xFF212227),
                                       borderRadius: BorderRadius.circular(12.r),
-                                      border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.08),
-                                        width: 0.7,
-                                      ),
                                     ),
                                     child: isMedia
                                         ? ClipRRect(
