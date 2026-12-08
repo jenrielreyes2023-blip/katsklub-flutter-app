@@ -74,6 +74,8 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   ];
   static const List<int> _quantityOptions = [1, 3, 10, 66, 99];
 
+  static double? _cachedCoins;
+
   final PageController _giftPageController = PageController();
   int _currentGiftPage = 0;
   late final List<_SeatRecipient> _recipients;
@@ -85,8 +87,8 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   int _quantity = 1;
   bool _isPrivate = false;
   bool _showQtyPicker = false;
-  double _myCoins = 0.0;
-  bool _isLoadingWallet = true;
+  double _myCoins = _cachedCoins ?? 0.0;
+  bool _isLoadingWallet = _cachedCoins == null;
 
   @override
   void initState() {
@@ -134,9 +136,11 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   Future<void> _fetchWalletBalance() async {
     try {
       final balance = await WalletService().fetchBalance();
+      final coins = balance.balanceCents / 100.0;
+      _cachedCoins = coins;
       if (mounted) {
         setState(() {
-          _myCoins = balance.balanceCents / 100.0;
+          _myCoins = coins;
           _isLoadingWallet = false;
         });
       }
@@ -209,6 +213,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
       );
       remaining = (remaining - perTargetCost).clamp(0.0, double.infinity);
     }
+    _cachedCoins = remaining;
 
     if (mounted) {
       Navigator.of(context).pop();
