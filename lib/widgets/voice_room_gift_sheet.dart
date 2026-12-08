@@ -583,39 +583,34 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
               // Bottom Row: [Coin + Total + Yellow '+' Recharge] on Left | [Private toggle + Sleek Split Orange Send (Black Qty | Send)] on Right
               Row(
                 children: [
-                  // Bottom-left: Coin icon + total coins + yellow '+' recharge button
+                  // Bottom-left: Small coin icon + white total coins + plain yellow '+' recharge icon (no circle)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _openRechargePage,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _GoldCoinIcon(size: 15.r),
-                        SizedBox(width: 4.w),
-                        Text(
-                          formattedCoins,
-                          style: TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            color: Colors.white.withValues(alpha: 0.92),
-                            fontSize: 11.sp,
-                            fontWeight: FontWeight.w500,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 2.h),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _GoldCoinIcon(size: 12.r),
+                          SizedBox(width: 4.w),
+                          Text(
+                            formattedCoins,
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: Colors.white,
+                              fontSize: 10.5.sp,
+                              fontWeight: FontWeight.w400,
+                            ),
                           ),
-                        ),
-                        SizedBox(width: 5.w),
-                        Container(
-                          width: 16.r,
-                          height: 16.r,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Color(0xFFFFC107),
-                          ),
-                          child: Icon(
+                          SizedBox(width: 3.w),
+                          Icon(
                             Icons.add_rounded,
-                            color: const Color(0xFF1A1200),
-                            size: 12.r,
+                            color: const Color(0xFFFFC107),
+                            size: 14.r,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
 
@@ -636,8 +631,8 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Container(
-                            width: 13.r,
-                            height: 13.r,
+                            width: 12.r,
+                            height: 12.r,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: _isPrivate
@@ -647,14 +642,14 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                 color: _isPrivate
                                     ? const Color(0xFFFF7A45)
                                     : Colors.white.withValues(alpha: 0.40),
-                                width: 1.0,
+                                width: 0.9,
                               ),
                             ),
                             child: _isPrivate
                                 ? Icon(
                                     Icons.check_rounded,
                                     color: Colors.white,
-                                    size: 9.r,
+                                    size: 8.5.r,
                                   )
                                 : null,
                           ),
@@ -666,7 +661,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                               color: _isPrivate
                                   ? Colors.white
                                   : Colors.white.withValues(alpha: 0.65),
-                              fontSize: 10.sp,
+                              fontSize: 9.5.sp,
                               fontWeight: FontWeight.w400,
                             ),
                           ),
@@ -677,16 +672,16 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
 
                   SizedBox(width: 4.w),
 
-                  // Sleek Split Orange Send Button: [Black Qty (1 ▾) | Send]
+                  // Sleek Slim Split Orange Send Button: [Black Qty (1 ⌃) | Send]
                   Container(
-                    height: 28.h,
+                    height: 23.h,
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFFFF8C42), Color(0xFFFF5E3A)],
                       ),
-                      borderRadius: BorderRadius.circular(14.r),
+                      borderRadius: BorderRadius.circular(11.5.r),
                     ),
-                    padding: EdgeInsets.all(1.5.r),
+                    padding: EdgeInsets.all(1.2.r),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -700,12 +695,12 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                           },
                           child: Container(
                             height: double.infinity,
-                            padding: EdgeInsets.symmetric(horizontal: 8.w),
+                            padding: EdgeInsets.symmetric(horizontal: 6.w),
                             decoration: BoxDecoration(
                               color: const Color(0xFF141418),
                               borderRadius: BorderRadius.horizontal(
-                                left: Radius.circular(12.5.r),
-                                right: Radius.circular(4.r),
+                                left: Radius.circular(10.5.r),
+                                right: Radius.circular(3.r),
                               ),
                             ),
                             child: Row(
@@ -716,17 +711,17 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                   style: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     color: Colors.white,
-                                    fontSize: 10.5.sp,
-                                    fontWeight: FontWeight.w500,
+                                    fontSize: 9.5.sp,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
-                                SizedBox(width: 2.w),
+                                SizedBox(width: 1.5.w),
                                 Icon(
                                   _showQtyPicker
                                       ? Icons.keyboard_arrow_down_rounded
                                       : Icons.keyboard_arrow_up_rounded,
                                   color: Colors.white.withValues(alpha: 0.78),
-                                  size: 13.r,
+                                  size: 11.r,
                                 ),
                               ],
                             ),
@@ -738,14 +733,14 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                           onTap: _sendGift,
                           child: Container(
                             height: double.infinity,
-                            padding: EdgeInsets.symmetric(horizontal: 13.w),
+                            padding: EdgeInsets.symmetric(horizontal: 10.w),
                             alignment: Alignment.center,
                             child: Text(
                               'Send',
                               style: TextStyle(
                                 fontFamily: 'SF Pro Rounded',
                                 color: Colors.white,
-                                fontSize: 10.5.sp,
+                                fontSize: 9.5.sp,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
