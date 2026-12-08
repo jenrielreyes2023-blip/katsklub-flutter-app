@@ -1788,7 +1788,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
     if (room == null) {
       return const Scaffold(
-        backgroundColor: Color(0xFF0F1015),
+        backgroundColor: Color(0xFF343434),
         body: Center(child: CircularProgressIndicator()),
       );
     }
@@ -1809,22 +1809,12 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         Navigator.of(context).pop();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF0F1015),
+        backgroundColor: const Color(0xFF343434),
         body: Stack(
           children: [
-            // Background Gradient & Atmosphere
-            Container(
-              decoration: const BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(0, -0.4),
-                  radius: 1.2,
-                  colors: [
-                    Color(0xFF1E2028),
-                    Color(0xFF14151B),
-                    Color(0xFF0D0E12),
-                  ],
-                ),
-              ),
+            // Solid #343434 Voice Room Background
+            const Positioned.fill(
+              child: ColoredBox(color: Color(0xFF343434)),
             ),
 
             SafeArea(
@@ -2474,57 +2464,60 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                   ),
                                 )
                               else
-                              Container(
-                                padding: isMedia
-                                    ? EdgeInsets.all(3.r)
-                                    : EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.42),
-                                  borderRadius: BorderRadius.circular(12.r),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.08),
-                                    width: 0.7,
-                                  ),
-                                ),
-                                child: isMedia
-                                    ? ClipRRect(
-                                        borderRadius: BorderRadius.circular(9.r),
-                                        child: CachedNetworkImage(
-                                          imageUrl: msg.message,
-                                          height: 95.h,
-                                          fit: BoxFit.cover,
-                                          placeholder: (context, url) => Container(
-                                            width: 95.w,
-                                            height: 95.h,
-                                            color: Colors.white10,
-                                            child: const Center(
-                                              child: SizedBox(
-                                                width: 16,
-                                                height: 16,
-                                                child: CircularProgressIndicator(
-                                                  strokeWidth: 2,
-                                                  color: Color(0xFFFF7A45),
+                                Padding(
+                                  padding: EdgeInsets.only(left: 18.w),
+                                  child: Container(
+                                    padding: isMedia
+                                        ? EdgeInsets.all(3.r)
+                                        : EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.42),
+                                      borderRadius: BorderRadius.circular(12.r),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(alpha: 0.08),
+                                        width: 0.7,
+                                      ),
+                                    ),
+                                    child: isMedia
+                                        ? ClipRRect(
+                                            borderRadius: BorderRadius.circular(9.r),
+                                            child: CachedNetworkImage(
+                                              imageUrl: msg.message,
+                                              height: 95.h,
+                                              fit: BoxFit.cover,
+                                              placeholder: (context, url) => Container(
+                                                width: 95.w,
+                                                height: 95.h,
+                                                color: Colors.white10,
+                                                child: const Center(
+                                                  child: SizedBox(
+                                                    width: 16,
+                                                    height: 16,
+                                                    child: CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Color(0xFFFF7A45),
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
+                                              errorWidget: (context, url, error) => const Icon(
+                                                Icons.broken_image_rounded,
+                                                color: Colors.white38,
+                                                size: 24,
+                                              ),
+                                            ),
+                                          )
+                                        : Text(
+                                            msg.message,
+                                            style: TextStyle(
+                                              color: Colors.white.withValues(alpha: 0.95),
+                                              fontSize: 11.5.sp,
+                                              fontWeight: FontWeight.w400,
+                                              height: 1.28,
                                             ),
                                           ),
-                                          errorWidget: (context, url, error) => const Icon(
-                                            Icons.broken_image_rounded,
-                                            color: Colors.white38,
-                                            size: 24,
-                                          ),
-                                        ),
-                                      )
-                                    : Text(
-                                        msg.message,
-                                        style: TextStyle(
-                                          color: Colors.white.withValues(alpha: 0.95),
-                                          fontSize: 11.5.sp,
-                                          fontWeight: FontWeight.w400,
-                                          height: 1.28,
-                                        ),
-                                      ),
-                              ),
+                                  ),
+                                ),
                             ],
                           ),
                         );
