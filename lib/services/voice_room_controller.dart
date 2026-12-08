@@ -1473,13 +1473,16 @@ class VoiceRoomController extends ChangeNotifier {
       final receiverMap = data['receiver'] is Map ? Map<String, dynamic>.from(data['receiver']) : null;
 
       if (giftMap != null && senderMap != null && receiverMap != null) {
+        final giftId = giftMap['id']?.toString() ?? '';
+        final matchedGift = VoiceRoomGift.availableGifts.where((g) => g.id == giftId).firstOrNull;
         final gift = VoiceRoomGift(
-          id: giftMap['id']?.toString() ?? '',
-          name: giftMap['name']?.toString() ?? '',
-          coins: (giftMap['coins'] as num?)?.toDouble() ?? 0.0,
-          icon: giftMap['icon']?.toString() ?? '',
-          svgaUrl: giftMap['svgaUrl']?.toString() ?? '',
-          desc: giftMap['desc']?.toString() ?? '',
+          id: giftId,
+          name: giftMap['name']?.toString() ?? matchedGift?.name ?? '',
+          coins: (giftMap['coins'] as num?)?.toDouble() ?? matchedGift?.coins ?? 0.0,
+          icon: giftMap['icon']?.toString() ?? matchedGift?.icon ?? '',
+          emoji: giftMap['emoji']?.toString() ?? matchedGift?.emoji ?? '🎁',
+          svgaUrl: giftMap['svgaUrl']?.toString() ?? matchedGift?.svgaUrl ?? '',
+          desc: giftMap['desc']?.toString() ?? matchedGift?.desc ?? '',
         );
         final sender = VoiceRoomUser.fromJson(senderMap);
         final receiver = VoiceRoomUser.fromJson(receiverMap);
@@ -1617,7 +1620,8 @@ class VoiceRoomController extends ChangeNotifier {
 
     _giftClearTimer?.cancel();
     final token = _giftPlayToken;
-    _giftClearTimer = Timer(const Duration(milliseconds: 4500), () {
+    // Stay visible slightly longer than the 5s Combo button so the left banner never vanishes mid-combo
+    _giftClearTimer = Timer(const Duration(milliseconds: 5200), () {
       if (_giftPlayToken == token) {
         _activePlayingGift = null;
         _activeGiftSender = null;

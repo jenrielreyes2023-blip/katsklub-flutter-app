@@ -3391,7 +3391,7 @@ class _SlantedGiftBanner extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 215.w),
+            constraints: BoxConstraints(maxWidth: 230.w),
             child: CustomPaint(
               painter: _SlantedBannerBorderPainter(
                 slant: 14.w,
@@ -3400,7 +3400,7 @@ class _SlantedGiftBanner extends StatelessWidget {
               child: ClipPath(
                 clipper: _SlantedBannerClipper(slant: 14.w),
                 child: Container(
-                  padding: EdgeInsets.fromLTRB(10.w, 5.h, 20.w, 5.h),
+                  padding: EdgeInsets.fromLTRB(10.w, 5.h, 24.w, 5.h),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.centerLeft,
