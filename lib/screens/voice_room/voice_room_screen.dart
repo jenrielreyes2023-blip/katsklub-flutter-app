@@ -3490,9 +3490,18 @@ class _SlantedGiftBanner extends StatelessWidget {
               ),
               // Gift icon rendered OUTSIDE ClipPath so Android Impeller never clips/drops it
               Positioned(
-                right: 12.w,
+                right: 10.w,
                 child: gift.id == 'gift_rose'
-                    ? _RedRoseVectorIcon(size: 24.r)
+                    ? CachedNetworkImage(
+                        imageUrl: _kRedRose3dUrl,
+                        width: 32.r,
+                        height: 32.r,
+                        fit: BoxFit.contain,
+                        errorWidget: (_, __, ___) => Text(
+                          gift.emoji,
+                          style: TextStyle(fontSize: 20.sp),
+                        ),
+                      )
                     : Text(
                         gift.emoji,
                         style: TextStyle(fontSize: 20.sp),
@@ -3651,10 +3660,22 @@ class _GiftComboButtonState extends State<_GiftComboButton>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text(
-                          widget.gift.emoji,
-                          style: TextStyle(fontSize: 16.sp, height: 1.0),
-                        ),
+                        if (widget.gift.id == 'gift_rose')
+                          CachedNetworkImage(
+                            imageUrl: _kRedRose3dUrl,
+                            width: 21.r,
+                            height: 21.r,
+                            fit: BoxFit.contain,
+                            errorWidget: (_, __, ___) => Text(
+                              widget.gift.emoji,
+                              style: TextStyle(fontSize: 16.sp, height: 1.0),
+                            ),
+                          )
+                        else
+                          Text(
+                            widget.gift.emoji,
+                            style: TextStyle(fontSize: 16.sp, height: 1.0),
+                          ),
                         SizedBox(height: 1.h),
                         Text(
                           'COMBO',
@@ -3849,23 +3870,15 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
                               );
                             },
                           ),
-                        // Single lush Red Rose centered
-                        Text(
-                          '🌹',
-                          style: TextStyle(
-                            fontSize: 92.sp,
-                            height: 1.0,
-                            shadows: [
-                              Shadow(
-                                color: const Color(0xFFFF2E63).withValues(alpha: 0.55),
-                                blurRadius: 24,
-                              ),
-                              Shadow(
-                                color: Colors.black.withValues(alpha: 0.35),
-                                blurRadius: 12,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
+                        // Single lush 3D glossy Red Rose centered
+                        CachedNetworkImage(
+                          imageUrl: _kRedRose3dUrl,
+                          width: 124.w,
+                          height: 124.w,
+                          fit: BoxFit.contain,
+                          errorWidget: (_, __, ___) => Text(
+                            '🌹',
+                            style: TextStyle(fontSize: 92.sp, height: 1.0),
                           ),
                         ),
                       ],
@@ -3881,116 +3894,8 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
   }
 }
 
-/// Crisp vector Red Rose icon drawn on Canvas (never drops out on Android Impeller).
-class _RedRoseVectorIcon extends StatelessWidget {
-  const _RedRoseVectorIcon({required this.size});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _RedRoseVectorPainter(),
-      ),
-    );
-  }
-}
-
-class _RedRoseVectorPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
-    // Emerald green stem
-    final stemPaint = Paint()
-      ..color = const Color(0xFF16A34A)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.085
-      ..strokeCap = StrokeCap.round;
-    final stemPath = Path()
-      ..moveTo(w * 0.50, h * 0.55)
-      ..quadraticBezierTo(w * 0.48, h * 0.76, w * 0.42, h * 0.94);
-    canvas.drawPath(stemPath, stemPaint);
-
-    // Right leaf
-    final leafPaint = Paint()
-      ..color = const Color(0xFF22C55E)
-      ..style = PaintingStyle.fill;
-    final rightLeaf = Path()
-      ..moveTo(w * 0.49, h * 0.72)
-      ..quadraticBezierTo(w * 0.76, h * 0.62, w * 0.78, h * 0.76)
-      ..quadraticBezierTo(w * 0.63, h * 0.84, w * 0.49, h * 0.72)
-      ..close();
-    canvas.drawPath(rightLeaf, leafPaint);
-
-    // Left leaf
-    final leftLeaf = Path()
-      ..moveTo(w * 0.47, h * 0.76)
-      ..quadraticBezierTo(w * 0.24, h * 0.68, w * 0.22, h * 0.80)
-      ..quadraticBezierTo(w * 0.35, h * 0.86, w * 0.47, h * 0.76)
-      ..close();
-    canvas.drawPath(leftLeaf, leafPaint);
-
-    // Outer crimson rose petals
-    final outerPetalPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xFFFF3B6B), Color(0xFFBE123C)],
-      ).createShader(Rect.fromLTWH(w * 0.16, h * 0.08, w * 0.68, h * 0.54));
-
-    // Left outer petal
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.36, h * 0.35), width: w * 0.38, height: h * 0.42),
-      outerPetalPaint,
-    );
-    // Right outer petal
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.64, h * 0.35), width: w * 0.38, height: h * 0.42),
-      outerPetalPaint,
-    );
-    // Center cup petal
-    final centerCupPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xFFFF5C8A), Color(0xFFE11D48)],
-      ).createShader(Rect.fromLTWH(w * 0.25, h * 0.10, w * 0.50, h * 0.48));
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w * 0.50, h * 0.33), width: w * 0.46, height: h * 0.44),
-      centerCupPaint,
-    );
-
-    // Inner deep rose swirl highlight
-    final swirlPaint = Paint()
-      ..color = const Color(0xFFFFB3C6).withValues(alpha: 0.75)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.05
-      ..strokeCap = StrokeCap.round;
-    final swirl = Path()
-      ..moveTo(w * 0.42, h * 0.26)
-      ..quadraticBezierTo(w * 0.52, h * 0.18, w * 0.60, h * 0.28)
-      ..quadraticBezierTo(w * 0.58, h * 0.38, w * 0.46, h * 0.36);
-    canvas.drawPath(swirl, swirlPaint);
-
-    // Small green calyx at base of bloom
-    final calyxPaint = Paint()
-      ..color = const Color(0xFF15803D)
-      ..style = PaintingStyle.fill;
-    final calyx = Path()
-      ..moveTo(w * 0.36, h * 0.50)
-      ..quadraticBezierTo(w * 0.50, h * 0.62, w * 0.64, h * 0.50)
-      ..quadraticBezierTo(w * 0.50, h * 0.55, w * 0.36, h * 0.50)
-      ..close();
-    canvas.drawPath(calyx, calyxPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
+const String _kRedRose3dUrl =
+    'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/red-rose-3d.png';
 
 class _SlantedBannerClipper extends CustomClipper<Path> {
   const _SlantedBannerClipper({required this.slant});
