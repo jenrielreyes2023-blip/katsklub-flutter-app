@@ -344,7 +344,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
 
           // Category Tabs directly below divider: Bag | Gift | Special | Noble Club | VIP
           SizedBox(
-            height: 28.h,
+            height: 25.h,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: _giftTabs.length,
@@ -360,7 +360,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                     });
                   },
                   child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
+                    padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 2.h),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -371,7 +371,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                             color: isActive
                                 ? Colors.white
                                 : Colors.white.withValues(alpha: 0.52),
-                            fontSize: 12.5.sp,
+                            fontSize: 11.sp,
                             fontWeight:
                                 isActive ? FontWeight.w500 : FontWeight.w400,
                           ),
@@ -379,8 +379,8 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                         SizedBox(height: 2.h),
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
-                          width: isActive ? 16.w : 0,
-                          height: 1.8.h,
+                          width: isActive ? 14.w : 0,
+                          height: 1.6.h,
                           decoration: BoxDecoration(
                             color: const Color(0xFFFF7A45),
                             borderRadius: BorderRadius.circular(2.r),
@@ -394,7 +394,55 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
             ),
           ),
 
-          SizedBox(height: 5.h),
+          // Selected Gift Charm / Gold Bonus Hint (below category tabs)
+          if (_selectedTabIndex == 1)
+            Padding(
+              padding: EdgeInsets.only(top: 2.h, bottom: 4.h),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Builder(
+                  builder: (_) {
+                    final charm = (_selectedGift.coins / 5).floor().clamp(1, 999999);
+                    final hasRandomGold = _selectedGift.coins >= 100;
+                    return RichText(
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      text: TextSpan(
+                        style: TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          fontSize: 9.5.sp,
+                          fontWeight: FontWeight.w400,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: 'Receiver ',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.65),
+                            ),
+                          ),
+                          TextSpan(
+                            text: 'Charm +$charm',
+                            style: const TextStyle(
+                              color: Color(0xFFFFD166),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          if (hasRandomGold)
+                            TextSpan(
+                              text: ', get a random amount of gold',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.72),
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            )
+          else
+            SizedBox(height: 5.h),
 
           // Ultra-compact Gift Grid (under "Gift" tab) or compact placeholder for other tabs
           SizedBox(
