@@ -2569,8 +2569,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   padding: EdgeInsets.only(
                     left: 8.w,
                     right: 8.w,
-                    top: 4.h,
-                    bottom: 5.h,
+                    top: 5.h,
+                    bottom: 6.h,
                   ),
                   child: Row(
                     children: [
@@ -2582,8 +2582,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           _toggleSpeaker();
                         },
                         child: Container(
-                          width: 26.r,
-                          height: 26.r,
+                          width: 30.r,
+                          height: 30.r,
                           decoration: const BoxDecoration(
                             color: Color(0xFF212227),
                             shape: BoxShape.circle,
@@ -2591,14 +2591,14 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           alignment: Alignment.center,
                           child: Icon(
                             _isSpeakerMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                            color: _isSpeakerMuted ? const Color(0xFFEF4444) : Colors.white,
-                            size: 14.5.r,
+                            color: _isSpeakerMuted ? Colors.white.withValues(alpha: 0.45) : Colors.white,
+                            size: 17.5.r,
                           ),
                         ),
                       ),
-                      SizedBox(width: 4.w),
+                      SizedBox(width: 5.w),
 
-                      // 2. Microphone Pill Button
+                      // 2. Microphone Pill Button (Pure white when ON; crossed-out dim white when OFF)
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () {
@@ -2621,8 +2621,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           }
                         },
                         child: Container(
-                          width: 26.r,
-                          height: 26.r,
+                          width: 30.r,
+                          height: 30.r,
                           decoration: const BoxDecoration(
                             color: Color(0xFF212227),
                             shape: BoxShape.circle,
@@ -2630,18 +2630,16 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           alignment: Alignment.center,
                           child: controller.isOnMic && controller.isMuted
                               ? CustomIcons.micOffParty(
-                                  color: const Color(0xFFEF4444),
-                                  size: 14.5.r,
+                                  color: Colors.white.withValues(alpha: 0.45),
+                                  size: 17.5.r,
                                 )
                               : CustomIcons.micParty(
-                                  color: controller.isOnMic
-                                      ? const Color(0xFF10B981)
-                                      : Colors.white,
-                                  size: 14.5.r,
+                                  color: Colors.white,
+                                  size: 17.5.r,
                                 ),
                         ),
                       ),
-                      SizedBox(width: 4.w),
+                      SizedBox(width: 5.w),
 
                       // 3. Type message... Pill Input (Takes flex)
                       Expanded(
@@ -2651,11 +2649,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             _showChatInputSheet();
                           },
                           child: Container(
-                            height: 26.r,
-                            padding: EdgeInsets.symmetric(horizontal: 10.w),
+                            height: 30.r,
+                            padding: EdgeInsets.symmetric(horizontal: 11.w),
                             decoration: BoxDecoration(
                               color: const Color(0xFF212227),
-                              borderRadius: BorderRadius.circular(13.r),
+                              borderRadius: BorderRadius.circular(15.r),
                             ),
                             alignment: Alignment.centerLeft,
                             child: Row(
@@ -2664,7 +2662,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                   'Type...',
                                   style: TextStyle(
                                     color: Colors.white38,
-                                    fontSize: 10.sp,
+                                    fontSize: 10.5.sp,
                                     fontWeight: FontWeight.w400,
                                   ),
                                 ),
@@ -2673,7 +2671,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           ),
                         ),
                       ),
-                      SizedBox(width: 4.w),
+                      SizedBox(width: 5.w),
 
                       // 4. Emoji Reaction Pill Button
                       GestureDetector(
@@ -2683,8 +2681,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           _showQuickEmojiSheet();
                         },
                         child: Container(
-                          width: 26.r,
-                          height: 26.r,
+                          width: 30.r,
+                          height: 30.r,
                           decoration: const BoxDecoration(
                             color: Color(0xFF212227),
                             shape: BoxShape.circle,
@@ -2693,11 +2691,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           child: Icon(
                             Icons.sentiment_satisfied_alt_rounded,
                             color: Colors.white,
-                            size: 15.r,
+                            size: 18.r,
                           ),
                         ),
                       ),
-                      SizedBox(width: 4.w),
+                      SizedBox(width: 5.w),
 
                       // 5. Gift Pill Button
                       GestureDetector(
@@ -2707,8 +2705,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           VoiceRoomGiftSheet.show(context, room: room);
                         },
                         child: Container(
-                          width: 26.r,
-                          height: 26.r,
+                          width: 30.r,
+                          height: 30.r,
                           decoration: const BoxDecoration(
                             color: Color(0xFF212227),
                             shape: BoxShape.circle,
@@ -2716,11 +2714,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           alignment: Alignment.center,
                           child: CustomIcons.giftBox(
                             color: const Color(0xFFFF7A45),
-                            size: 14.5.r,
+                            size: 17.5.r,
                           ),
                         ),
                       ),
-                      SizedBox(width: 4.w),
+                      SizedBox(width: 5.w),
 
                       // 6. Voice Effects Pill Button
                       GestureDetector(
@@ -2730,8 +2728,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           _showVoiceEffectsSheet();
                         },
                         child: Container(
-                          width: 26.r,
-                          height: 26.r,
+                          width: 30.r,
+                          height: 30.r,
                           decoration: const BoxDecoration(
                             color: Color(0xFF212227),
                             shape: BoxShape.circle,
@@ -2739,11 +2737,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           alignment: Alignment.center,
                           child: CustomIcons.sparkles(
                             color: const Color(0xFFA78BFA),
-                            size: 14.5.r,
+                            size: 17.5.r,
                           ),
                         ),
                       ),
-                      SizedBox(width: 4.w),
+                      SizedBox(width: 5.w),
 
                       // 7. Grid / Tools Pill Button
                       GestureDetector(
@@ -2753,8 +2751,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           _showRoomToolsSheet(context, room, controller);
                         },
                         child: Container(
-                          width: 26.r,
-                          height: 26.r,
+                          width: 30.r,
+                          height: 30.r,
                           decoration: const BoxDecoration(
                             color: Color(0xFF212227),
                             shape: BoxShape.circle,
@@ -2763,7 +2761,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           child: Icon(
                             Icons.grid_view_rounded,
                             color: controller.isMusicEnabled ? const Color(0xFFFF7A45) : Colors.white,
-                            size: 14.r,
+                            size: 17.r,
                           ),
                         ),
                       ),
