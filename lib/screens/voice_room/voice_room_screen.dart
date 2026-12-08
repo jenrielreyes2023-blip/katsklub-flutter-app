@@ -3050,102 +3050,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   ),
 
                   Positioned(
-                    top: 80.h,
-                    left: 20.w,
-                    right: 20.w,
-                    child: Center(
-                      child: Container(
-                        padding: EdgeInsets.symmetric(
-                            horizontal: 14.w, vertical: 8.h),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF2E1065), Color(0xFF701A75), Color(0xFF9D174D)],
-                          ),
-                          borderRadius: BorderRadius.circular(24.r),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.25),
-                            width: 1.2,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFFEC4899).withValues(alpha: 0.45),
-                              blurRadius: 20,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Sender Avatar
-                            UserAvatarWithFrame(
-                              avatarUrl: controller.activeGiftSender?.avatarUrl ?? '',
-                              avatarFrame: controller.activeGiftSender?.avatarFrame,
-                              radius: 13.r,
-                              preserveLayoutFootprint: true,
-                              initials: (controller.activeGiftSender?.fullName.isNotEmpty ?? false)
-                                  ? controller.activeGiftSender!.fullName[0].toUpperCase()
-                                  : '?',
-                            ),
-                            SizedBox(width: 8.w),
-                            // Details
-                            Flexible(
-                              child: RichText(
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                text: TextSpan(
-                                  children: [
-                                    TextSpan(
-                                      text: controller.activeGiftSender?.fullName ?? '',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12.sp,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: ' sent ',
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 11.5.sp,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: controller.activePlayingGift?.name ?? '',
-                                      style: TextStyle(
-                                        color: const Color(0xFFFFD54F),
-                                        fontSize: 12.sp,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: ' to ',
-                                      style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 11.5.sp,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: controller.activeGiftReceiver?.fullName ?? '',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 12.sp,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: 8.w),
-                            // Gift Emoji
-                            Text(
-                              controller.activePlayingGift?.emoji ?? '🎁',
-                              style: TextStyle(fontSize: 20.sp),
-                            ),
-                          ],
-                        ),
+                    top: 96.h,
+                    left: 10.w,
+                    child: _SlantedGiftBanner(
+                      key: ValueKey(
+                        'gift_banner_${controller.activeGiftSender?.id}_${controller.activeGiftReceiver?.id}_${controller.activePlayingGift?.id}',
                       ),
+                      sender: controller.activeGiftSender,
+                      receiver: controller.activeGiftReceiver,
+                      gift: controller.activePlayingGift!,
                     ),
                   ),
                 ],
@@ -3387,4 +3300,191 @@ class _HeartParticle {
     required this.rotation,
     required this.color,
   });
+}
+
+/// Compact left-side gift banner with a slanted right edge (live-room style).
+class _SlantedGiftBanner extends StatelessWidget {
+  const _SlantedGiftBanner({
+    super.key,
+    required this.sender,
+    required this.receiver,
+    required this.gift,
+  });
+
+  final VoiceRoomUser? sender;
+  final VoiceRoomUser? receiver;
+  final VoiceRoomGift gift;
+
+  @override
+  Widget build(BuildContext context) {
+    final senderName = sender?.fullName.isNotEmpty == true
+        ? sender!.fullName
+        : (sender?.username ?? 'User');
+    final receiverName = receiver?.fullName.isNotEmpty == true
+        ? receiver!.fullName
+        : (receiver?.username ?? 'User');
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        return Transform.translate(
+          offset: Offset(-60.w * (1.0 - value), 0),
+          child: Opacity(opacity: value.clamp(0.0, 1.0), child: child),
+        );
+      },
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: 215.w),
+        child: CustomPaint(
+          painter: _SlantedBannerBorderPainter(
+            slant: 14.w,
+            radius: 10.r,
+            borderColor: const Color(0xFFFFD166).withValues(alpha: 0.45),
+          ),
+          child: ClipPath(
+            clipper: _SlantedBannerClipper(slant: 14.w, radius: 10.r),
+            child: Container(
+              padding: EdgeInsets.fromLTRB(7.w, 5.h, 20.w, 5.h),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [
+                    const Color(0xFF2E1065).withValues(alpha: 0.92),
+                    const Color(0xFF701A75).withValues(alpha: 0.88),
+                    const Color(0xFF9D174D).withValues(alpha: 0.82),
+                  ],
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  UserAvatarWithFrame(
+                    avatarUrl: sender?.avatarUrl ?? '',
+                    avatarFrame: sender?.avatarFrame,
+                    radius: 13.r,
+                    preserveLayoutFootprint: true,
+                    border: Border.all(
+                      color: const Color(0xFFFFD166).withValues(alpha: 0.8),
+                      width: 1.0,
+                    ),
+                    initials: senderName.isNotEmpty
+                        ? senderName[0].toUpperCase()
+                        : '?',
+                  ),
+                  SizedBox(width: 6.w),
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          senderName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            color: Colors.white,
+                            fontSize: 10.5.sp,
+                            fontWeight: FontWeight.w800,
+                            height: 1.15,
+                          ),
+                        ),
+                        SizedBox(height: 1.h),
+                        RichText(
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          text: TextSpan(
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              fontSize: 9.sp,
+                              height: 1.15,
+                            ),
+                            children: [
+                              TextSpan(
+                                text: 'Sent ',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              TextSpan(
+                                text: receiverName,
+                                style: const TextStyle(
+                                  color: Color(0xFFFFD166),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(width: 7.w),
+                  Text(
+                    gift.emoji,
+                    style: TextStyle(fontSize: 19.sp, height: 1.0),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SlantedBannerClipper extends CustomClipper<Path> {
+  const _SlantedBannerClipper({required this.slant, required this.radius});
+  final double slant;
+  final double radius;
+
+  @override
+  Path getClip(Size size) {
+    final r = radius.clamp(0.0, size.height / 2);
+    final s = slant.clamp(0.0, size.width * 0.25);
+    return Path()
+      ..moveTo(r, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width - s, size.height)
+      ..lineTo(r, size.height)
+      ..quadraticBezierTo(0, size.height, 0, size.height - r)
+      ..lineTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(covariant _SlantedBannerClipper oldClipper) =>
+      oldClipper.slant != slant || oldClipper.radius != radius;
+}
+
+class _SlantedBannerBorderPainter extends CustomPainter {
+  const _SlantedBannerBorderPainter({
+    required this.slant,
+    required this.radius,
+    required this.borderColor,
+  });
+  final double slant;
+  final double radius;
+  final Color borderColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = _SlantedBannerClipper(slant: slant, radius: radius).getClip(size);
+    final paint = Paint()
+      ..color = borderColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SlantedBannerBorderPainter oldDelegate) =>
+      oldDelegate.slant != slant ||
+      oldDelegate.radius != radius ||
+      oldDelegate.borderColor != borderColor;
 }
