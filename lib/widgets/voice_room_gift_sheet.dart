@@ -40,13 +40,21 @@ class VoiceRoomGiftSheet extends StatefulWidget {
     required VoiceRoom room,
     VoiceRoomUser? initialReceiver,
   }) {
-    return showModalBottomSheet(
+    return showGeneralDialog<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (_) => VoiceRoomGiftSheet(
-        room: room,
-        initialReceiver: initialReceiver,
+      barrierDismissible: true,
+      barrierLabel: 'VoiceRoomGiftSheet',
+      barrierColor: Colors.transparent,
+      transitionDuration: Duration.zero,
+      pageBuilder: (_, __, ___) => Align(
+        alignment: Alignment.bottomCenter,
+        child: Material(
+          color: Colors.transparent,
+          child: VoiceRoomGiftSheet(
+            room: room,
+            initialReceiver: initialReceiver,
+          ),
+        ),
       ),
     );
   }
