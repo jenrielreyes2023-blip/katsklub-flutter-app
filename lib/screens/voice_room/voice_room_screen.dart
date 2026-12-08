@@ -2141,12 +2141,26 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      RepaintBoundary(
-                        child: Container(
-                          margin: EdgeInsets.symmetric(horizontal: 14.w),
-                          child: ListView.builder(
-                            controller: _chatScrollController,
-                            padding: EdgeInsets.only(top: 4.h, bottom: 4.h),
+                      ShaderMask(
+                        shaderCallback: (Rect bounds) {
+                          return const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.white,
+                              Colors.white,
+                            ],
+                            stops: [0.0, 0.14, 1.0],
+                          ).createShader(bounds);
+                        },
+                        blendMode: BlendMode.dstIn,
+                        child: RepaintBoundary(
+                          child: Container(
+                            margin: EdgeInsets.symmetric(horizontal: 14.w),
+                            child: ListView.builder(
+                              controller: _chatScrollController,
+                              padding: EdgeInsets.only(top: 12.h, bottom: 4.h),
                       itemCount: controller.messages.length,
                       itemBuilder: (context, index) {
                         final msg = controller.messages[index];
@@ -2528,6 +2542,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     ),
                   ),
                 ),
+                      ),
                       // Left-edge Slanted Gift Banner aligned directly below the seats
                       if (controller.activePlayingGift != null)
                         Positioned(
