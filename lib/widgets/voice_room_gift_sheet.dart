@@ -89,7 +89,11 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
       return;
     }
 
-    await VoiceRoomController().sendGift(_selectedGift, _selectedReceiver);
+    await VoiceRoomController().sendGift(
+      _selectedGift,
+      _selectedReceiver,
+      knownBalanceCoins: _myCoins,
+    );
 
     if (mounted) {
       Navigator.of(context).pop();

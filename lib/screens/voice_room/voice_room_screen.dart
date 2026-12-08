@@ -2543,6 +2543,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                               sender: controller.activeGiftSender,
                               receiver: controller.activeGiftReceiver,
                               gift: controller.activePlayingGift!,
+                              comboCount: controller.activeGiftComboCount,
                             ),
                           ),
                         ),
@@ -3068,6 +3069,31 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 child: SVGAImage(_svgaController!),
               ),
             ),
+
+          // Floating Rapid-Tap Gift Combo Button (Bottom-Right, 5s countdown)
+          if (controller.isComboActive)
+            Positioned(
+              right: 14.w,
+              bottom: 78.h,
+              child: _GiftComboButton(
+                key: ValueKey('combo_btn_${controller.comboGift!.id}_${controller.comboReceiver!.id}'),
+                gift: controller.comboGift!,
+                sessionToken: controller.comboSessionToken,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  final ok = controller.triggerComboTap();
+                  if (!ok && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Insufficient Kats Coins. Top up in your profile!'),
+                        backgroundColor: Color(0xFFEF4444),
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                  }
+                },
+              ),
+            ),
         ],
       ),
     ),
@@ -3313,11 +3339,13 @@ class _SlantedGiftBanner extends StatelessWidget {
     required this.sender,
     required this.receiver,
     required this.gift,
+    this.comboCount = 1,
   });
 
   final VoiceRoomUser? sender;
   final VoiceRoomUser? receiver;
   final VoiceRoomGift gift;
+  final int comboCount;
 
   @override
   Widget build(BuildContext context) {
@@ -3327,6 +3355,7 @@ class _SlantedGiftBanner extends StatelessWidget {
     final receiverName = receiver?.fullName.isNotEmpty == true
         ? receiver!.fullName
         : (receiver?.username ?? 'User');
+    final effectiveCombo = comboCount < 1 ? 1 : comboCount;
 
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0.0, end: 1.0),
@@ -3338,106 +3367,338 @@ class _SlantedGiftBanner extends StatelessWidget {
           child: Opacity(opacity: value.clamp(0.0, 1.0), child: child),
         );
       },
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 215.w),
-        child: CustomPaint(
-          painter: _SlantedBannerBorderPainter(
-            slant: 14.w,
-            borderColor: const Color(0xFFFFD166).withValues(alpha: 0.45),
-          ),
-          child: ClipPath(
-            clipper: _SlantedBannerClipper(slant: 14.w),
-            child: Container(
-              padding: EdgeInsets.fromLTRB(10.w, 5.h, 20.w, 5.h),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    const Color(0xFF2E1065).withValues(alpha: 0.92),
-                    const Color(0xFF701A75).withValues(alpha: 0.88),
-                    const Color(0xFF9D174D).withValues(alpha: 0.82),
-                  ],
-                ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 215.w),
+            child: CustomPaint(
+              painter: _SlantedBannerBorderPainter(
+                slant: 14.w,
+                borderColor: const Color(0xFFFFD166).withValues(alpha: 0.45),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  UserAvatarWithFrame(
-                    avatarUrl: sender?.avatarUrl ?? '',
-                    avatarFrame: sender?.avatarFrame,
-                    radius: 13.r,
-                    preserveLayoutFootprint: true,
-                    border: Border.all(
-                      color: const Color(0xFFFFD166).withValues(alpha: 0.8),
-                      width: 1.0,
-                    ),
-                    initials: senderName.isNotEmpty
-                        ? senderName[0].toUpperCase()
-                        : '?',
-                  ),
-                  SizedBox(width: 6.w),
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          senderName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            color: Colors.white,
-                            fontSize: 10.5.sp,
-                            fontWeight: FontWeight.w800,
-                            height: 1.15,
-                          ),
-                        ),
-                        SizedBox(height: 1.h),
-                        RichText(
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          text: TextSpan(
-                            style: TextStyle(
-                              fontFamily: 'SF Pro Rounded',
-                              fontSize: 9.sp,
-                              height: 1.15,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: 'Sent ',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.78),
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              TextSpan(
-                                text: receiverName,
-                                style: const TextStyle(
-                                  color: Color(0xFFFFD166),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+              child: ClipPath(
+                clipper: _SlantedBannerClipper(slant: 14.w),
+                child: Container(
+                  padding: EdgeInsets.fromLTRB(10.w, 5.h, 20.w, 5.h),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        const Color(0xFF2E1065).withValues(alpha: 0.92),
+                        const Color(0xFF701A75).withValues(alpha: 0.88),
+                        const Color(0xFF9D174D).withValues(alpha: 0.82),
                       ],
                     ),
                   ),
-                  SizedBox(width: 7.w),
-                  Text(
-                    gift.emoji,
-                    style: TextStyle(fontSize: 19.sp, height: 1.0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      UserAvatarWithFrame(
+                        avatarUrl: sender?.avatarUrl ?? '',
+                        avatarFrame: sender?.avatarFrame,
+                        radius: 13.r,
+                        preserveLayoutFootprint: true,
+                        border: Border.all(
+                          color: const Color(0xFFFFD166).withValues(alpha: 0.8),
+                          width: 1.0,
+                        ),
+                        initials: senderName.isNotEmpty
+                            ? senderName[0].toUpperCase()
+                            : '?',
+                      ),
+                      SizedBox(width: 6.w),
+                      Flexible(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              senderName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: Colors.white,
+                                fontSize: 10.5.sp,
+                                fontWeight: FontWeight.w800,
+                                height: 1.15,
+                              ),
+                            ),
+                            SizedBox(height: 1.h),
+                            RichText(
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              text: TextSpan(
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  fontSize: 9.sp,
+                                  height: 1.15,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: 'Sent ',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.78),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: receiverName,
+                                    style: const TextStyle(
+                                      color: Color(0xFFFFD166),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(width: 7.w),
+                      Text(
+                        gift.emoji,
+                        style: TextStyle(fontSize: 19.sp, height: 1.0),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Popping combo multiplier right beside the slanted edge (x1, x2, x3...)
+          SizedBox(width: 4.w),
+          TweenAnimationBuilder<double>(
+            key: ValueKey('combo_pop_$effectiveCombo'),
+            tween: Tween<double>(begin: 1.45, end: 1.0),
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.elasticOut,
+            builder: (context, scale, child) {
+              return Transform.scale(scale: scale, child: child);
+            },
+            child: Text(
+              'x$effectiveCombo',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: const Color(0xFFFFD166),
+                fontSize: 17.sp,
+                fontWeight: FontWeight.w900,
+                fontStyle: FontStyle.italic,
+                shadows: [
+                  Shadow(
+                    color: const Color(0xFF9D174D).withValues(alpha: 0.9),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1.5),
+                  ),
+                  Shadow(
+                    color: Colors.black.withValues(alpha: 0.75),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
                   ),
                 ],
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
+}
+
+/// Floating circular rapid-tap Gift Combo button with a 5-second countdown ring.
+class _GiftComboButton extends StatefulWidget {
+  const _GiftComboButton({
+    super.key,
+    required this.gift,
+    required this.sessionToken,
+    required this.onTap,
+  });
+
+  final VoiceRoomGift gift;
+  final int sessionToken;
+  final VoidCallback onTap;
+
+  @override
+  State<_GiftComboButton> createState() => _GiftComboButtonState();
+}
+
+class _GiftComboButtonState extends State<_GiftComboButton>
+    with TickerProviderStateMixin {
+  late final AnimationController _countdownController;
+  late final AnimationController _pulseController;
+
+  @override
+  void initState() {
+    super.initState();
+    _countdownController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 5),
+    )..forward();
+
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 160),
+      lowerBound: 0.0,
+      upperBound: 1.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _GiftComboButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.sessionToken != oldWidget.sessionToken) {
+      _countdownController
+        ..reset()
+        ..forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _countdownController.dispose();
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  void _handleTap() {
+    _pulseController.forward(from: 0.0).then((_) {
+      if (mounted) _pulseController.reverse();
+    });
+    widget.onTap();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = 60.w;
+    final coinLabel = widget.gift.coins.truncateToDouble() == widget.gift.coins
+        ? widget.gift.coins.toInt().toString()
+        : widget.gift.coins.toStringAsFixed(0);
+
+    return GestureDetector(
+      onTap: _handleTap,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_countdownController, _pulseController]),
+        builder: (context, child) {
+          final scale = 1.0 - (_pulseController.value * 0.12);
+          final progress = 1.0 - _countdownController.value;
+          return Transform.scale(
+            scale: scale,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: CustomPaint(
+                painter: _ComboCountdownRingPainter(
+                  progress: progress,
+                  trackColor: Colors.white.withValues(alpha: 0.18),
+                  progressColor: const Color(0xFFFFD166),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(3.5.r),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFFFF4D8D),
+                          Color(0xFFBE185D),
+                          Color(0xFF701A75),
+                        ],
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFFF4D8D).withValues(alpha: 0.50),
+                          blurRadius: 14,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          widget.gift.emoji,
+                          style: TextStyle(fontSize: 16.sp, height: 1.0),
+                        ),
+                        SizedBox(height: 1.h),
+                        Text(
+                          'COMBO',
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            color: Colors.white,
+                            fontSize: 9.sp,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                            height: 1.05,
+                          ),
+                        ),
+                        Text(
+                          '🪙$coinLabel',
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            color: const Color(0xFFFFD166),
+                            fontSize: 8.sp,
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ComboCountdownRingPainter extends CustomPainter {
+  const _ComboCountdownRingPainter({
+    required this.progress,
+    required this.trackColor,
+    required this.progressColor,
+  });
+
+  final double progress;
+  final Color trackColor;
+  final Color progressColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (size.width / 2) - 1.8;
+    const strokeWidth = 3.0;
+
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    final progressPaint = Paint()
+      ..color = progressColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      -math.pi / 2,
+      2 * math.pi * progress.clamp(0.0, 1.0),
+      false,
+      progressPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ComboCountdownRingPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }
 
 class _SlantedBannerClipper extends CustomClipper<Path> {

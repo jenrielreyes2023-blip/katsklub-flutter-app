@@ -108,6 +108,13 @@ class VoiceRoomController extends ChangeNotifier {
   VoiceRoomUser? _activeGiftSender;
   VoiceRoomUser? _activeGiftReceiver;
   int _giftPlayToken = 0;
+  int _activeGiftComboCount = 0;
+  Timer? _giftClearTimer;
+  VoiceRoomGift? _comboGift;
+  VoiceRoomUser? _comboReceiver;
+  int _comboSessionToken = 0;
+  double _comboRemainingCoins = 0.0;
+  Timer? _comboButtonTimer;
   int _flirtEventToken = 0;
   VoiceRoomUser? _activeFlirtSender;
   VoiceRoomUser? _activeFlirtReceiver;
@@ -586,6 +593,11 @@ class VoiceRoomController extends ChangeNotifier {
   VoiceRoomGift? get activePlayingGift => _activePlayingGift;
   VoiceRoomUser? get activeGiftSender => _activeGiftSender;
   VoiceRoomUser? get activeGiftReceiver => _activeGiftReceiver;
+  int get activeGiftComboCount => _activeGiftComboCount;
+  VoiceRoomGift? get comboGift => _comboGift;
+  VoiceRoomUser? get comboReceiver => _comboReceiver;
+  int get comboSessionToken => _comboSessionToken;
+  bool get isComboActive => _comboGift != null && _comboReceiver != null;
   int get flirtEventToken => _flirtEventToken;
   VoiceRoomUser? get activeFlirtSender => _activeFlirtSender;
   VoiceRoomUser? get activeFlirtReceiver => _activeFlirtReceiver;
@@ -1476,23 +1488,7 @@ class VoiceRoomController extends ChangeNotifier {
         final myId = currentUser?.id?.toString();
         if (myId == null || sender.id.toString() != myId) {
           _playGiftAnimation(gift, sender, receiver);
-          final charmGained = (gift.coins / 5).floor().clamp(1, 999999);
-          _messages.add(
-            VoiceRoomMessage(
-              id: 'gift-${DateTime.now().millisecondsSinceEpoch}',
-              message: 'Send ${receiver.fullName} ${gift.name} x1, ${gift.chatCaption}',
-              sender: sender,
-              createdAt: DateTime.now(),
-              isSystem: false,
-              gift: gift,
-              giftReceiver: receiver,
-              giftQuantity: 1,
-              charmGained: charmGained,
-            ),
-          );
-          if (_messages.length > 100) {
-            _messages.removeAt(0);
-          }
+          _addOrUpdateGiftMessage(gift, sender, receiver, _activeGiftComboCount);
           notifyListeners();
         }
       }
@@ -1609,21 +1605,103 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   void _playGiftAnimation(VoiceRoomGift gift, VoiceRoomUser sender, VoiceRoomUser receiver) {
+    final isSameCombo = _activePlayingGift?.id == gift.id &&
+        _activeGiftSender?.id == sender.id &&
+        _activeGiftReceiver?.id == receiver.id;
     _giftPlayToken++;
+    _activeGiftComboCount = isSameCombo ? (_activeGiftComboCount + 1) : 1;
     _activePlayingGift = gift;
     _activeGiftSender = sender;
     _activeGiftReceiver = receiver;
     notifyListeners();
 
-    // Auto clear after 4.5 seconds
-    Timer(const Duration(milliseconds: 4500), () {
-      if (_activePlayingGift?.id == gift.id) {
+    _giftClearTimer?.cancel();
+    final token = _giftPlayToken;
+    _giftClearTimer = Timer(const Duration(milliseconds: 4500), () {
+      if (_giftPlayToken == token) {
         _activePlayingGift = null;
         _activeGiftSender = null;
         _activeGiftReceiver = null;
+        _activeGiftComboCount = 0;
         notifyListeners();
       }
     });
+  }
+
+  void _addOrUpdateGiftMessage(
+    VoiceRoomGift gift,
+    VoiceRoomUser sender,
+    VoiceRoomUser receiver,
+    int comboCount,
+  ) {
+    final qty = comboCount.clamp(1, 999999);
+    final perGiftCharm = (gift.coins / 5).floor().clamp(1, 999999);
+    final totalCharm = perGiftCharm * qty;
+    final now = DateTime.now();
+
+    if (qty > 1 && _messages.isNotEmpty) {
+      for (int i = _messages.length - 1; i >= 0 && i >= _messages.length - 6; i--) {
+        final existing = _messages[i];
+        if (existing.isGiftMessage &&
+            existing.sender.id == sender.id &&
+            existing.giftReceiver?.id == receiver.id &&
+            existing.gift?.id == gift.id &&
+            now.difference(existing.createdAt).inSeconds <= 10) {
+          _messages[i] = VoiceRoomMessage(
+            id: existing.id,
+            message: 'Send ${receiver.fullName} ${gift.name} x$qty, ${gift.chatCaption}',
+            sender: sender,
+            createdAt: now,
+            isSystem: false,
+            gift: gift,
+            giftReceiver: receiver,
+            giftQuantity: qty,
+            charmGained: totalCharm,
+          );
+          return;
+        }
+      }
+    }
+
+    _messages.add(
+      VoiceRoomMessage(
+        id: 'gift-${now.millisecondsSinceEpoch}',
+        message: 'Send ${receiver.fullName} ${gift.name} x$qty, ${gift.chatCaption}',
+        sender: sender,
+        createdAt: now,
+        isSystem: false,
+        gift: gift,
+        giftReceiver: receiver,
+        giftQuantity: qty,
+        charmGained: totalCharm,
+      ),
+    );
+    if (_messages.length > 100) {
+      _messages.removeAt(0);
+    }
+  }
+
+  void clearCombo() {
+    _comboButtonTimer?.cancel();
+    _comboButtonTimer = null;
+    if (_comboGift != null || _comboReceiver != null) {
+      _comboGift = null;
+      _comboReceiver = null;
+      notifyListeners();
+    }
+  }
+
+  /// Rapid combo tap: sends the active combo gift again if balance allows.
+  bool triggerComboTap() {
+    final gift = _comboGift;
+    final receiver = _comboReceiver;
+    if (gift == null || receiver == null) return false;
+    if (_comboRemainingCoins < gift.coins) {
+      clearCombo();
+      return false;
+    }
+    sendGift(gift, receiver);
+    return true;
   }
 
   /// Request or take seat (Guests only)
@@ -1838,8 +1916,18 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   /// Send virtual gift
-  Future<void> sendGift(VoiceRoomGift gift, VoiceRoomUser receiver) async {
+  Future<void> sendGift(
+    VoiceRoomGift gift,
+    VoiceRoomUser receiver, {
+    double? knownBalanceCoins,
+  }) async {
     if (_currentRoom == null || _currentUser == null) return;
+
+    if (knownBalanceCoins != null) {
+      _comboRemainingCoins = (knownBalanceCoins - gift.coins).clamp(0.0, double.infinity);
+    } else {
+      _comboRemainingCoins = (_comboRemainingCoins - gift.coins).clamp(0.0, double.infinity);
+    }
 
     final sender = VoiceRoomUser(
       id: int.tryParse(_currentUser!.id ?? '') ?? 0,
@@ -1854,24 +1942,22 @@ class VoiceRoomController extends ChangeNotifier {
     // Play immediately on sender's screen for zero-latency instant feedback
     _playGiftAnimation(gift, sender, receiver);
 
-    // Add local chat notification immediately
-    final charmGained = (gift.coins / 5).floor().clamp(1, 999999);
-    _messages.add(
-      VoiceRoomMessage(
-        id: 'gift-${DateTime.now().millisecondsSinceEpoch}',
-        message: 'Send ${receiver.fullName} ${gift.name} x1, ${gift.chatCaption}',
-        sender: sender,
-        createdAt: DateTime.now(),
-        isSystem: false,
-        gift: gift,
-        giftReceiver: receiver,
-        giftQuantity: 1,
-        charmGained: charmGained,
-      ),
-    );
-    if (_messages.length > 100) {
-      _messages.removeAt(0);
-    }
+    // Add or increment local chat gift bubble
+    _addOrUpdateGiftMessage(gift, sender, receiver, _activeGiftComboCount);
+
+    // Activate / reset 5-second floating Combo button
+    _comboGift = gift;
+    _comboReceiver = receiver;
+    _comboSessionToken++;
+    final comboToken = _comboSessionToken;
+    _comboButtonTimer?.cancel();
+    _comboButtonTimer = Timer(const Duration(seconds: 5), () {
+      if (_comboSessionToken == comboToken) {
+        _comboGift = null;
+        _comboReceiver = null;
+        notifyListeners();
+      }
+    });
     notifyListeners();
 
     final socket = FeedService.getSocket();
@@ -1907,6 +1993,10 @@ class VoiceRoomController extends ChangeNotifier {
 
   /// Leave room completely and reset all room state
   Future<void> leaveRoom() async {
+    _giftClearTimer?.cancel();
+    _giftClearTimer = null;
+    _activeGiftComboCount = 0;
+    clearCombo();
     final room = _currentRoom;
     final user = currentUser;
 
