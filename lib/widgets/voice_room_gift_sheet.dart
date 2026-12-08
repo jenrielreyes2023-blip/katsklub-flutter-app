@@ -193,9 +193,9 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Top Row: Plain circular avatars (no frame) with label inside bottom of circle | Gray pills on right
+          // Top Row: Small crisp circular avatars (no frame) with Owner / 1,2,3 pill on bottom edge | Gray pills on right
           SizedBox(
-            height: 34.h,
+            height: 38.h,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -203,11 +203,11 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: _recipients.length,
-                    separatorBuilder: (_, __) => SizedBox(width: 6.w),
+                    separatorBuilder: (_, __) => SizedBox(width: 8.w),
                     itemBuilder: (context, index) {
                       final item = _recipients[index];
                       final isSelected = _isRecipientHighlighted(item);
-                      final avatarSize = 31.r;
+                      final avatarSize = 28.r;
 
                       return GestureDetector(
                         onTap: () {
@@ -216,45 +216,62 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                             _selectedReceiver = item.user;
                           });
                         },
-                        child: Container(
-                          width: avatarSize,
-                          height: avatarSize,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: isSelected
-                                  ? const Color(0xFFFF7A45)
-                                  : Colors.white.withValues(alpha: 0.16),
-                              width: isSelected ? 1.4 : 0.8,
-                            ),
-                          ),
-                          child: ClipOval(
+                        child: Center(
+                          child: SizedBox(
+                            width: item.isOwner ? 36.w : 32.w,
+                            height: 34.h,
                             child: Stack(
-                              fit: StackFit.expand,
+                              alignment: Alignment.topCenter,
+                              clipBehavior: Clip.none,
                               children: [
-                                if (item.user.avatarUrl.trim().isNotEmpty)
-                                  CachedNetworkImage(
-                                    imageUrl: item.user.avatarUrl.trim(),
-                                    fit: BoxFit.cover,
-                                    placeholder: (_, __) => Container(
-                                      color: const Color(0xFF222228),
+                                Container(
+                                  width: avatarSize,
+                                  height: avatarSize,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? const Color(0xFFFF7A45)
+                                          : Colors.white.withValues(alpha: 0.18),
+                                      width: isSelected ? 1.4 : 0.8,
                                     ),
-                                    errorWidget: (_, __, ___) =>
-                                        _buildFallbackInitial(item.user),
-                                  )
-                                else
-                                  _buildFallbackInitial(item.user),
-                                // Label inside the bottom of the circle
-                                Align(
-                                  alignment: Alignment.bottomCenter,
+                                  ),
+                                  child: ClipOval(
+                                    child: item.user.avatarUrl.trim().isNotEmpty
+                                        ? CachedNetworkImage(
+                                            imageUrl: item.user.avatarUrl.trim(),
+                                            width: avatarSize,
+                                            height: avatarSize,
+                                            fit: BoxFit.cover,
+                                            placeholder: (_, __) => Container(
+                                              color: const Color(0xFF222228),
+                                            ),
+                                            errorWidget: (_, __, ___) =>
+                                                _buildFallbackInitial(item.user),
+                                          )
+                                        : _buildFallbackInitial(item.user),
+                                  ),
+                                ),
+                                // Label pill sitting cleanly on the bottom edge (outside the circle)
+                                Positioned(
+                                  bottom: 0,
                                   child: Container(
-                                    width: double.infinity,
-                                    padding: EdgeInsets.symmetric(vertical: 1.h),
-                                    color: isSelected
-                                        ? const Color(0xFFFF7A45).withValues(alpha: 0.88)
-                                        : (item.isOwner
-                                            ? const Color(0xFFFFB800).withValues(alpha: 0.85)
-                                            : Colors.black.withValues(alpha: 0.68)),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: item.isOwner ? 4.w : 4.5.w,
+                                      vertical: 0.8.h,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? const Color(0xFFFF7A45)
+                                          : (item.isOwner
+                                              ? const Color(0xFFFFB800)
+                                              : const Color(0xFF2B2B32)),
+                                      borderRadius: BorderRadius.circular(7.r),
+                                      border: Border.all(
+                                        color: const Color(0xFF121216),
+                                        width: 0.8,
+                                      ),
+                                    ),
                                     child: Text(
                                       item.label,
                                       textAlign: TextAlign.center,
@@ -264,9 +281,9 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                         color: (!isSelected && item.isOwner)
                                             ? const Color(0xFF1F1200)
                                             : Colors.white,
-                                        fontSize: item.isOwner ? 6.5.sp : 7.5.sp,
+                                        fontSize: item.isOwner ? 7.sp : 7.5.sp,
                                         fontWeight: FontWeight.w500,
-                                        height: 1.0,
+                                        height: 1.05,
                                       ),
                                     ),
                                   ),
