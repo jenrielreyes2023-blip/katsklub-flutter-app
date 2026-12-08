@@ -55,9 +55,18 @@ class VoiceRoomGiftSheet extends StatefulWidget {
 }
 
 class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
+  static const List<String> _giftTabs = [
+    'Bag',
+    'Gift',
+    'Special',
+    'Noble Club',
+    'VIP',
+  ];
+
   late final List<_SeatRecipient> _recipients;
   late VoiceRoomUser _selectedReceiver;
   _RecipientSelectMode _selectMode = _RecipientSelectMode.single;
+  int _selectedTabIndex = 1; // Default to "Gift" tab
   VoiceRoomGift _selectedGift = VoiceRoomGift.availableGifts.first;
   double _myCoins = 0.0;
   bool _isLoadingWallet = true;
@@ -193,9 +202,9 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Top Row: Small crisp circular avatars (no frame) with Owner / 1,2,3 pill on bottom edge | Gray pills on right
+          // Top Row: Small crisp circular avatars (no frame) with Owner / 1,2,3 pill overlapping bottom of circle | Gray pills on right
           SizedBox(
-            height: 38.h,
+            height: 34.h,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -218,8 +227,8 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                         },
                         child: Center(
                           child: SizedBox(
-                            width: item.isOwner ? 36.w : 32.w,
-                            height: 34.h,
+                            width: item.isOwner ? 34.w : 30.w,
+                            height: 30.h,
                             child: Stack(
                               alignment: Alignment.topCenter,
                               clipBehavior: Clip.none,
@@ -252,13 +261,13 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                         : _buildFallbackInitial(item.user),
                                   ),
                                 ),
-                                // Label pill sitting cleanly on the bottom edge (outside the circle)
+                                // Label pill overlapping the bottom of the avatar circle
                                 Positioned(
-                                  bottom: 0,
+                                  bottom: -1.h,
                                   child: Container(
                                     padding: EdgeInsets.symmetric(
                                       horizontal: item.isOwner ? 4.w : 4.5.w,
-                                      vertical: 0.8.h,
+                                      vertical: 0.7.h,
                                     ),
                                     decoration: BoxDecoration(
                                       color: isSelected
@@ -281,9 +290,9 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                         color: (!isSelected && item.isOwner)
                                             ? const Color(0xFF1F1200)
                                             : Colors.white,
-                                        fontSize: item.isOwner ? 7.sp : 7.5.sp,
+                                        fontSize: item.isOwner ? 6.8.sp : 7.2.sp,
                                         fontWeight: FontWeight.w500,
-                                        height: 1.05,
+                                        height: 1.0,
                                       ),
                                     ),
                                   ),
@@ -333,106 +342,173 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
             color: Colors.white.withValues(alpha: 0.07),
           ),
 
-          SizedBox(height: 6.h),
+          SizedBox(height: 5.h),
 
-          // Ultra-compact Gift Grid (4 columns x 2 rows)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: 138.h),
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const BouncingScrollPhysics(),
-              itemCount: VoiceRoomGift.availableGifts.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                childAspectRatio: 1.08,
-                crossAxisSpacing: 5.w,
-                mainAxisSpacing: 5.h,
-              ),
+          // Category Tabs directly below divider: Bag | Gift | Special | Noble Club | VIP
+          SizedBox(
+            height: 22.h,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _giftTabs.length,
+              separatorBuilder: (_, __) => SizedBox(width: 14.w),
               itemBuilder: (context, index) {
-                final gift = VoiceRoomGift.availableGifts[index];
-                final isSelected = gift.id == _selectedGift.id;
-
+                final label = _giftTabs[index];
+                final isActive = _selectedTabIndex == index;
                 return GestureDetector(
                   onTap: () {
                     setState(() {
-                      _selectedGift = gift;
+                      _selectedTabIndex = index;
                     });
                   },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 3.h),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? const Color(0xFFFF7A45).withValues(alpha: 0.15)
-                          : const Color(0xFF1A1A20),
-                      borderRadius: BorderRadius.circular(10.r),
-                      border: Border.all(
-                        color: isSelected
-                            ? const Color(0xFFFF7A45)
-                            : Colors.white.withValues(alpha: 0.06),
-                        width: isSelected ? 1.2 : 0.6,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          color: isActive
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.50),
+                          fontSize: 10.sp,
+                          fontWeight:
+                              isActive ? FontWeight.w500 : FontWeight.w400,
+                        ),
                       ),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: 26.r,
-                          height: 26.r,
-                          child: Center(
-                            child: gift.id == 'gift_rose'
-                                ? CachedNetworkImage(
-                                    imageUrl: _kRedRose3dGiftUrl,
-                                    width: 24.r,
-                                    height: 24.r,
-                                    fit: BoxFit.contain,
-                                    errorWidget: (_, __, ___) => Text(
-                                      gift.emoji,
-                                      style: TextStyle(fontSize: 18.sp),
-                                    ),
-                                  )
-                                : Text(
-                                    gift.emoji,
-                                    style: TextStyle(fontSize: 18.sp),
-                                  ),
-                          ),
+                      SizedBox(height: 2.h),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        width: isActive ? 14.w : 0,
+                        height: 1.8.h,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFF7A45),
+                          borderRadius: BorderRadius.circular(2.r),
                         ),
-                        SizedBox(height: 2.h),
-                        Text(
-                          gift.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            color: isSelected ? Colors.white : Colors.white70,
-                            fontSize: 8.5.sp,
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                        SizedBox(height: 1.h),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            CustomIcons.coinToken(
-                                color: const Color(0xFFFFB800), size: 8),
-                            SizedBox(width: 2.w),
-                            Text(
-                              gift.coins.toStringAsFixed(0),
-                              style: TextStyle(
-                                color: const Color(0xFFFFB800),
-                                fontSize: 8.5.sp,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 );
               },
             ),
+          ),
+
+          SizedBox(height: 5.h),
+
+          // Ultra-compact Gift Grid (under "Gift" tab) or compact placeholder for other tabs
+          SizedBox(
+            height: 138.h,
+            child: _selectedTabIndex == 1
+                ? GridView.builder(
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: VoiceRoomGift.availableGifts.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 4,
+                      childAspectRatio: 1.08,
+                      crossAxisSpacing: 5.w,
+                      mainAxisSpacing: 5.h,
+                    ),
+                    itemBuilder: (context, index) {
+                      final gift = VoiceRoomGift.availableGifts[index];
+                      final isSelected = gift.id == _selectedGift.id;
+
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _selectedGift = gift;
+                          });
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 3.w, vertical: 3.h),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? const Color(0xFFFF7A45)
+                                    .withValues(alpha: 0.15)
+                                : const Color(0xFF1A1A20),
+                            borderRadius: BorderRadius.circular(10.r),
+                            border: Border.all(
+                              color: isSelected
+                                  ? const Color(0xFFFF7A45)
+                                  : Colors.white.withValues(alpha: 0.06),
+                              width: isSelected ? 1.2 : 0.6,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 26.r,
+                                height: 26.r,
+                                child: Center(
+                                  child: gift.id == 'gift_rose'
+                                      ? CachedNetworkImage(
+                                          imageUrl: _kRedRose3dGiftUrl,
+                                          width: 24.r,
+                                          height: 24.r,
+                                          fit: BoxFit.contain,
+                                          errorWidget: (_, __, ___) => Text(
+                                            gift.emoji,
+                                            style: TextStyle(fontSize: 18.sp),
+                                          ),
+                                        )
+                                      : Text(
+                                          gift.emoji,
+                                          style: TextStyle(fontSize: 18.sp),
+                                        ),
+                                ),
+                              ),
+                              SizedBox(height: 2.h),
+                              Text(
+                                gift.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: isSelected
+                                      ? Colors.white
+                                      : Colors.white70,
+                                  fontSize: 8.5.sp,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                              SizedBox(height: 1.h),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  CustomIcons.coinToken(
+                                      color: const Color(0xFFFFB800), size: 8),
+                                  SizedBox(width: 2.w),
+                                  Text(
+                                    gift.coins.toStringAsFixed(0),
+                                    style: TextStyle(
+                                      color: const Color(0xFFFFB800),
+                                      fontSize: 8.5.sp,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  )
+                : Center(
+                    child: Text(
+                      _selectedTabIndex == 0
+                          ? 'Your Bag is empty'
+                          : '${_giftTabs[_selectedTabIndex]} gifts coming soon',
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: Colors.white.withValues(alpha: 0.45),
+                        fontSize: 10.5.sp,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ),
           ),
 
           SizedBox(height: 8.h),
