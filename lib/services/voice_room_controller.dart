@@ -1636,25 +1636,28 @@ class VoiceRoomController extends ChangeNotifier {
     VoiceRoomGift gift,
     VoiceRoomUser sender,
     VoiceRoomUser receiver,
-    int comboCount,
-  ) {
+    int comboCount, {
+    int quantity = 1,
+  }) {
     final combo = comboCount.clamp(1, 999999);
+    final qty = quantity.clamp(1, 999999);
     final perGiftCharm = (gift.coins / 5).floor().clamp(1, 999999);
+    final totalCharm = perGiftCharm * qty;
     final now = DateTime.now();
     final comboSuffix = combo > 1 ? ' ($combo combo)' : '';
 
     _messages.add(
       VoiceRoomMessage(
         id: 'gift-${now.millisecondsSinceEpoch}-$combo',
-        message: 'Send ${receiver.fullName} ${gift.name} x1$comboSuffix, ${gift.chatCaption}',
+        message: 'Send ${receiver.fullName} ${gift.name} x$qty$comboSuffix, ${gift.chatCaption}',
         sender: sender,
         createdAt: now,
         isSystem: false,
         gift: gift,
         giftReceiver: receiver,
-        giftQuantity: 1,
+        giftQuantity: qty,
         giftComboCount: combo,
-        charmGained: perGiftCharm,
+        charmGained: totalCharm,
       ),
     );
     if (_messages.length > 100) {
@@ -1901,13 +1904,18 @@ class VoiceRoomController extends ChangeNotifier {
     VoiceRoomGift gift,
     VoiceRoomUser receiver, {
     double? knownBalanceCoins,
+    int quantity = 1,
+    bool isPrivate = false,
   }) async {
     if (_currentRoom == null || _currentUser == null) return;
 
+    final qty = quantity.clamp(1, 999999);
+    final totalCost = gift.coins * qty;
+
     if (knownBalanceCoins != null) {
-      _comboRemainingCoins = (knownBalanceCoins - gift.coins).clamp(0.0, double.infinity);
+      _comboRemainingCoins = (knownBalanceCoins - totalCost).clamp(0.0, double.infinity);
     } else {
-      _comboRemainingCoins = (_comboRemainingCoins - gift.coins).clamp(0.0, double.infinity);
+      _comboRemainingCoins = (_comboRemainingCoins - totalCost).clamp(0.0, double.infinity);
     }
 
     final sender = VoiceRoomUser(
@@ -1923,8 +1931,16 @@ class VoiceRoomController extends ChangeNotifier {
     // Play immediately on sender's screen for zero-latency instant feedback
     _playGiftAnimation(gift, sender, receiver);
 
-    // Add or increment local chat gift bubble
-    _addOrUpdateGiftMessage(gift, sender, receiver, _activeGiftComboCount);
+    // Add gift bubble to public room chat unless sent privately
+    if (!isPrivate) {
+      _addOrUpdateGiftMessage(
+        gift,
+        sender,
+        receiver,
+        _activeGiftComboCount,
+        quantity: qty,
+      );
+    }
 
     // Activate / reset 5-second floating Combo button
     _comboGift = gift;
@@ -1947,10 +1963,12 @@ class VoiceRoomController extends ChangeNotifier {
         'roomId': _currentRoom!.id,
         'sender': sender.toJson(),
         'receiver': receiver.toJson(),
+        'quantity': qty,
+        'isPrivate': isPrivate,
         'gift': {
           'id': gift.id,
           'name': gift.name,
-          'coins': gift.coins,
+          'coins': totalCost,
           'icon': gift.icon,
           'emoji': gift.emoji,
           'svgaUrl': gift.svgaUrl,
