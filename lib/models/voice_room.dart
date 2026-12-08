@@ -357,6 +357,12 @@ class VoiceRoomMessage {
   final VoiceRoomUser sender;
   final DateTime createdAt;
   final bool isSystem;
+  final VoiceRoomGift? gift;
+  final VoiceRoomUser? giftReceiver;
+  final int giftQuantity;
+  final int charmGained;
+
+  bool get isGiftMessage => gift != null && giftReceiver != null;
 
   VoiceRoomMessage({
     required this.id,
@@ -364,6 +370,10 @@ class VoiceRoomMessage {
     required this.sender,
     required this.createdAt,
     this.isSystem = false,
+    this.gift,
+    this.giftReceiver,
+    this.giftQuantity = 1,
+    this.charmGained = 0,
   });
 
   factory VoiceRoomMessage.fromJson(Map<String, dynamic> json) {
@@ -401,6 +411,29 @@ class VoiceRoomGift {
     required this.svgaUrl,
     required this.desc,
   });
+
+  String get chatCaption {
+    switch (id) {
+      case 'gift_rose':
+        return 'This flower represents my love for you.';
+      case 'gift_boba':
+        return 'Sweet boba treat just for you!';
+      case 'gift_heart':
+        return 'My heart beats for you.';
+      case 'gift_crown':
+        return 'A royal crown for someone truly special.';
+      case 'gift_fireworks':
+        return 'Lighting up the sky just for you!';
+      case 'gift_rocket':
+        return 'Sending my love all the way to the stars!';
+      case 'gift_super_car':
+        return 'Cruising in style, all for you!';
+      case 'gift_galaxy':
+        return 'You mean the whole universe to me.';
+      default:
+        return desc.isNotEmpty ? desc : 'A special gift for you!';
+    }
+  }
 
   static const List<VoiceRoomGift> availableGifts = [
     VoiceRoomGift(

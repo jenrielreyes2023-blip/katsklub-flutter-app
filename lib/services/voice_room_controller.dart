@@ -1476,15 +1476,23 @@ class VoiceRoomController extends ChangeNotifier {
         final myId = currentUser?.id?.toString();
         if (myId == null || sender.id.toString() != myId) {
           _playGiftAnimation(gift, sender, receiver);
+          final charmGained = (gift.coins / 5).floor().clamp(1, 999999);
           _messages.add(
             VoiceRoomMessage(
               id: 'gift-${DateTime.now().millisecondsSinceEpoch}',
-              message: '${sender.fullName} sent ${gift.name} to ${receiver.fullName}!',
+              message: 'Send ${receiver.fullName} ${gift.name} x1, ${gift.chatCaption}',
               sender: sender,
               createdAt: DateTime.now(),
-              isSystem: true,
+              isSystem: false,
+              gift: gift,
+              giftReceiver: receiver,
+              giftQuantity: 1,
+              charmGained: charmGained,
             ),
           );
+          if (_messages.length > 100) {
+            _messages.removeAt(0);
+          }
           notifyListeners();
         }
       }
@@ -1838,21 +1846,32 @@ class VoiceRoomController extends ChangeNotifier {
       username: _currentUser!.username ?? '',
       fullName: _currentUser!.fullName ?? _currentUser!.username ?? 'User',
       avatarUrl: _currentUser!.avatarUrl ?? '',
+      avatarFrame: _currentUser!.avatarFrame,
+      charmPoints: _currentUser!.charmPoints,
+      explicitCharmLevel: _currentUser!.charmLevel,
     );
 
     // Play immediately on sender's screen for zero-latency instant feedback
     _playGiftAnimation(gift, sender, receiver);
 
     // Add local chat notification immediately
+    final charmGained = (gift.coins / 5).floor().clamp(1, 999999);
     _messages.add(
       VoiceRoomMessage(
         id: 'gift-${DateTime.now().millisecondsSinceEpoch}',
-        message: '${sender.fullName} sent ${gift.name} to ${receiver.fullName}!',
+        message: 'Send ${receiver.fullName} ${gift.name} x1, ${gift.chatCaption}',
         sender: sender,
         createdAt: DateTime.now(),
-        isSystem: true,
+        isSystem: false,
+        gift: gift,
+        giftReceiver: receiver,
+        giftQuantity: 1,
+        charmGained: charmGained,
       ),
     );
+    if (_messages.length > 100) {
+      _messages.removeAt(0);
+    }
     notifyListeners();
 
     final socket = FeedService.getSocket();
