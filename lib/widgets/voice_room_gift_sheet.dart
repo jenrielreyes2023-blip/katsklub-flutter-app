@@ -186,7 +186,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
       padding: EdgeInsets.only(
         left: 10.w,
         right: 10.w,
-        top: 8.h,
+        top: 4.h,
         bottom: MediaQuery.of(context).viewInsets.bottom + 10.h,
       ),
       decoration: BoxDecoration(
@@ -202,9 +202,9 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Top Row: Small crisp circular avatars (no frame) with Owner / 1,2,3 pill overlapping bottom of circle | Gray pills on right
+          // Top Row: Small crisp circular avatars (no frame) tucked near top edge | Gray pills on right
           SizedBox(
-            height: 34.h,
+            height: 32.h,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -225,80 +225,78 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                             _selectedReceiver = item.user;
                           });
                         },
-                        child: Center(
-                          child: SizedBox(
-                            width: item.isOwner ? 34.w : 30.w,
-                            height: 30.h,
-                            child: Stack(
-                              alignment: Alignment.topCenter,
-                              clipBehavior: Clip.none,
-                              children: [
-                                Container(
-                                  width: avatarSize,
-                                  height: avatarSize,
+                        child: SizedBox(
+                          width: item.isOwner ? 34.w : 30.w,
+                          height: 31.h,
+                          child: Stack(
+                            alignment: Alignment.topCenter,
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: avatarSize,
+                                height: avatarSize,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? const Color(0xFFFF7A45)
+                                        : Colors.white.withValues(alpha: 0.18),
+                                    width: isSelected ? 1.4 : 0.8,
+                                  ),
+                                ),
+                                child: ClipOval(
+                                  child: item.user.avatarUrl.trim().isNotEmpty
+                                      ? CachedNetworkImage(
+                                          imageUrl: item.user.avatarUrl.trim(),
+                                          width: avatarSize,
+                                          height: avatarSize,
+                                          fit: BoxFit.cover,
+                                          placeholder: (_, __) => Container(
+                                            color: const Color(0xFF222228),
+                                          ),
+                                          errorWidget: (_, __, ___) =>
+                                              _buildFallbackInitial(item.user),
+                                        )
+                                      : _buildFallbackInitial(item.user),
+                                ),
+                              ),
+                              // Label pill overlapping the bottom of the avatar circle
+                              Positioned(
+                                bottom: 0,
+                                child: Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: item.isOwner ? 4.w : 4.5.w,
+                                    vertical: 0.7.h,
+                                  ),
                                   decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
+                                    color: isSelected
+                                        ? const Color(0xFFFF7A45)
+                                        : (item.isOwner
+                                            ? const Color(0xFFFFB800)
+                                            : const Color(0xFF2B2B32)),
+                                    borderRadius: BorderRadius.circular(7.r),
                                     border: Border.all(
-                                      color: isSelected
-                                          ? const Color(0xFFFF7A45)
-                                          : Colors.white.withValues(alpha: 0.18),
-                                      width: isSelected ? 1.4 : 0.8,
+                                      color: const Color(0xFF121216),
+                                      width: 0.8,
                                     ),
                                   ),
-                                  child: ClipOval(
-                                    child: item.user.avatarUrl.trim().isNotEmpty
-                                        ? CachedNetworkImage(
-                                            imageUrl: item.user.avatarUrl.trim(),
-                                            width: avatarSize,
-                                            height: avatarSize,
-                                            fit: BoxFit.cover,
-                                            placeholder: (_, __) => Container(
-                                              color: const Color(0xFF222228),
-                                            ),
-                                            errorWidget: (_, __, ___) =>
-                                                _buildFallbackInitial(item.user),
-                                          )
-                                        : _buildFallbackInitial(item.user),
-                                  ),
-                                ),
-                                // Label pill overlapping the bottom of the avatar circle
-                                Positioned(
-                                  bottom: -1.h,
-                                  child: Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: item.isOwner ? 4.w : 4.5.w,
-                                      vertical: 0.7.h,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isSelected
-                                          ? const Color(0xFFFF7A45)
-                                          : (item.isOwner
-                                              ? const Color(0xFFFFB800)
-                                              : const Color(0xFF2B2B32)),
-                                      borderRadius: BorderRadius.circular(7.r),
-                                      border: Border.all(
-                                        color: const Color(0xFF121216),
-                                        width: 0.8,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      item.label,
-                                      textAlign: TextAlign.center,
-                                      maxLines: 1,
-                                      style: TextStyle(
-                                        fontFamily: 'SF Pro Rounded',
-                                        color: (!isSelected && item.isOwner)
-                                            ? const Color(0xFF1F1200)
-                                            : Colors.white,
-                                        fontSize: item.isOwner ? 6.8.sp : 7.2.sp,
-                                        fontWeight: FontWeight.w500,
-                                        height: 1.0,
-                                      ),
+                                  child: Text(
+                                    item.label,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      color: (!isSelected && item.isOwner)
+                                          ? const Color(0xFF1F1200)
+                                          : Colors.white,
+                                      fontSize: item.isOwner ? 6.8.sp : 7.2.sp,
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.0,
                                     ),
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       );
@@ -307,7 +305,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                 ),
                 SizedBox(width: 6.w),
                 _buildGrayPill(
-                  label: 'All speaker',
+                  label: 'All speakers',
                   isSelected: _selectMode == _RecipientSelectMode.allSpeakers,
                   onTap: () {
                     setState(() {
@@ -334,19 +332,19 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
             ),
           ),
 
-          SizedBox(height: 6.h),
+          SizedBox(height: 2.h),
 
           Divider(
             height: 1,
             thickness: 0.5,
-            color: Colors.white.withValues(alpha: 0.07),
+            color: Colors.white.withValues(alpha: 0.08),
           ),
 
-          SizedBox(height: 5.h),
+          SizedBox(height: 4.h),
 
           // Category Tabs directly below divider: Bag | Gift | Special | Noble Club | VIP
           SizedBox(
-            height: 22.h,
+            height: 28.h,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: _giftTabs.length,
@@ -355,37 +353,41 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                 final label = _giftTabs[index];
                 final isActive = _selectedTabIndex == index;
                 return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () {
                     setState(() {
                       _selectedTabIndex = index;
                     });
                   },
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: isActive
-                              ? Colors.white
-                              : Colors.white.withValues(alpha: 0.50),
-                          fontSize: 10.sp,
-                          fontWeight:
-                              isActive ? FontWeight.w500 : FontWeight.w400,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            color: isActive
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.52),
+                            fontSize: 12.5.sp,
+                            fontWeight:
+                                isActive ? FontWeight.w500 : FontWeight.w400,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 2.h),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        width: isActive ? 14.w : 0,
-                        height: 1.8.h,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFF7A45),
-                          borderRadius: BorderRadius.circular(2.r),
+                        SizedBox(height: 2.h),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: isActive ? 16.w : 0,
+                          height: 1.8.h,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFF7A45),
+                            borderRadius: BorderRadius.circular(2.r),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 );
               },
@@ -607,12 +609,13 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
     required VoidCallback onTap,
   }) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 4.h),
+        padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 5.h),
         decoration: BoxDecoration(
           color: isSelected ? const Color(0xFF44444E) : const Color(0xFF26262C),
-          borderRadius: BorderRadius.circular(12.r),
+          borderRadius: BorderRadius.circular(13.r),
           border: Border.all(
             color: isSelected
                 ? const Color(0xFFFF7A45).withValues(alpha: 0.80)
@@ -625,8 +628,8 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
           style: TextStyle(
             fontFamily: 'SF Pro Rounded',
             color:
-                isSelected ? Colors.white : Colors.white.withValues(alpha: 0.72),
-            fontSize: 9.sp,
+                isSelected ? Colors.white : Colors.white.withValues(alpha: 0.78),
+            fontSize: 10.5.sp,
             fontWeight: FontWeight.w400,
           ),
         ),
