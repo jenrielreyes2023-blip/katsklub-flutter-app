@@ -2445,7 +2445,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                           SizedBox(width: 3.w),
                                           Flexible(
                                             child: Text(
-                                              '${msg.giftReceiver!.fullName} received Charm +${msg.charmGained}',
+                                              'Receiver received Charm +${msg.charmGained}',
                                               style: TextStyle(
                                                 fontFamily: 'SF Pro Rounded',
                                                 color: const Color(0xFFFFD166).withValues(alpha: 0.92),
