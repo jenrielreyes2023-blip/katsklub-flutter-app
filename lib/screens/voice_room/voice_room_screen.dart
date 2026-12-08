@@ -2369,94 +2369,103 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                               ),
                               SizedBox(height: 3.h),
 
-                              // 2. Message Bubble (Gift message with indentation + Charm line, or regular message pill)
+                              // 2. Message Bubble (Gift message with indentation + Charm line inside bubble, or regular message pill)
                               if (msg.isGiftMessage)
                                 Padding(
                                   padding: EdgeInsets.only(left: 18.w),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
-                                        decoration: BoxDecoration(
-                                          color: Colors.black.withValues(alpha: 0.44),
-                                          borderRadius: BorderRadius.circular(12.r),
-                                          border: Border.all(
-                                            color: const Color(0xFFFFB800).withValues(alpha: 0.30),
-                                            width: 0.8,
-                                          ),
-                                        ),
-                                        child: RichText(
-                                          text: TextSpan(
-                                            style: TextStyle(
-                                              fontFamily: 'SF Pro Rounded',
-                                              color: Colors.white.withValues(alpha: 0.94),
-                                              fontSize: 11.5.sp,
-                                              fontWeight: FontWeight.w400,
-                                              height: 1.32,
-                                            ),
-                                            children: [
-                                              WidgetSpan(
-                                                alignment: PlaceholderAlignment.middle,
-                                                child: Padding(
-                                                  padding: EdgeInsets.only(right: 4.w),
-                                                  child: CustomIcons.giftBox(
-                                                    color: const Color(0xFFFFB800),
-                                                    size: 12,
-                                                  ),
-                                                ),
-                                              ),
-                                              const TextSpan(text: 'Send '),
-                                              TextSpan(
-                                                text: msg.giftReceiver!.fullName,
-                                                style: const TextStyle(
-                                                  color: Color(0xFFFF85B3),
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                              const TextSpan(text: ' '),
-                                              TextSpan(
-                                                text: '${msg.gift!.name} x${msg.giftQuantity}',
-                                                style: const TextStyle(
-                                                  color: Color(0xFFFFD166),
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                              TextSpan(
-                                                text: ', ${msg.gift!.chatCaption}',
-                                                style: TextStyle(
-                                                  color: Colors.white.withValues(alpha: 0.90),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
+                                  child: Container(
+                                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.44),
+                                      borderRadius: BorderRadius.circular(12.r),
+                                      border: Border.all(
+                                        color: const Color(0xFFFFB800).withValues(alpha: 0.30),
+                                        width: 0.8,
                                       ),
-                                      SizedBox(height: 2.5.h),
-                                      Row(
+                                    ),
+                                    child: IntrinsicWidth(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.stretch,
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Icon(
-                                            Icons.auto_awesome_rounded,
-                                            color: const Color(0xFFFFD166),
-                                            size: 10.5.r,
-                                          ),
-                                          SizedBox(width: 3.w),
-                                          Flexible(
-                                            child: Text(
-                                              'Receiver received Charm +${msg.charmGained}',
+                                          RichText(
+                                            text: TextSpan(
                                               style: TextStyle(
                                                 fontFamily: 'SF Pro Rounded',
-                                                color: const Color(0xFFFFD166).withValues(alpha: 0.92),
-                                                fontSize: 10.sp,
-                                                fontWeight: FontWeight.w600,
+                                                color: Colors.white.withValues(alpha: 0.94),
+                                                fontSize: 11.5.sp,
+                                                fontWeight: FontWeight.w400,
+                                                height: 1.32,
                                               ),
+                                              children: [
+                                                WidgetSpan(
+                                                  alignment: PlaceholderAlignment.middle,
+                                                  child: Padding(
+                                                    padding: EdgeInsets.only(right: 4.w),
+                                                    child: CustomIcons.giftBox(
+                                                      color: const Color(0xFFFFB800),
+                                                      size: 12,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const TextSpan(text: 'Send '),
+                                                TextSpan(
+                                                  text: msg.giftReceiver!.fullName,
+                                                  style: const TextStyle(
+                                                    color: Color(0xFFFF85B3),
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                const TextSpan(text: ' '),
+                                                TextSpan(
+                                                  text: '${msg.gift!.name} x${msg.giftQuantity}',
+                                                  style: const TextStyle(
+                                                    color: Color(0xFFFFD166),
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                TextSpan(
+                                                  text: ', ${msg.gift!.chatCaption}',
+                                                  style: TextStyle(
+                                                    color: Colors.white.withValues(alpha: 0.90),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Container(
+                                            margin: EdgeInsets.symmetric(vertical: 4.5.h),
+                                            height: 0.7,
+                                            color: Colors.white.withValues(alpha: 0.14),
+                                          ),
+                                          RichText(
+                                            text: TextSpan(
+                                              style: TextStyle(
+                                                fontFamily: 'SF Pro Rounded',
+                                                fontSize: 10.5.sp,
+                                                height: 1.25,
+                                              ),
+                                              children: [
+                                                TextSpan(
+                                                  text: 'Receiver received ',
+                                                  style: TextStyle(
+                                                    color: Colors.white.withValues(alpha: 0.88),
+                                                    fontWeight: FontWeight.w400,
+                                                  ),
+                                                ),
+                                                TextSpan(
+                                                  text: 'Charm +${msg.charmGained}',
+                                                  style: const TextStyle(
+                                                    color: Color(0xFFFFD166),
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 )
                               else
