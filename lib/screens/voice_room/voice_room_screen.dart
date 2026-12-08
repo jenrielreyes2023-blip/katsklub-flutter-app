@@ -3390,103 +3390,115 @@ class _SlantedGiftBanner extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 230.w),
-            child: CustomPaint(
-              painter: _SlantedBannerBorderPainter(
-                slant: 14.w,
-                borderColor: const Color(0xFFFFD166).withValues(alpha: 0.45),
-              ),
-              child: ClipPath(
-                clipper: _SlantedBannerClipper(slant: 14.w),
-                child: Container(
-                  padding: EdgeInsets.fromLTRB(10.w, 5.h, 24.w, 5.h),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        const Color(0xFF2E1065).withValues(alpha: 0.92),
-                        const Color(0xFF701A75).withValues(alpha: 0.88),
-                        const Color(0xFF9D174D).withValues(alpha: 0.82),
-                      ],
-                    ),
+          Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.centerRight,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 220.w),
+                child: CustomPaint(
+                  painter: _SlantedBannerBorderPainter(
+                    slant: 14.w,
+                    borderColor: const Color(0xFFFFD166).withValues(alpha: 0.45),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      UserAvatarWithFrame(
-                        avatarUrl: sender?.avatarUrl ?? '',
-                        avatarFrame: sender?.avatarFrame,
-                        radius: 13.r,
-                        preserveLayoutFootprint: true,
-                        border: Border.all(
-                          color: const Color(0xFFFFD166).withValues(alpha: 0.8),
-                          width: 1.0,
-                        ),
-                        initials: senderName.isNotEmpty
-                            ? senderName[0].toUpperCase()
-                            : '?',
-                      ),
-                      SizedBox(width: 6.w),
-                      Flexible(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              senderName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: 'SF Pro Rounded',
-                                color: Colors.white,
-                                fontSize: 10.5.sp,
-                                fontWeight: FontWeight.w800,
-                                height: 1.15,
-                              ),
-                            ),
-                            SizedBox(height: 1.h),
-                            RichText(
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              text: TextSpan(
-                                style: TextStyle(
-                                  fontFamily: 'SF Pro Rounded',
-                                  fontSize: 9.sp,
-                                  height: 1.15,
-                                ),
-                                children: [
-                                  TextSpan(
-                                    text: 'Sent ',
-                                    style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.78),
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text: receiverName,
-                                    style: const TextStyle(
-                                      color: Color(0xFFFFD166),
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                  child: ClipPath(
+                    clipper: _SlantedBannerClipper(slant: 14.w),
+                    child: Container(
+                      // Extra right padding reserves space for the gift icon sitting outside ClipPath
+                      padding: EdgeInsets.fromLTRB(10.w, 5.h, 42.w, 5.h),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            const Color(0xFF2E1065).withValues(alpha: 0.92),
+                            const Color(0xFF701A75).withValues(alpha: 0.88),
+                            const Color(0xFF9D174D).withValues(alpha: 0.82),
                           ],
                         ),
                       ),
-                      SizedBox(width: 7.w),
-                      Text(
-                        gift.emoji,
-                        style: TextStyle(fontSize: 19.sp, height: 1.0),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          UserAvatarWithFrame(
+                            avatarUrl: sender?.avatarUrl ?? '',
+                            avatarFrame: sender?.avatarFrame,
+                            radius: 13.r,
+                            preserveLayoutFootprint: true,
+                            border: Border.all(
+                              color: const Color(0xFFFFD166).withValues(alpha: 0.8),
+                              width: 1.0,
+                            ),
+                            initials: senderName.isNotEmpty
+                                ? senderName[0].toUpperCase()
+                                : '?',
+                          ),
+                          SizedBox(width: 6.w),
+                          Flexible(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  senderName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: Colors.white,
+                                    fontSize: 10.5.sp,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.15,
+                                  ),
+                                ),
+                                SizedBox(height: 1.h),
+                                RichText(
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  text: TextSpan(
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      fontSize: 9.sp,
+                                      height: 1.15,
+                                    ),
+                                    children: [
+                                      TextSpan(
+                                        text: 'Sent ',
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(alpha: 0.78),
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: receiverName,
+                                        style: const TextStyle(
+                                          color: Color(0xFFFFD166),
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
+              // Gift icon rendered OUTSIDE ClipPath so Android Impeller never clips/drops it
+              Positioned(
+                right: 12.w,
+                child: gift.id == 'gift_rose'
+                    ? _RedRoseVectorIcon(size: 24.r)
+                    : Text(
+                        gift.emoji,
+                        style: TextStyle(fontSize: 20.sp),
+                      ),
+              ),
+            ],
           ),
           // Popping combo multiplier right beside the slanted edge (x1, x2, x3...)
           SizedBox(width: 4.w),
@@ -3867,6 +3879,117 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
       },
     );
   }
+}
+
+/// Crisp vector Red Rose icon drawn on Canvas (never drops out on Android Impeller).
+class _RedRoseVectorIcon extends StatelessWidget {
+  const _RedRoseVectorIcon({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _RedRoseVectorPainter(),
+      ),
+    );
+  }
+}
+
+class _RedRoseVectorPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // Emerald green stem
+    final stemPaint = Paint()
+      ..color = const Color(0xFF16A34A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.085
+      ..strokeCap = StrokeCap.round;
+    final stemPath = Path()
+      ..moveTo(w * 0.50, h * 0.55)
+      ..quadraticBezierTo(w * 0.48, h * 0.76, w * 0.42, h * 0.94);
+    canvas.drawPath(stemPath, stemPaint);
+
+    // Right leaf
+    final leafPaint = Paint()
+      ..color = const Color(0xFF22C55E)
+      ..style = PaintingStyle.fill;
+    final rightLeaf = Path()
+      ..moveTo(w * 0.49, h * 0.72)
+      ..quadraticBezierTo(w * 0.76, h * 0.62, w * 0.78, h * 0.76)
+      ..quadraticBezierTo(w * 0.63, h * 0.84, w * 0.49, h * 0.72)
+      ..close();
+    canvas.drawPath(rightLeaf, leafPaint);
+
+    // Left leaf
+    final leftLeaf = Path()
+      ..moveTo(w * 0.47, h * 0.76)
+      ..quadraticBezierTo(w * 0.24, h * 0.68, w * 0.22, h * 0.80)
+      ..quadraticBezierTo(w * 0.35, h * 0.86, w * 0.47, h * 0.76)
+      ..close();
+    canvas.drawPath(leftLeaf, leafPaint);
+
+    // Outer crimson rose petals
+    final outerPetalPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFFFF3B6B), Color(0xFFBE123C)],
+      ).createShader(Rect.fromLTWH(w * 0.16, h * 0.08, w * 0.68, h * 0.54));
+
+    // Left outer petal
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(w * 0.36, h * 0.35), width: w * 0.38, height: h * 0.42),
+      outerPetalPaint,
+    );
+    // Right outer petal
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(w * 0.64, h * 0.35), width: w * 0.38, height: h * 0.42),
+      outerPetalPaint,
+    );
+    // Center cup petal
+    final centerCupPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFF5C8A), Color(0xFFE11D48)],
+      ).createShader(Rect.fromLTWH(w * 0.25, h * 0.10, w * 0.50, h * 0.48));
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(w * 0.50, h * 0.33), width: w * 0.46, height: h * 0.44),
+      centerCupPaint,
+    );
+
+    // Inner deep rose swirl highlight
+    final swirlPaint = Paint()
+      ..color = const Color(0xFFFFB3C6).withValues(alpha: 0.75)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.05
+      ..strokeCap = StrokeCap.round;
+    final swirl = Path()
+      ..moveTo(w * 0.42, h * 0.26)
+      ..quadraticBezierTo(w * 0.52, h * 0.18, w * 0.60, h * 0.28)
+      ..quadraticBezierTo(w * 0.58, h * 0.38, w * 0.46, h * 0.36);
+    canvas.drawPath(swirl, swirlPaint);
+
+    // Small green calyx at base of bloom
+    final calyxPaint = Paint()
+      ..color = const Color(0xFF15803D)
+      ..style = PaintingStyle.fill;
+    final calyx = Path()
+      ..moveTo(w * 0.36, h * 0.50)
+      ..quadraticBezierTo(w * 0.50, h * 0.62, w * 0.64, h * 0.50)
+      ..quadraticBezierTo(w * 0.50, h * 0.55, w * 0.36, h * 0.50)
+      ..close();
+    canvas.drawPath(calyx, calyxPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _SlantedBannerClipper extends CustomClipper<Path> {
