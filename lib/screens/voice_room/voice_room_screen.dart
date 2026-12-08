@@ -2138,15 +2138,22 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
                 // Live Floating Chat Stream (Directly under seats 5, 6, 7, 8)
                 Expanded(
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      RepaintBoundary(
-                        child: Container(
-                          margin: EdgeInsets.symmetric(horizontal: 14.w),
-                    child: ListView.builder(
-                      controller: _chatScrollController,
-                      padding: EdgeInsets.only(top: 2.h, bottom: 4.h),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF212227),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(16.r),
+                      ),
+                    ),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        RepaintBoundary(
+                          child: Container(
+                            margin: EdgeInsets.symmetric(horizontal: 14.w),
+                            child: ListView.builder(
+                              controller: _chatScrollController,
+                              padding: EdgeInsets.only(top: 8.h, bottom: 4.h),
                       itemCount: controller.messages.length,
                       itemBuilder: (context, index) {
                         final msg = controller.messages[index];
@@ -2545,10 +2552,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     ],
                   ),
                 ),
+                ),
 
-                SizedBox(height: 10.h),
-
-                // WePlay Bottom Action Bar (All Icons Wrapped in Glassmorphic Pills)
+                // WePlay Bottom Action Bar (Blended with #212227 Chat Area)
                 Container(
                   padding: EdgeInsets.only(
                     left: 8.w,
@@ -2556,16 +2562,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     top: 6.h,
                     bottom: 6.h,
                   ),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        Colors.black.withValues(alpha: 0.5),
-                      ],
-                    ),
-                  ),
+                  color: const Color(0xFF212227),
                   child: Row(
                     children: [
                       // 1. Speaker Pill Button (Audio Output)

@@ -155,7 +155,7 @@ class VoiceSeatWidget extends StatelessWidget {
                   height: avatarSize,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: const Color(0xFF181A20).withValues(alpha: 0.7),
+                    color: const Color(0xFF26272C),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.1),
                       width: 1.0,
@@ -175,7 +175,7 @@ class VoiceSeatWidget extends StatelessWidget {
                   height: avatarSize,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: const Color(0xFF181A20).withValues(alpha: 0.7),
+                    color: const Color(0xFF26272C),
                     border: Border.all(
                       color: const Color(0xFFE2C488).withValues(alpha: 0.45),
                       width: 1.2,
