@@ -2564,7 +2564,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   ),
                 ),
 
-                // Sleek Bottom Action Bar (#212227 circles & input pill matching message bubbles)
+                // Sleek Bottom Action Bar (#212227 circles & input pill matching chat bubbles)
                 Container(
                   padding: EdgeInsets.only(
                     left: 8.w,
