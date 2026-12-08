@@ -42,6 +42,7 @@ class VoiceRoomGiftSheet extends StatefulWidget {
   }) {
     return showGeneralDialog<void>(
       context: context,
+      useRootNavigator: false,
       barrierDismissible: true,
       barrierLabel: 'VoiceRoomGiftSheet',
       barrierColor: Colors.transparent,
@@ -607,7 +608,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                             style: TextStyle(
                               fontFamily: 'SF Pro Rounded',
                               color: Colors.white,
-                              fontSize: 10.5.sp,
+                              fontSize: 11.sp,
                               fontWeight: FontWeight.w400,
                             ),
                           ),
@@ -669,7 +670,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                               color: _isPrivate
                                   ? Colors.white
                                   : Colors.white.withValues(alpha: 0.65),
-                              fontSize: 9.5.sp,
+                              fontSize: 10.sp,
                               fontWeight: FontWeight.w400,
                             ),
                           ),
@@ -719,7 +720,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                   style: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     color: Colors.white,
-                                    fontSize: 9.5.sp,
+                                    fontSize: 10.sp,
                                     fontWeight: FontWeight.w400,
                                   ),
                                 ),
@@ -729,7 +730,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                       ? Icons.keyboard_arrow_down_rounded
                                       : Icons.keyboard_arrow_up_rounded,
                                   color: Colors.white.withValues(alpha: 0.78),
-                                  size: 11.r,
+                                  size: 11.5.r,
                                 ),
                               ],
                             ),
@@ -748,7 +749,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                               style: TextStyle(
                                 fontFamily: 'SF Pro Rounded',
                                 color: Colors.white,
-                                fontSize: 9.5.sp,
+                                fontSize: 10.sp,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
