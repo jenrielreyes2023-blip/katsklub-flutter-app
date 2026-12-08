@@ -2151,7 +2151,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                               Colors.white,
                               Colors.white,
                             ],
-                            stops: [0.0, 0.14, 1.0],
+                            stops: [0.0, 0.08, 1.0],
                           ).createShader(bounds);
                         },
                         blendMode: BlendMode.dstIn,
@@ -2160,7 +2160,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             margin: EdgeInsets.symmetric(horizontal: 14.w),
                             child: ListView.builder(
                               controller: _chatScrollController,
-                              padding: EdgeInsets.only(top: 12.h, bottom: 4.h),
+                              padding: EdgeInsets.only(top: 24.h, bottom: 4.h),
                       itemCount: controller.messages.length,
                       itemBuilder: (context, index) {
                         final msg = controller.messages[index];
@@ -2564,13 +2564,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   ),
                 ),
 
-                // WePlay Bottom Action Bar (Seamless over #212227 lower gradient)
+                // Sleek Bottom Action Bar (#212227 circles & input pill matching message bubbles)
                 Container(
                   padding: EdgeInsets.only(
                     left: 8.w,
                     right: 8.w,
-                    top: 6.h,
-                    bottom: 6.h,
+                    top: 4.h,
+                    bottom: 5.h,
                   ),
                   child: Row(
                     children: [
@@ -2582,25 +2582,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           _toggleSpeaker();
                         },
                         child: Container(
-                          width: 28.r,
-                          height: 28.r,
-                          decoration: BoxDecoration(
-                            color: _isSpeakerMuted
-                                ? const Color(0xFFEF4444).withValues(alpha: 0.18)
-                                : Colors.white.withValues(alpha: 0.1),
+                          width: 26.r,
+                          height: 26.r,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF212227),
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: _isSpeakerMuted
-                                  ? const Color(0xFFEF4444).withValues(alpha: 0.4)
-                                  : Colors.white.withValues(alpha: 0.14),
-                              width: 0.7,
-                            ),
                           ),
                           alignment: Alignment.center,
                           child: Icon(
                             _isSpeakerMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                             color: _isSpeakerMuted ? const Color(0xFFEF4444) : Colors.white,
-                            size: 17.r,
+                            size: 14.5.r,
                           ),
                         ),
                       ),
@@ -2629,35 +2621,23 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           }
                         },
                         child: Container(
-                          width: 28.r,
-                          height: 28.r,
-                          decoration: BoxDecoration(
-                            color: controller.isOnMic && controller.isMuted
-                                ? const Color(0xFFEF4444).withValues(alpha: 0.18)
-                                : (controller.isOnMic
-                                    ? const Color(0xFF10B981).withValues(alpha: 0.18)
-                                    : Colors.white.withValues(alpha: 0.1)),
+                          width: 26.r,
+                          height: 26.r,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF212227),
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: controller.isOnMic && controller.isMuted
-                                  ? const Color(0xFFEF4444).withValues(alpha: 0.4)
-                                  : (controller.isOnMic
-                                      ? const Color(0xFF10B981).withValues(alpha: 0.4)
-                                      : Colors.white.withValues(alpha: 0.14)),
-                              width: 0.7,
-                            ),
                           ),
                           alignment: Alignment.center,
                           child: controller.isOnMic && controller.isMuted
                               ? CustomIcons.micOffParty(
                                   color: const Color(0xFFEF4444),
-                                  size: 17.r,
+                                  size: 14.5.r,
                                 )
                               : CustomIcons.micParty(
                                   color: controller.isOnMic
                                       ? const Color(0xFF10B981)
                                       : Colors.white,
-                                  size: 17.r,
+                                  size: 14.5.r,
                                 ),
                         ),
                       ),
@@ -2671,15 +2651,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             _showChatInputSheet();
                           },
                           child: Container(
-                            height: 28.r,
+                            height: 26.r,
                             padding: EdgeInsets.symmetric(horizontal: 10.w),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(14.r),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.14),
-                                width: 0.7,
-                              ),
+                              color: const Color(0xFF212227),
+                              borderRadius: BorderRadius.circular(13.r),
                             ),
                             alignment: Alignment.centerLeft,
                             child: Row(
@@ -2688,7 +2664,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                   'Type...',
                                   style: TextStyle(
                                     color: Colors.white38,
-                                    fontSize: 10.5.sp,
+                                    fontSize: 10.sp,
                                     fontWeight: FontWeight.w400,
                                   ),
                                 ),
@@ -2707,21 +2683,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           _showQuickEmojiSheet();
                         },
                         child: Container(
-                          width: 28.r,
-                          height: 28.r,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.1),
+                          width: 26.r,
+                          height: 26.r,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF212227),
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.14),
-                              width: 0.7,
-                            ),
                           ),
                           alignment: Alignment.center,
                           child: Icon(
                             Icons.sentiment_satisfied_alt_rounded,
                             color: Colors.white,
-                            size: 17.5.r,
+                            size: 15.r,
                           ),
                         ),
                       ),
@@ -2735,20 +2707,16 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           VoiceRoomGiftSheet.show(context, room: room);
                         },
                         child: Container(
-                          width: 28.r,
-                          height: 28.r,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFF7A45).withValues(alpha: 0.18),
+                          width: 26.r,
+                          height: 26.r,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF212227),
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFFFF7A45).withValues(alpha: 0.35),
-                              width: 0.7,
-                            ),
                           ),
                           alignment: Alignment.center,
                           child: CustomIcons.giftBox(
                             color: const Color(0xFFFF7A45),
-                            size: 17.r,
+                            size: 14.5.r,
                           ),
                         ),
                       ),
@@ -2762,20 +2730,16 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           _showVoiceEffectsSheet();
                         },
                         child: Container(
-                          width: 28.r,
-                          height: 28.r,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFA78BFA).withValues(alpha: 0.18),
+                          width: 26.r,
+                          height: 26.r,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF212227),
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: const Color(0xFFA78BFA).withValues(alpha: 0.35),
-                              width: 0.7,
-                            ),
                           ),
                           alignment: Alignment.center,
                           child: CustomIcons.sparkles(
                             color: const Color(0xFFA78BFA),
-                            size: 17.r,
+                            size: 14.5.r,
                           ),
                         ),
                       ),
@@ -2789,25 +2753,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           _showRoomToolsSheet(context, room, controller);
                         },
                         child: Container(
-                          width: 28.r,
-                          height: 28.r,
-                          decoration: BoxDecoration(
-                            color: controller.isMusicEnabled
-                                ? const Color(0xFFFF7A45).withValues(alpha: 0.22)
-                                : Colors.white.withValues(alpha: 0.1),
+                          width: 26.r,
+                          height: 26.r,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF212227),
                             shape: BoxShape.circle,
-                            border: Border.all(
-                              color: controller.isMusicEnabled
-                                  ? const Color(0xFFFF7A45).withValues(alpha: 0.5)
-                                  : Colors.white.withValues(alpha: 0.14),
-                              width: 0.7,
-                            ),
                           ),
                           alignment: Alignment.center,
                           child: Icon(
                             Icons.grid_view_rounded,
                             color: controller.isMusicEnabled ? const Color(0xFFFF7A45) : Colors.white,
-                            size: 16.5.r,
+                            size: 14.r,
                           ),
                         ),
                       ),
