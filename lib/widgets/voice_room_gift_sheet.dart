@@ -93,12 +93,6 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
 
     if (mounted) {
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Sent ${_selectedGift.name} to ${_selectedReceiver.fullName}!'),
-          backgroundColor: const Color(0xFF10B981),
-        ),
-      );
     }
   }
 
