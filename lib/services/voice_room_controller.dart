@@ -1974,9 +1974,11 @@ class VoiceRoomController extends ChangeNotifier {
     // Play immediately on sender's screen for zero-latency instant feedback
     _playGiftAnimation(gift, sender, receiver);
 
-    // Optimistically update sender's Room Guard points immediately
-    final optimisticCharm = (totalCost / 5).floor().clamp(1, 999999);
-    _applyOptimisticGuard(sender, optimisticCharm);
+    // Optimistically update sender's Room Guard points ONLY for Gold gifts (100+ coins per unit)
+    if (gift.coins >= 100) {
+      final optimisticCharm = (totalCost / 5).floor().clamp(1, 999999);
+      _applyOptimisticGuard(sender, optimisticCharm);
+    }
 
     // Add gift bubble to public room chat unless sent privately
     if (!isPrivate) {
@@ -2035,6 +2037,58 @@ class VoiceRoomController extends ChangeNotifier {
   void maximize() {
     _isMinimized = false;
     notifyListeners();
+  }
+
+  Future<List<VoiceRoomGuard>> fetchRoomGuards(int roomId, {String period = 'total'}) async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.get(
+        ApiConfig.uri('/api/voice-rooms/$roomId/guards?period=$period'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true && data['guards'] is List) {
+          return _parseGuards(data['guards']);
+        }
+      }
+    } catch (e) {
+      debugPrint('[VoiceRoomController] fetchRoomGuards($period) error: $e');
+    }
+    return const [];
+  }
+
+  Future<List<VoiceRoomUser>> fetchRoomFans(int roomId) async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.get(
+        ApiConfig.uri('/api/voice-rooms/$roomId/fans'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true && data['fans'] is List) {
+          final fans = (data['fans'] as List)
+              .whereType<Map>()
+              .map((u) => VoiceRoomUser.fromJson(Map<String, dynamic>.from(u)))
+              .toList();
+          if (_currentRoom != null && _currentRoom!.id == roomId) {
+            _currentRoom = _currentRoom!.copyWith(fansCount: fans.length);
+            notifyListeners();
+          }
+          return fans;
+        }
+      }
+    } catch (e) {
+      debugPrint('[VoiceRoomController] fetchRoomFans error: $e');
+    }
+    return const [];
   }
 
   List<VoiceRoomGuard> _parseGuards(dynamic raw) {

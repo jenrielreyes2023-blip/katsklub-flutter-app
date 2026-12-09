@@ -4013,12 +4013,58 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
   final TextEditingController _searchController = TextEditingController();
   late int _selectedTabIndex; // 0: Online, 1: Guard, 2: Fans
   int _selectedFilterIndex = 0; // 0: All members, 1: VIP, 2: My Friends
+  int _selectedGuardPeriodIndex = 2; // 0: Daily, 1: Weekly, 2: Total
   String _searchQuery = '';
+
+  List<VoiceRoomGuard>? _periodGuards;
+  bool _isLoadingGuards = false;
+  List<VoiceRoomUser>? _fans;
+  bool _isLoadingFans = false;
 
   @override
   void initState() {
     super.initState();
     _selectedTabIndex = widget.initialTabIndex.clamp(0, 2);
+    _loadFans();
+  }
+
+  Future<void> _loadGuardsForPeriod(int periodIndex) async {
+    final roomId = (widget.controller.currentRoom ?? widget.initialRoom).id;
+    if (periodIndex == 2) {
+      if (mounted) {
+        setState(() {
+          _periodGuards = null;
+          _isLoadingGuards = false;
+        });
+      }
+      return;
+    }
+    final period = periodIndex == 0 ? 'daily' : 'weekly';
+    if (mounted) {
+      setState(() => _isLoadingGuards = true);
+    }
+    final fetched = await widget.controller.fetchRoomGuards(roomId, period: period);
+    if (mounted && _selectedGuardPeriodIndex == periodIndex) {
+      setState(() {
+        _periodGuards = fetched;
+        _isLoadingGuards = false;
+      });
+    }
+  }
+
+  Future<void> _loadFans() async {
+    if (_isLoadingFans) return;
+    final roomId = (widget.controller.currentRoom ?? widget.initialRoom).id;
+    if (mounted) {
+      setState(() => _isLoadingFans = true);
+    }
+    final fetched = await widget.controller.fetchRoomFans(roomId);
+    if (mounted) {
+      setState(() {
+        _fans = fetched;
+        _isLoadingFans = false;
+      });
+    }
   }
 
   @override
@@ -4203,6 +4249,9 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                       SizedBox(width: 16.w),
                       _buildTabItem(
                         label: 'Fans',
+                        count: _fans != null
+                            ? _fans!.length
+                            : (liveRoom.fansCount > 0 ? liveRoom.fansCount : null),
                         index: 2,
                         accentColor: accentColor,
                       ),
@@ -4238,8 +4287,8 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                   child: _selectedTabIndex == 0
                       ? _buildOnlineTab(sheetCtx, liveRoom, allMembers, accentColor)
                       : (_selectedTabIndex == 1
-                          ? _buildGuardTab(sheetCtx, liveRoom)
-                          : _buildFansTab()),
+                          ? _buildGuardTab(sheetCtx, liveRoom, accentColor)
+                          : _buildFansTab(sheetCtx, liveRoom)),
                 ),
               ],
             ),
@@ -4346,7 +4395,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
       children: [
         // Search Bar
         Container(
-          height: 28.h,
+          height: 30.h,
           padding: EdgeInsets.symmetric(horizontal: 10.w),
           decoration: BoxDecoration(
             color: _cardBg,
@@ -4357,7 +4406,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
               Icon(
                 Icons.search_rounded,
                 color: _secondaryText,
-                size: 13.r,
+                size: 14.r,
               ),
               SizedBox(width: 6.w),
               Expanded(
@@ -4367,7 +4416,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: Colors.white,
-                    fontSize: 10.sp,
+                    fontSize: 11.sp,
                     fontWeight: FontWeight.w400,
                   ),
                   cursorColor: accentColor,
@@ -4379,7 +4428,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                     hintStyle: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: _secondaryText,
-                      fontSize: 10.sp,
+                      fontSize: 11.sp,
                       fontWeight: FontWeight.w400,
                     ),
                   ),
@@ -4578,30 +4627,17 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
 
   Widget _buildFilterPill(String label, int index, Color accentColor) {
     final isActive = _selectedFilterIndex == index;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return _HoverableFilterPill(
+      label: label,
+      isActive: isActive,
+      accentColor: accentColor,
+      inactiveBg: _cardBg,
+      inactiveText: _secondaryText,
       onTap: () {
         if (_selectedFilterIndex != index) {
           setState(() => _selectedFilterIndex = index);
         }
       },
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
-        decoration: BoxDecoration(
-          color: isActive ? accentColor : _cardBg,
-          borderRadius: BorderRadius.circular(12.r),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontFamily: 'SF Pro Rounded',
-            color: isActive ? Colors.white : _secondaryText,
-            fontSize: 9.sp,
-            fontWeight: isActive ? FontWeight.w500 : FontWeight.w400,
-            height: 1.0,
-          ),
-        ),
-      ),
     );
   }
 
@@ -4625,132 +4661,197 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     );
   }
 
-  Widget _buildGuardTab(BuildContext sheetCtx, VoiceRoom liveRoom) {
-    final guards = liveRoom.guards;
+  Widget _buildGuardTab(
+    BuildContext sheetCtx,
+    VoiceRoom liveRoom,
+    Color accentColor,
+  ) {
+    final guards = _selectedGuardPeriodIndex == 2
+        ? liveRoom.guards
+        : (_periodGuards ?? const <VoiceRoomGuard>[]);
     final totalRoomGuard = guards.fold<int>(0, (sum, g) => sum + g.guardPoints);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Guard Period Pills: Daily | Weekly | Total
+        Row(
+          children: [
+            _HoverableFilterPill(
+              label: 'Daily',
+              isActive: _selectedGuardPeriodIndex == 0,
+              accentColor: accentColor,
+              inactiveBg: _cardBg,
+              inactiveText: _secondaryText,
+              onTap: () {
+                if (_selectedGuardPeriodIndex != 0) {
+                  setState(() => _selectedGuardPeriodIndex = 0);
+                  _loadGuardsForPeriod(0);
+                }
+              },
+            ),
+            SizedBox(width: 6.w),
+            _HoverableFilterPill(
+              label: 'Weekly',
+              isActive: _selectedGuardPeriodIndex == 1,
+              accentColor: accentColor,
+              inactiveBg: _cardBg,
+              inactiveText: _secondaryText,
+              onTap: () {
+                if (_selectedGuardPeriodIndex != 1) {
+                  setState(() => _selectedGuardPeriodIndex = 1);
+                  _loadGuardsForPeriod(1);
+                }
+              },
+            ),
+            SizedBox(width: 6.w),
+            _HoverableFilterPill(
+              label: 'Total',
+              isActive: _selectedGuardPeriodIndex == 2,
+              accentColor: accentColor,
+              inactiveBg: _cardBg,
+              inactiveText: _secondaryText,
+              onTap: () {
+                if (_selectedGuardPeriodIndex != 2) {
+                  setState(() => _selectedGuardPeriodIndex = 2);
+                  _loadGuardsForPeriod(2);
+                }
+              },
+            ),
+          ],
+        ),
+        SizedBox(height: 8.h),
         Expanded(
-          child: guards.isEmpty
+          child: _isLoadingGuards
               ? Center(
-                  child: Text(
-                    'No Room Guards yet. Send a gift to be #1!',
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      color: _secondaryText,
-                      fontSize: 10.sp,
-                      fontWeight: FontWeight.w400,
+                  child: SizedBox(
+                    width: 18.r,
+                    height: 18.r,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: accentColor,
                     ),
                   ),
                 )
-              : ListView.separated(
-                  padding: EdgeInsets.zero,
-                  itemCount: guards.length,
-                  separatorBuilder: (_, __) => SizedBox(height: 5.h),
-                  itemBuilder: (_, index) {
-                    final guard = guards[index];
-                    final u = guard.user;
-                    final rank = index + 1;
-                    final rankColor = rank == 1
-                        ? const Color(0xFFFFD166)
-                        : (rank == 2
-                            ? const Color(0xFFCBD5E1)
-                            : (rank == 3 ? const Color(0xFFF59E0B) : _secondaryText));
-
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
-                      child: Container(
-                        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
-                        decoration: BoxDecoration(
-                          color: _cardBg,
-                          borderRadius: BorderRadius.circular(10.r),
+              : (guards.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No Room Guards yet. Send a Gold gift (100+ coins) to join!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          color: _secondaryText,
+                          fontSize: 10.sp,
+                          fontWeight: FontWeight.w400,
                         ),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 18.w,
-                              child: Text(
-                                '$rank',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontFamily: 'SF Pro Rounded',
-                                  color: rankColor,
-                                  fontSize: 9.5.sp,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: EdgeInsets.zero,
+                      itemCount: guards.length,
+                      separatorBuilder: (_, __) => SizedBox(height: 5.h),
+                      itemBuilder: (_, index) {
+                        final guard = guards[index];
+                        final u = guard.user;
+                        final rank = index + 1;
+                        final rankColor = rank == 1
+                            ? const Color(0xFFFFD166)
+                            : (rank == 2
+                                ? const Color(0xFFCBD5E1)
+                                : (rank == 3 ? const Color(0xFFF59E0B) : _secondaryText));
+
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
+                          child: Container(
+                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
+                            decoration: BoxDecoration(
+                              color: _cardBg,
+                              borderRadius: BorderRadius.circular(10.r),
                             ),
-                            SizedBox(width: 6.w),
-                            UserAvatarWithFrame(
-                              avatarUrl: u.avatarUrl,
-                              avatarFrame: u.avatarFrame,
-                              radius: 15.r,
-                              preserveLayoutFootprint: true,
-                              initials: u.fullName.isNotEmpty
-                                  ? u.fullName[0].toUpperCase()
-                                  : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
-                            ),
-                            SizedBox(width: 8.w),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    u.fullName.isNotEmpty ? u.fullName : u.username,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontFamily: 'SF Pro Rounded',
-                                      color: Colors.white,
-                                      fontSize: 10.5.sp,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                  Text(
-                                    '@${u.username}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontFamily: 'SF Pro Rounded',
-                                      color: _secondaryText,
-                                      fontSize: 8.5.sp,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            SizedBox(width: 6.w),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                            child: Row(
                               children: [
-                                Icon(
-                                  Icons.shield_rounded,
-                                  color: rankColor,
-                                  size: 10.r,
-                                ),
-                                SizedBox(width: 2.5.w),
-                                Text(
-                                  widget.formatGuardPoints(guard.guardPoints),
-                                  style: TextStyle(
-                                    fontFamily: 'SF Pro Rounded',
-                                    color: rank <= 3 ? rankColor : Colors.white70,
-                                    fontSize: 9.sp,
-                                    fontWeight: FontWeight.w500,
+                                SizedBox(
+                                  width: 18.w,
+                                  child: Text(
+                                    '$rank',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      color: rankColor,
+                                      fontSize: 9.5.sp,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
+                                ),
+                                SizedBox(width: 6.w),
+                                UserAvatarWithFrame(
+                                  avatarUrl: u.avatarUrl,
+                                  avatarFrame: u.avatarFrame,
+                                  radius: 15.r,
+                                  preserveLayoutFootprint: true,
+                                  initials: u.fullName.isNotEmpty
+                                      ? u.fullName[0].toUpperCase()
+                                      : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
+                                ),
+                                SizedBox(width: 8.w),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        u.fullName.isNotEmpty ? u.fullName : u.username,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'SF Pro Rounded',
+                                          color: Colors.white,
+                                          fontSize: 10.5.sp,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      Text(
+                                        '@${u.username}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: 'SF Pro Rounded',
+                                          color: _secondaryText,
+                                          fontSize: 8.5.sp,
+                                          fontWeight: FontWeight.w400,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                SizedBox(width: 6.w),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.shield_rounded,
+                                      color: rankColor,
+                                      size: 10.r,
+                                    ),
+                                    SizedBox(width: 2.5.w),
+                                    Text(
+                                      widget.formatGuardPoints(guard.guardPoints),
+                                      style: TextStyle(
+                                        fontFamily: 'SF Pro Rounded',
+                                        color: rank <= 3 ? rankColor : Colors.white70,
+                                        fontSize: 9.sp,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                          ),
+                        );
+                      },
+                    )),
         ),
         SizedBox(height: 8.h),
         Row(
@@ -4772,7 +4873,9 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
             ),
             SizedBox(width: 4.w),
             Text(
-              'Total Guard',
+              _selectedGuardPeriodIndex == 0
+                  ? 'Daily Guard'
+                  : (_selectedGuardPeriodIndex == 1 ? 'Weekly Guard' : 'Total Guard'),
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: _secondaryText,
@@ -4814,15 +4917,170 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     );
   }
 
-  Widget _buildFansTab() {
-    return Center(
-      child: Text(
-        'No fans list available yet',
-        style: TextStyle(
-          fontFamily: 'SF Pro Rounded',
-          color: _secondaryText,
-          fontSize: 10.sp,
-          fontWeight: FontWeight.w400,
+  Widget _buildFansTab(BuildContext sheetCtx, VoiceRoom liveRoom) {
+    if (_isLoadingFans && _fans == null) {
+      return const Center(
+        child: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: Color(0xFFFF7A45),
+          ),
+        ),
+      );
+    }
+
+    final fans = _fans ?? const <VoiceRoomUser>[];
+    if (fans.isEmpty) {
+      return Center(
+        child: Text(
+          'No followers yet',
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            color: _secondaryText,
+            fontSize: 10.sp,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: EdgeInsets.zero,
+      itemCount: fans.length,
+      separatorBuilder: (_, __) => SizedBox(height: 5.h),
+      itemBuilder: (_, index) {
+        final u = fans[index];
+        final showCharmBadge =
+            u.charmPoints > 0 || (u.explicitCharmLevel != null && u.explicitCharmLevel! > 0);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
+            decoration: BoxDecoration(
+              color: _cardBg,
+              borderRadius: BorderRadius.circular(10.r),
+            ),
+            child: Row(
+              children: [
+                UserAvatarWithFrame(
+                  avatarUrl: u.avatarUrl,
+                  avatarFrame: u.avatarFrame,
+                  radius: 15.r,
+                  preserveLayoutFootprint: true,
+                  initials: u.fullName.isNotEmpty
+                      ? u.fullName[0].toUpperCase()
+                      : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
+                ),
+                SizedBox(width: 8.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        u.fullName.isNotEmpty ? u.fullName : u.username,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          color: Colors.white,
+                          fontSize: 10.5.sp,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      SizedBox(height: 2.h),
+                      Row(
+                        children: [
+                          if (showCharmBadge) ...[
+                            Image.asset(
+                              u.charmBadgeAsset,
+                              height: 11.h,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                            SizedBox(width: 4.w),
+                          ],
+                          Flexible(
+                            child: Text(
+                              '@${u.username}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: _secondaryText,
+                                fontSize: 8.5.sp,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HoverableFilterPill extends StatefulWidget {
+  const _HoverableFilterPill({
+    required this.label,
+    required this.isActive,
+    required this.accentColor,
+    required this.inactiveBg,
+    required this.inactiveText,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isActive;
+  final Color accentColor;
+  final Color inactiveBg;
+  final Color inactiveText;
+  final VoidCallback onTap;
+
+  @override
+  State<_HoverableFilterPill> createState() => _HoverableFilterPillState();
+}
+
+class _HoverableFilterPillState extends State<_HoverableFilterPill> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final emphasized = widget.isActive || _isHovered;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 11.w, vertical: 6.h),
+          decoration: BoxDecoration(
+            color: widget.isActive ? widget.accentColor : widget.inactiveBg,
+            borderRadius: BorderRadius.circular(14.r),
+          ),
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              fontFamily: 'SF Pro Rounded',
+              color: widget.isActive
+                  ? Colors.white
+                  : (_isHovered ? Colors.white.withValues(alpha: 0.9) : widget.inactiveText),
+              fontSize: 10.5.sp,
+              fontWeight: emphasized ? FontWeight.w700 : FontWeight.w400,
+              height: 1.0,
+            ),
+          ),
         ),
       ),
     );

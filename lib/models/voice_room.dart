@@ -207,6 +207,7 @@ class VoiceRoom {
   List<VoiceRoomUser> get admins => _admins ?? const [];
   final List<VoiceRoomGuard>? _guards;
   List<VoiceRoomGuard> get guards => _guards ?? const [];
+  final int fansCount;
   final List<VoiceSeat> seats;
   int audienceCount;
 
@@ -230,6 +231,7 @@ class VoiceRoom {
     required this.host,
     List<VoiceRoomUser>? admins,
     List<VoiceRoomGuard>? guards,
+    this.fansCount = 0,
     required this.seats,
     this.audienceCount = 0,
   })  : _isHostInRoom = isHostInRoom ?? true,
@@ -296,6 +298,7 @@ class VoiceRoom {
     VoiceRoomUser? host,
     List<VoiceRoomUser>? admins,
     List<VoiceRoomGuard>? guards,
+    int? fansCount,
     List<VoiceSeat>? seats,
     int? audienceCount,
   }) {
@@ -319,6 +322,7 @@ class VoiceRoom {
       host: host ?? this.host,
       admins: admins ?? _admins ?? const [],
       guards: guards ?? _guards ?? const [],
+      fansCount: fansCount ?? this.fansCount,
       seats: seats ?? this.seats,
       audienceCount: audienceCount ?? this.audienceCount,
     );
@@ -406,6 +410,9 @@ class VoiceRoom {
       host: parsedHost,
       admins: parsedAdmins,
       guards: parsedGuards,
+      fansCount: json['fansCount'] is int
+          ? json['fansCount']
+          : int.tryParse((json['fansCount'] ?? json['fans_count'] ?? '0').toString()) ?? 0,
       seats: parsedSeats,
       audienceCount: json['audienceCount'] is int ? json['audienceCount'] : 0,
     );
