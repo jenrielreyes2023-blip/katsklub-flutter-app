@@ -12,6 +12,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
 import 'edit_voice_room_screen.dart';
+import '../user_profile_screen.dart';
 import '../../config/api_config.dart';
 import '../../models/remote_theme_config.dart';
 import '../../models/user.dart';
@@ -4135,39 +4136,15 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     return entries;
   }
 
-  void _openProfileCard(
-    BuildContext sheetCtx,
-    VoiceRoom liveRoom,
-    VoiceRoomUser user, {
-    bool isMuted = false,
-  }) {
-    final myId = widget.controller.currentUser?.id?.toString();
-    final isMe = myId != null && user.id.toString() == myId;
-    final isOwner = liveRoom.host.id.toString() == user.id.toString();
-    final isAdmin = liveRoom.admins.any((a) => a.id.toString() == user.id.toString());
-
-    Navigator.of(sheetCtx).pop();
-    VoiceRoomProfileCard.show(
-      widget.parentContext,
-      user: user,
-      isRoomOwner: isOwner,
-      isRoomAdmin: isAdmin,
-      isMe: isMe,
-      isMuted: isMe ? widget.controller.isMuted : isMuted,
-      onFlirt: isMe ? null : () => widget.controller.sendFlirt(user),
-      onSendGift: isMe
-          ? null
-          : () => VoiceRoomGiftSheet.show(
-                widget.parentContext,
-                room: liveRoom,
-                initialReceiver: user,
-              ),
-      onToggleMute: isMe && widget.controller.isOnMic
-          ? () => widget.controller.toggleMute()
-          : null,
-      onLeaveSeat: isMe && widget.controller.isSeated
-          ? () => widget.controller.leaveSeat()
-          : null,
+  void _openUserProfile(BuildContext sheetCtx, VoiceRoomUser user) {
+    final username = user.username.trim();
+    if (username.isEmpty) return;
+    // Push directly to full profile WITHOUT popping the bottom sheet so pressing
+    // Back returns directly to this open bottom sheet on the same tab.
+    Navigator.of(sheetCtx).push(
+      MaterialPageRoute<void>(
+        builder: (_) => UserProfileScreen(username: username),
+      ),
     );
   }
 
@@ -4492,12 +4469,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
 
                 return GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => _openProfileCard(
-                    sheetCtx,
-                    liveRoom,
-                    u,
-                    isMuted: entry.isMuted,
-                  ),
+                  onTap: () => _openUserProfile(sheetCtx, u),
                   child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
                     child: Row(
@@ -4781,7 +4753,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
 
                         return GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
+                          onTap: () => _openUserProfile(sheetCtx, u),
                           child: Padding(
                             padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
                             child: Row(
@@ -4979,7 +4951,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
             u.charmPoints > 0 || (u.explicitCharmLevel != null && u.explicitCharmLevel! > 0);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
+          onTap: () => _openUserProfile(sheetCtx, u),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
             child: Row(
