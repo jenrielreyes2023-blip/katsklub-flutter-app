@@ -2023,10 +2023,6 @@ class VoiceRoomController extends ChangeNotifier {
     bool isPrivate = false,
   }) async {
     if (_currentRoom == null || _currentUser == null) return;
-    if (receiver.id.toString() == _currentUser!.id?.toString()) {
-      debugPrint('[VoiceRoomController] Blocked self-gift attempt');
-      return;
-    }
 
     final qty = quantity.clamp(1, 999999);
     final totalCost = gift.coins * qty;
