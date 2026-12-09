@@ -779,399 +779,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     VoiceRoom room,
     VoiceRoomController controller,
   ) {
-    showGeneralDialog<void>(
-      context: context,
-      useRootNavigator: false,
-      barrierDismissible: true,
-      barrierLabel: 'VoiceRoomGuardsSheet',
-      barrierColor: Colors.transparent,
-      transitionDuration: Duration.zero,
-      pageBuilder: (sheetCtx, _, __) => Align(
-        alignment: Alignment.bottomCenter,
-        child: Material(
-          color: Colors.transparent,
-          child: AnimatedBuilder(
-            animation: controller,
-            builder: (_, __) {
-              final liveRoom = controller.currentRoom ?? room;
-              final guards = liveRoom.guards;
-              final totalRoomGuard = guards.fold<int>(0, (sum, g) => sum + g.guardPoints);
-              final myId = controller.currentUser?.id?.toString();
-
-              return Container(
-                width: double.infinity,
-                padding: EdgeInsets.only(
-                  left: 10.w,
-                  right: 10.w,
-                  top: 8.h,
-                  bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 10.h,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF121216),
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
-                  border: Border(
-                    top: BorderSide(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      width: 0.7,
-                    ),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Header row matching Gift BottomSheet tab header
-                    SizedBox(
-                      height: 24.h,
-                      child: Row(
-                        children: [
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Room Guard (${guards.length})',
-                                style: TextStyle(
-                                  fontFamily: 'SF Pro Rounded',
-                                  color: Colors.white,
-                                  fontSize: 11.sp,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              SizedBox(height: 2.h),
-                              Container(
-                                width: 14.w,
-                                height: 1.6.h,
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFFF7A45),
-                                  borderRadius: BorderRadius.circular(2.r),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Spacer(),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.shield_rounded,
-                                color: const Color(0xFFFFD166),
-                                size: 11.r,
-                              ),
-                              SizedBox(width: 3.w),
-                              Text(
-                                '${_formatGuardPoints(totalRoomGuard)} Charm',
-                                style: TextStyle(
-                                  fontFamily: 'SF Pro Rounded',
-                                  color: const Color(0xFFFFD166),
-                                  fontSize: 8.5.sp,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    SizedBox(height: 2.h),
-
-                    Divider(
-                      height: 1,
-                      thickness: 0.5,
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-
-                    // Subtle hint line matching Gift BottomSheet hint row
-                    SizedBox(
-                      height: 18.h,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Charm contributed by sending gifts in this room',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            color: Colors.white.withValues(alpha: 0.62),
-                            fontSize: 8.5.sp,
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                      ),
-                    ),
-
-                    // Compact Guard List (same sleek compact footprint as Gift Sheet)
-                    if (guards.isEmpty)
-                      SizedBox(
-                        height: 120.h,
-                        child: Center(
-                          child: Text(
-                            'No Room Guards yet. Send a gift to be #1!',
-                            style: TextStyle(
-                              fontFamily: 'SF Pro Rounded',
-                              color: Colors.white.withValues(alpha: 0.45),
-                              fontSize: 10.sp,
-                              fontWeight: FontWeight.w400,
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: 190.h),
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          padding: EdgeInsets.symmetric(vertical: 2.h),
-                          itemCount: guards.length,
-                          separatorBuilder: (_, __) => SizedBox(height: 4.h),
-                          itemBuilder: (_, index) {
-                            final guard = guards[index];
-                            final user = guard.user;
-                            final rank = index + 1;
-                            final isMe = myId != null && user.id.toString() == myId;
-                            final rankColor = rank == 1
-                                ? const Color(0xFFFFD166)
-                                : (rank == 2
-                                    ? const Color(0xFFCBD5E1)
-                                    : (rank == 3
-                                        ? const Color(0xFFF59E0B)
-                                        : Colors.white.withValues(alpha: 0.45)));
-                            final initial = user.fullName.isNotEmpty
-                                ? user.fullName[0].toUpperCase()
-                                : (user.username.isNotEmpty
-                                    ? user.username[0].toUpperCase()
-                                    : '?');
-
-                            return GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                Navigator.of(sheetCtx).pop();
-                                final isTargetOwner =
-                                    liveRoom.host.id.toString() == user.id.toString();
-                                final isTargetAdmin = liveRoom.admins
-                                    .any((a) => a.id.toString() == user.id.toString());
-                                VoiceRoomProfileCard.show(
-                                  context,
-                                  user: user,
-                                  isRoomOwner: isTargetOwner,
-                                  isRoomAdmin: isTargetAdmin,
-                                  isMe: isMe,
-                                  isMuted: false,
-                                  onFlirt: isMe ? null : () => controller.sendFlirt(user),
-                                  onSendGift: isMe
-                                      ? null
-                                      : () => VoiceRoomGiftSheet.show(
-                                            context,
-                                            room: liveRoom,
-                                            initialReceiver: user,
-                                          ),
-                                );
-                              },
-                              child: Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 6.w,
-                                  vertical: 5.h,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: rank <= 3 ? 0.06 : 0.03),
-                                  borderRadius: BorderRadius.circular(10.r),
-                                ),
-                                child: Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 20.w,
-                                      child: Text(
-                                        '$rank',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontFamily: 'SF Pro Rounded',
-                                          color: rankColor,
-                                          fontSize: 9.5.sp,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ),
-                                    SizedBox(width: 5.w),
-                                    ClipOval(
-                                      child: user.avatarUrl.trim().isNotEmpty
-                                          ? CachedNetworkImage(
-                                              imageUrl: user.avatarUrl.trim(),
-                                              width: 24.r,
-                                              height: 24.r,
-                                              fit: BoxFit.cover,
-                                              placeholder: (_, __) => Container(
-                                                width: 24.r,
-                                                height: 24.r,
-                                                color: const Color(0xFF222228),
-                                              ),
-                                              errorWidget: (_, __, ___) => Container(
-                                                width: 24.r,
-                                                height: 24.r,
-                                                color: const Color(0xFF2B2B32),
-                                                alignment: Alignment.center,
-                                                child: Text(
-                                                  initial,
-                                                  style: TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 9.sp,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ),
-                                            )
-                                          : Container(
-                                              width: 24.r,
-                                              height: 24.r,
-                                              color: const Color(0xFF2B2B32),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                initial,
-                                                style: TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 9.sp,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ),
-                                    ),
-                                    SizedBox(width: 7.w),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            user.fullName.isNotEmpty
-                                                ? user.fullName
-                                                : user.username,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontFamily: 'SF Pro Rounded',
-                                              color: Colors.white,
-                                              fontSize: 10.sp,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                          Text(
-                                            '@${user.username}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontFamily: 'SF Pro Rounded',
-                                              color: Colors.white.withValues(alpha: 0.48),
-                                              fontSize: 8.sp,
-                                              fontWeight: FontWeight.w400,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    SizedBox(width: 6.w),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.shield_rounded,
-                                          color: rankColor,
-                                          size: 10.r,
-                                        ),
-                                        SizedBox(width: 2.5.w),
-                                        Text(
-                                          _formatGuardPoints(guard.guardPoints),
-                                          style: TextStyle(
-                                            fontFamily: 'SF Pro Rounded',
-                                            color: rank <= 3 ? rankColor : Colors.white70,
-                                            fontSize: 9.sp,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-
-                    SizedBox(height: 8.h),
-
-                    // Bottom Row matching Gift BottomSheet footer
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.shield_rounded,
-                          color: const Color(0xFFFFD166),
-                          size: 12.r,
-                        ),
-                        SizedBox(width: 4.w),
-                        Text(
-                          _formatGuardPoints(totalRoomGuard),
-                          style: TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            color: Colors.white,
-                            fontSize: 11.sp,
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                        SizedBox(width: 4.w),
-                        Text(
-                          'Total Guard',
-                          style: TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            color: Colors.white.withValues(alpha: 0.55),
-                            fontSize: 8.5.sp,
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                        const Spacer(),
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            Navigator.of(sheetCtx).pop();
-                            VoiceRoomGiftSheet.show(context, room: liveRoom);
-                          },
-                          child: Container(
-                            height: 23.h,
-                            padding: EdgeInsets.symmetric(horizontal: 12.w),
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                colors: [Color(0xFFFF8C42), Color(0xFFFF5E3A)],
-                              ),
-                              borderRadius: BorderRadius.circular(11.5.r),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              'Send Gift',
-                              style: TextStyle(
-                                fontFamily: 'SF Pro Rounded',
-                                color: Colors.white,
-                                fontSize: 10.sp,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
+    _showAudienceListSheet(context, room, controller, initialTabIndex: 1);
   }
 
   void _showAudienceListSheet(
     BuildContext context,
     VoiceRoom room,
-    VoiceRoomController controller,
-  ) {
+    VoiceRoomController controller, {
+    int initialTabIndex = 0,
+  }) {
     showModalBottomSheet<void>(
       context: context,
       barrierColor: const Color(0x8A000000),
@@ -1182,6 +798,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
           parentContext: context,
           initialRoom: room,
           controller: controller,
+          initialTabIndex: initialTabIndex,
           formatGuardPoints: _formatGuardPoints,
           onOpenManage: (liveRoom) {
             Navigator.of(sheetCtx).pop();
@@ -4373,6 +3990,7 @@ class _VoiceRoomMembersSheet extends StatefulWidget {
     required this.controller,
     required this.formatGuardPoints,
     required this.onOpenManage,
+    this.initialTabIndex = 0,
   });
 
   final BuildContext parentContext;
@@ -4380,6 +3998,7 @@ class _VoiceRoomMembersSheet extends StatefulWidget {
   final VoiceRoomController controller;
   final String Function(int points) formatGuardPoints;
   final void Function(VoiceRoom liveRoom) onOpenManage;
+  final int initialTabIndex;
 
   @override
   State<_VoiceRoomMembersSheet> createState() => _VoiceRoomMembersSheetState();
@@ -4392,9 +4011,15 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
   static const Color _dividerColor = Color(0xFF2C2C2E);
 
   final TextEditingController _searchController = TextEditingController();
-  int _selectedTabIndex = 0; // 0: Online, 1: Guard, 2: Fans
+  late int _selectedTabIndex; // 0: Online, 1: Guard, 2: Fans
   int _selectedFilterIndex = 0; // 0: All members, 1: VIP, 2: My Friends
   String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedTabIndex = widget.initialTabIndex.clamp(0, 2);
+  }
 
   @override
   void dispose() {
@@ -4509,6 +4134,9 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
     final screenHeight = MediaQuery.of(context).size.height;
 
+    final availableHeight = screenHeight - bottomInset - 72.0;
+    final sheetHeight = (screenHeight * 0.64).clamp(240.0, availableHeight > 240.0 ? availableHeight : 240.0);
+
     return AnimatedPadding(
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOut,
@@ -4521,9 +4149,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
 
           return Container(
             width: double.infinity,
-            constraints: BoxConstraints(
-              maxHeight: screenHeight * 0.68,
-            ),
+            height: sheetHeight,
             padding: EdgeInsets.only(
               left: 10.w,
               right: 10.w,
@@ -4541,7 +4167,6 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
               ),
             ),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Centered drag handle
@@ -4607,12 +4232,13 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
 
                 SizedBox(height: 8.h),
 
-                if (_selectedTabIndex == 0)
-                  Flexible(child: _buildOnlineTab(sheetCtx, liveRoom, allMembers, accentColor))
-                else if (_selectedTabIndex == 1)
-                  Flexible(child: _buildGuardTab(sheetCtx, liveRoom))
-                else
-                  _buildFansTab(),
+                Expanded(
+                  child: _selectedTabIndex == 0
+                      ? _buildOnlineTab(sheetCtx, liveRoom, allMembers, accentColor)
+                      : (_selectedTabIndex == 1
+                          ? _buildGuardTab(sheetCtx, liveRoom)
+                          : _buildFansTab()),
+                ),
               ],
             ),
           );
@@ -4771,29 +4397,24 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
         SizedBox(height: 8.h),
 
         // Members List
-        if (visibleMembers.isEmpty)
-          SizedBox(
-            height: 120.h,
-            child: Center(
-              child: Text(
-                emptyMessage,
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  color: _secondaryText,
-                  fontSize: 10.sp,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ),
-          )
-        else
-          Flexible(
-            child: ListView.separated(
-              shrinkWrap: true,
-              padding: EdgeInsets.zero,
-              itemCount: visibleMembers.length,
-              separatorBuilder: (_, __) => SizedBox(height: 5.h),
-              itemBuilder: (_, index) {
+        Expanded(
+          child: visibleMembers.isEmpty
+              ? Center(
+                  child: Text(
+                    emptyMessage,
+                    style: TextStyle(
+                      fontFamily: 'SF Pro Rounded',
+                      color: _secondaryText,
+                      fontSize: 10.sp,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: EdgeInsets.zero,
+                  itemCount: visibleMembers.length,
+                  separatorBuilder: (_, __) => SizedBox(height: 5.h),
+                  itemBuilder: (_, index) {
                 final entry = visibleMembers[index];
                 final u = entry.user;
                 final showCharmBadge =
@@ -4985,144 +4606,202 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
 
   Widget _buildGuardTab(BuildContext sheetCtx, VoiceRoom liveRoom) {
     final guards = liveRoom.guards;
-    if (guards.isEmpty) {
-      return SizedBox(
-        height: 140.h,
-        child: Center(
-          child: Text(
-            'No Room Guards yet. Send a gift to be #1!',
-            style: TextStyle(
-              fontFamily: 'SF Pro Rounded',
-              color: _secondaryText,
-              fontSize: 10.sp,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
-        ),
-      );
-    }
+    final totalRoomGuard = guards.fold<int>(0, (sum, g) => sum + g.guardPoints);
 
-    return ListView.separated(
-      shrinkWrap: true,
-      padding: EdgeInsets.zero,
-      itemCount: guards.length,
-      separatorBuilder: (_, __) => SizedBox(height: 5.h),
-      itemBuilder: (_, index) {
-        final guard = guards[index];
-        final u = guard.user;
-        final rank = index + 1;
-        final rankColor = rank == 1
-            ? const Color(0xFFFFD166)
-            : (rank == 2
-                ? const Color(0xFFCBD5E1)
-                : (rank == 3 ? const Color(0xFFF59E0B) : _secondaryText));
-
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
-            decoration: BoxDecoration(
-              color: _cardBg,
-              borderRadius: BorderRadius.circular(10.r),
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 18.w,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: guards.isEmpty
+              ? Center(
                   child: Text(
-                    '$rank',
-                    textAlign: TextAlign.center,
+                    'No Room Guards yet. Send a gift to be #1!',
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
-                      color: rankColor,
-                      fontSize: 9.5.sp,
-                      fontWeight: FontWeight.w600,
+                      color: _secondaryText,
+                      fontSize: 10.sp,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
-                ),
-                SizedBox(width: 6.w),
-                UserAvatarWithFrame(
-                  avatarUrl: u.avatarUrl,
-                  avatarFrame: u.avatarFrame,
-                  radius: 15.r,
-                  preserveLayoutFootprint: true,
-                  initials: u.fullName.isNotEmpty
-                      ? u.fullName[0].toUpperCase()
-                      : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
-                ),
-                SizedBox(width: 8.w),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        u.fullName.isNotEmpty ? u.fullName : u.username,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: Colors.white,
-                          fontSize: 10.5.sp,
-                          fontWeight: FontWeight.w500,
+                )
+              : ListView.separated(
+                  padding: EdgeInsets.zero,
+                  itemCount: guards.length,
+                  separatorBuilder: (_, __) => SizedBox(height: 5.h),
+                  itemBuilder: (_, index) {
+                    final guard = guards[index];
+                    final u = guard.user;
+                    final rank = index + 1;
+                    final rankColor = rank == 1
+                        ? const Color(0xFFFFD166)
+                        : (rank == 2
+                            ? const Color(0xFFCBD5E1)
+                            : (rank == 3 ? const Color(0xFFF59E0B) : _secondaryText));
+
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
+                        decoration: BoxDecoration(
+                          color: _cardBg,
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 18.w,
+                              child: Text(
+                                '$rank',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: rankColor,
+                                  fontSize: 9.5.sp,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 6.w),
+                            UserAvatarWithFrame(
+                              avatarUrl: u.avatarUrl,
+                              avatarFrame: u.avatarFrame,
+                              radius: 15.r,
+                              preserveLayoutFootprint: true,
+                              initials: u.fullName.isNotEmpty
+                                  ? u.fullName[0].toUpperCase()
+                                  : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
+                            ),
+                            SizedBox(width: 8.w),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    u.fullName.isNotEmpty ? u.fullName : u.username,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      color: Colors.white,
+                                      fontSize: 10.5.sp,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  Text(
+                                    '@${u.username}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      color: _secondaryText,
+                                      fontSize: 8.5.sp,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(width: 6.w),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.shield_rounded,
+                                  color: rankColor,
+                                  size: 10.r,
+                                ),
+                                SizedBox(width: 2.5.w),
+                                Text(
+                                  widget.formatGuardPoints(guard.guardPoints),
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: rank <= 3 ? rankColor : Colors.white70,
+                                    fontSize: 9.sp,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                      Text(
-                        '@${u.username}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: _secondaryText,
-                          fontSize: 8.5.sp,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-                SizedBox(width: 6.w),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.shield_rounded,
-                      color: rankColor,
-                      size: 10.r,
-                    ),
-                    SizedBox(width: 2.5.w),
-                    Text(
-                      widget.formatGuardPoints(guard.guardPoints),
-                      style: TextStyle(
-                        fontFamily: 'SF Pro Rounded',
-                        color: rank <= 3 ? rankColor : Colors.white70,
-                        fontSize: 9.sp,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        ),
+        SizedBox(height: 8.h),
+        Row(
+          children: [
+            Icon(
+              Icons.shield_rounded,
+              color: const Color(0xFFFFD166),
+              size: 12.r,
             ),
-          ),
-        );
-      },
+            SizedBox(width: 4.w),
+            Text(
+              widget.formatGuardPoints(totalRoomGuard),
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: Colors.white,
+                fontSize: 11.sp,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+            SizedBox(width: 4.w),
+            Text(
+              'Total Guard',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: _secondaryText,
+                fontSize: 8.5.sp,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+            const Spacer(),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                Navigator.of(sheetCtx).pop();
+                VoiceRoomGiftSheet.show(widget.parentContext, room: liveRoom);
+              },
+              child: Container(
+                height: 23.h,
+                padding: EdgeInsets.symmetric(horizontal: 12.w),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFFF8C42), Color(0xFFFF5E3A)],
+                  ),
+                  borderRadius: BorderRadius.circular(11.5.r),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'Send Gift',
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.white,
+                    fontSize: 10.sp,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
   Widget _buildFansTab() {
-    return SizedBox(
-      height: 140.h,
-      child: Center(
-        child: Text(
-          'No fans list available yet',
-          style: TextStyle(
-            fontFamily: 'SF Pro Rounded',
-            color: _secondaryText,
-            fontSize: 10.sp,
-            fontWeight: FontWeight.w400,
-          ),
+    return Center(
+      child: Text(
+        'No fans list available yet',
+        style: TextStyle(
+          fontFamily: 'SF Pro Rounded',
+          color: _secondaryText,
+          fontSize: 10.sp,
+          fontWeight: FontWeight.w400,
         ),
       ),
     );
