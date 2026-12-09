@@ -2592,7 +2592,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           child: Icon(
                             _isSpeakerMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
                             color: _isSpeakerMuted ? Colors.white.withValues(alpha: 0.45) : Colors.white,
-                            size: 21.r,
+                            size: 19.r,
                           ),
                         ),
                       ),
@@ -2628,14 +2628,14 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             shape: BoxShape.circle,
                           ),
                           alignment: Alignment.center,
-                          child: controller.isOnMic && controller.isMuted
+                          child: (!controller.isOnMic || controller.isMuted)
                               ? CustomIcons.micOffParty(
                                   color: Colors.white.withValues(alpha: 0.45),
-                                  size: 21.r,
+                                  size: 19.r,
                                 )
                               : CustomIcons.micParty(
                                   color: Colors.white,
-                                  size: 21.r,
+                                  size: 19.r,
                                 ),
                         ),
                       ),
@@ -2691,7 +2691,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           child: Icon(
                             Icons.sentiment_satisfied_alt_rounded,
                             color: Colors.white,
-                            size: 21.5.r,
+                            size: 19.5.r,
                           ),
                         ),
                       ),
@@ -2714,7 +2714,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           alignment: Alignment.center,
                           child: CustomIcons.giftBox(
                             color: const Color(0xFFFF7A45),
-                            size: 21.r,
+                            size: 19.r,
                           ),
                         ),
                       ),
@@ -2737,7 +2737,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           alignment: Alignment.center,
                           child: CustomIcons.sparkles(
                             color: const Color(0xFFA78BFA),
-                            size: 21.r,
+                            size: 19.r,
                           ),
                         ),
                       ),
@@ -2761,7 +2761,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           child: Icon(
                             Icons.grid_view_rounded,
                             color: controller.isMusicEnabled ? const Color(0xFFFF7A45) : Colors.white,
-                            size: 20.5.r,
+                            size: 18.5.r,
                           ),
                         ),
                       ),
