@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
 import '../services/auth_service.dart';
-import 'custom_icons.dart';
 import 'user_avatar_with_frame.dart';
 
 /// Compact, interactive microphone seat widget with SVG badges and ambient speaking ring
@@ -103,16 +102,14 @@ class VoiceSeatWidget extends StatelessWidget {
                         avatarFrame: effectiveAvatarFrame,
                         radius: avatarSize / 2,
                         preserveLayoutFootprint: true,
-                        border: Border.all(
-                          color: isHost
-                              ? (effectiveAway
-                                  ? Colors.white.withValues(alpha: 0.15)
-                                  : const Color(0xFFFFB800))
-                              : (isSpeaking
-                                  ? const Color(0xFF10B981)
-                                  : Colors.white.withValues(alpha: 0.2)),
-                          width: isHost ? (effectiveAway ? 1.2 : 2.0) : 1.5,
-                        ),
+                        border: isHost
+                            ? null
+                            : Border.all(
+                                color: isSpeaking
+                                    ? const Color(0xFF10B981)
+                                    : Colors.white.withValues(alpha: 0.2),
+                                width: 1.5,
+                              ),
                         initials: user.fullName.isNotEmpty
                             ? user.fullName[0].toUpperCase()
                             : (user.username.isNotEmpty
@@ -186,31 +183,6 @@ class VoiceSeatWidget extends StatelessWidget {
                       Icons.add_rounded,
                       color: Colors.white,
                       size: 20.r,
-                    ),
-                  ),
-                ),
-
-              // Host Crown Badge (Vector SVG without redundant 'HOST' text)
-              if (isHost)
-                Positioned(
-                  top: -6,
-                  child: Opacity(
-                    opacity: effectiveAway ? 0.35 : 1.0,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFFFB800), Color(0xFFFF7A00)],
-                        ),
-                        borderRadius: BorderRadius.circular(6),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFFB800).withValues(alpha: 0.35),
-                            blurRadius: 4,
-                          ),
-                        ],
-                      ),
-                      child: CustomIcons.crown(color: Colors.black, size: 10),
                     ),
                   ),
                 ),
