@@ -536,6 +536,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
 
+    final hasHomeHeaderImage =
+        _selectedIndex == 0 && remoteTheme.headerBgImageUrl != null;
+
     final systemUiStyle = normalVideoOverlayController.isOpen
         ? const SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
@@ -546,8 +549,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           )
         : SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
-            statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
-            statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+            statusBarIconBrightness:
+                (isDark || hasHomeHeaderImage) ? Brightness.light : Brightness.dark,
+            statusBarBrightness:
+                (isDark || hasHomeHeaderImage) ? Brightness.dark : Brightness.light,
             systemNavigationBarColor: isDark ? const Color(0xFF18191A) : Colors.white,
             systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
             systemNavigationBarDividerColor: isDark ? const Color(0xFF18191A) : Colors.white,

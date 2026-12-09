@@ -589,6 +589,7 @@ class _HomeScreenState extends State<HomeScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
     final headerBgColor = remoteTheme.headerBackground(isDark);
+    final headerBgImageUrl = remoteTheme.headerBgImageUrl;
     final statusBarHeight = MediaQuery.paddingOf(context).top;
     final totalHeaderHeight = statusBarHeight + _homeHeaderHeight.h;
     _lastTotalHeaderHeight = totalHeaderHeight;
@@ -632,10 +633,24 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
           ),
+          // Permanent status bar safe space shield: sits under the sliding header so
+          // scrolling feed text never collides with status bar icons when header hides.
           Positioned(
-            top: statusBarHeight,
+            top: 0,
             left: 0,
             right: 0,
+            height: statusBarHeight,
+            child: Material(
+              color: headerBgColor,
+              elevation: 0,
+              child: const SizedBox.expand(),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: totalHeaderHeight,
             child: ValueListenableBuilder<bool>(
               valueListenable: _isHeaderVisibleNotifier,
               builder: (context, isHeaderVisible, child) {
@@ -656,31 +671,74 @@ class _HomeScreenState extends State<HomeScreen>
                 );
               },
               child: RepaintBoundary(
-                child: Material(
-                  color: headerBgColor,
-                  child: SizedBox(
-                    height: _homeHeaderHeight.h,
-                    child: KatsTopBar(
-                      unreadNotifications: _unreadNotifications,
-                      isMenuOpen: _isHomeMenuOpen,
-                      onHomeTap: _showHomeMenu,
-                      onNotificationsTap: _openNotifications,
-                    ),
-                  ),
+                child: SizedBox(
+                  height: totalHeaderHeight,
+                  child: headerBgImageUrl != null
+                      ? Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(color: headerBgColor),
+                            CachedNetworkImage(
+                              imageUrl: headerBgImageUrl,
+                              fit: BoxFit.cover,
+                              alignment: Alignment.topCenter,
+                              placeholder: (_, __) => const SizedBox.shrink(),
+                              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                            ),
+                            Positioned(
+                              top: statusBarHeight,
+                              left: 0,
+                              right: 0,
+                              height: _homeHeaderHeight.h,
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.black.withValues(alpha: 0.14),
+                                        Colors.black.withValues(alpha: 0.34),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Material(
+                              type: MaterialType.transparency,
+                              child: Padding(
+                                padding: EdgeInsets.only(top: statusBarHeight),
+                                child: SizedBox(
+                                  height: _homeHeaderHeight.h,
+                                  child: KatsTopBar(
+                                    unreadNotifications: _unreadNotifications,
+                                    isMenuOpen: _isHomeMenuOpen,
+                                    onHomeTap: _showHomeMenu,
+                                    onNotificationsTap: _openNotifications,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : Material(
+                          color: headerBgColor,
+                          child: Padding(
+                            padding: EdgeInsets.only(top: statusBarHeight),
+                            child: SizedBox(
+                              height: _homeHeaderHeight.h,
+                              child: KatsTopBar(
+                                unreadNotifications: _unreadNotifications,
+                                isMenuOpen: _isHomeMenuOpen,
+                                onHomeTap: _showHomeMenu,
+                                onNotificationsTap: _openNotifications,
+                              ),
+                            ),
+                          ),
+                        ),
                 ),
               ),
-            ),
-          ),
-          // Permanent status bar safe space shield: ensures text/letters NEVER scroll into status bar icons
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: statusBarHeight,
-            child: Material(
-              color: headerBgColor,
-              elevation: 0,
-              child: const SizedBox.expand(),
             ),
           ),
           if (_pendingNewPosts.isNotEmpty)
