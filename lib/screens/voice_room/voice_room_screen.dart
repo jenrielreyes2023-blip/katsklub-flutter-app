@@ -9,6 +9,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_svga/flutter_svga.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
 import 'edit_voice_room_screen.dart';
 import '../../config/api_config.dart';
@@ -21,6 +22,7 @@ import '../../widgets/custom_icons.dart';
 import '../../widgets/gif_picker_modal.dart';
 import '../../widgets/marquee_text.dart';
 import '../../widgets/smooth_bottom_sheet.dart';
+import '../../widgets/smooth_top_sheet.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
 import '../../widgets/voice_room_music_sheet.dart';
@@ -67,6 +69,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   int _lastHandledGiftToken = -1;
   final List<int> _activeRoseTokens = [];
   bool _isSpeakerMuted = false;
+  String _selectedRoomMode = 'Normal';
+  String _selectedRoomTag = 'Singing';
+  bool _giftSoundsEnabled = true;
 
   @override
   void initState() {
@@ -1518,295 +1523,589 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     );
   }
 
+  Future<void> _handleToggleRoomLock(
+    BuildContext context,
+    VoiceRoom room,
+    VoiceRoomController controller,
+  ) async {
+    if (room.isLocked) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (dCtx) => AlertDialog(
+          backgroundColor: const Color(0xFF101012),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16.r),
+            side: const BorderSide(color: Color(0xFF2C2C2E)),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.lock_open_rounded, color: Colors.white, size: 20),
+              SizedBox(width: 8),
+              Text(
+                'Unlock Room?',
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          content: const Text(
+            'Anyone will be able to enter your room without a PIN.',
+            style: TextStyle(
+              fontFamily: 'SF Pro Rounded',
+              color: Color(0xFF8E8E93),
+              height: 1.3,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, false),
+              child: const Text('Cancel', style: TextStyle(color: Color(0xFF8E8E93))),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dCtx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF7A45),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
+              ),
+              child: const Text('Unlock'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirm == true) {
+        final ok = await controller.toggleRoomLock(false);
+        if (ok && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Room is now unlocked.'),
+              backgroundColor: Color(0xFF10B981),
+            ),
+          );
+        }
+      }
+    } else {
+      final didLock = await VoiceRoomSetPinSheet.show(context, room, controller);
+      if (didLock == true && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Room is now locked with PIN protection.'),
+            backgroundColor: Color(0xFF10B981),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleDissolveRoom(
+    BuildContext context,
+    VoiceRoom room,
+    VoiceRoomController controller,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: const Color(0xFF101012),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16.r),
+          side: const BorderSide(color: Color(0xFF2C2C2E)),
+        ),
+        title: Row(
+          children: [
+            const Icon(Icons.delete_sweep_rounded, color: Color(0xFFED4956), size: 20),
+            SizedBox(width: 8.w),
+            const Text(
+              'Dissolve Room?',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Are you sure you want to dissolve "${room.title}"?\n\nAll participants will be disconnected and the room will be closed permanently.',
+          style: const TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            color: Color(0xFF8E8E93),
+            height: 1.3,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('Cancel', style: TextStyle(color: Color(0xFF8E8E93))),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dCtx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFED4956),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
+            ),
+            child: const Text('Dissolve'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      await controller.dissolveRoom(room.id);
+      if (context.mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
+  Widget _buildTopSheetFunctionTile({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    Color iconColor = Colors.white,
+    Color? labelColor,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.lightImpact();
+          onTap();
+        },
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 6.h, horizontal: 2.w),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42.r,
+                height: 42.r,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF26272C),
+                  borderRadius: BorderRadius.circular(13.r),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, color: iconColor, size: 20.r),
+              ),
+              SizedBox(height: 6.h),
+              Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: labelColor ?? Colors.white.withValues(alpha: 0.82),
+                  fontSize: 10.5.sp,
+                  fontWeight: FontWeight.w500,
+                  height: 1.15,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showRoomOptions(BuildContext context, VoiceRoom room, VoiceRoomController controller) {
     final isHost = controller.isHost ||
         (controller.currentUser != null &&
             room.host.id.toString() == controller.currentUser!.id.toString());
+    final roomCode = room.roomCode.isNotEmpty ? room.roomCode : room.id.toString();
 
-    final headerWidget = Padding(
-      padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  room.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'SF Pro Rounded',
-                    color: Colors.white,
-                    fontSize: 15.sp,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                  ),
+    const modeOptions = <(String, IconData)>[
+      ('Normal', Icons.home_rounded),
+      ('Match', Icons.favorite_rounded),
+      ('Auction', Icons.gavel_rounded),
+      ('Video', Icons.videocam_rounded),
+      ('Game', Icons.sports_esports_rounded),
+    ];
+
+    const tagPills = <String>['Ent', 'Link up', 'Singing', 'Music'];
+    const accentBlue = Color(0xFF4F8EF7);
+
+    KatsTopSheet.show(
+      context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      child: StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 1. Room Mode label + horizontal scrollable tiles
+              Text(
+                'Room Mode',
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: Colors.white.withValues(alpha: 0.72),
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w600,
                 ),
-                SizedBox(height: 2.h),
-                Text(
-                  room.isPermanent ? 'Permanent Room' : '24-Hour Temporary Room',
-                  style: TextStyle(
-                    fontFamily: 'SF Pro Rounded',
-                    color: room.isPermanent ? const Color(0xFFFFB800) : const Color(0xFF8E8E93),
-                    fontSize: 11.sp,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (room.isLocked)
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(6.r),
-                border: Border.all(color: const Color(0xFF2C2C2E), width: 0.5),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.lock_rounded, color: Colors.white70, size: 10),
-                  SizedBox(width: 4.w),
-                  Text(
-                    'Locked',
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      color: Colors.white70,
-                      fontSize: 10.sp,
-                      fontWeight: FontWeight.w700,
+              SizedBox(height: 10.h),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: modeOptions.map((entry) {
+                    final modeName = entry.$1;
+                    final modeIcon = entry.$2;
+                    final isSelected = _selectedRoomMode == modeName;
+                    return Padding(
+                      padding: EdgeInsets.only(right: 8.w),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _selectedRoomMode = modeName);
+                          setSheetState(() {});
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          width: 68.w,
+                          height: 66.h,
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? const Color(0xFF262E3D)
+                                : const Color(0xFF26272C),
+                            borderRadius: BorderRadius.circular(12.r),
+                            border: Border.all(
+                              color: isSelected
+                                  ? accentBlue.withValues(alpha: 0.8)
+                                  : Colors.white.withValues(alpha: 0.06),
+                              width: isSelected ? 1.2 : 0.8,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                modeIcon,
+                                color: isSelected ? accentBlue : Colors.white70,
+                                size: 22.r,
+                              ),
+                              SizedBox(height: 5.h),
+                              Text(
+                                modeName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: isSelected ? Colors.white : Colors.white70,
+                                  fontSize: 11.sp,
+                                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              SizedBox(height: 12.h),
+
+              // 2. Pill tabs row: Ent, Link up, Singing, Music, +
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    ...tagPills.map((tag) {
+                      final isSelected = _selectedRoomTag == tag;
+                      return Padding(
+                        padding: EdgeInsets.only(right: 8.w),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _selectedRoomTag = tag);
+                            setSheetState(() {});
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: EdgeInsets.symmetric(horizontal: 13.w, vertical: 6.h),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? accentBlue.withValues(alpha: 0.14)
+                                  : const Color(0xFF26272C),
+                              borderRadius: BorderRadius.circular(16.r),
+                              border: Border.all(
+                                color: isSelected
+                                    ? accentBlue
+                                    : Colors.white.withValues(alpha: 0.08),
+                                width: 1.0,
+                              ),
+                            ),
+                            child: Text(
+                              tag,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: isSelected ? accentBlue : Colors.white70,
+                                fontSize: 11.5.sp,
+                                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Custom room tags coming soon'),
+                            duration: Duration(seconds: 1),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                      child: Container(
+                        width: 30.r,
+                        height: 28.h,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF26272C),
+                          borderRadius: BorderRadius.circular(14.r),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            width: 1.0,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(Icons.add_rounded, color: Colors.white70, size: 16.r),
+                      ),
                     ),
+                  ],
+                ),
+              ),
+              SizedBox(height: 16.h),
+
+              // 3. Room function label + 4-column icon grid
+              Text(
+                'Room function',
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: Colors.white.withValues(alpha: 0.72),
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              SizedBox(height: 8.h),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildTopSheetFunctionTile(
+                    icon: Icons.person_add_alt_1_rounded,
+                    label: 'Invite Friends',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      Share.share(
+                        'Join "${room.title}" on KatsKlub Voice Room! Room ID: $roomCode',
+                      );
+                    },
+                  ),
+                  _buildTopSheetFunctionTile(
+                    icon: _giftSoundsEnabled
+                        ? Icons.volume_up_rounded
+                        : Icons.volume_off_rounded,
+                    label: 'Gift Sounds',
+                    iconColor: _giftSoundsEnabled
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.45),
+                    onTap: () {
+                      setState(() => _giftSoundsEnabled = !_giftSoundsEnabled);
+                      setSheetState(() {});
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            _giftSoundsEnabled ? 'Gift sounds on' : 'Gift sounds muted',
+                          ),
+                          duration: const Duration(seconds: 1),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    },
+                  ),
+                  _buildTopSheetFunctionTile(
+                    icon: Icons.flag_outlined,
+                    label: 'Report Room',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Thank you. Room report submitted for review.'),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    },
+                  ),
+                  _buildTopSheetFunctionTile(
+                    icon: Icons.logout_rounded,
+                    label: 'Exit Room',
+                    iconColor: const Color(0xFFED4956),
+                    labelColor: const Color(0xFFED4956),
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      _handleExit(context, room, controller);
+                    },
                   ),
                 ],
               ),
-            ),
-        ],
-      ),
-    );
-
-    final groups = <KatsSheetGroup>[];
-
-    if (isHost) {
-      groups.add(
-        KatsSheetGroup(
-          title: 'HOST CONTROLS',
-          items: [
-            KatsSheetItem(
-              title: 'Edit Room & Icon',
-              subtitle: 'Change room name and set room image icon',
-              icon: Icons.edit_note_rounded,
-              onTap: () {
-                Navigator.pop(context);
-                EditVoiceRoomScreen.open(context, room, controller);
-              },
-            ),
-            KatsSheetItem(
-              title: room.isLocked ? 'Unlock Room' : 'Lock Room',
-              subtitle: room.isLocked
-                  ? 'Room is currently locked. Tap to unlock.'
-                  : 'Set a 4-digit PIN to restrict room entry.',
-              icon: room.isLocked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
-              iconColor: room.isLocked ? const Color(0xFFFFB800) : null,
-              onTap: () async {
-                Navigator.pop(context);
-                if (room.isLocked) {
-                  final confirm = await showDialog<bool>(
-                    context: context,
-                    builder: (dCtx) => AlertDialog(
-                      backgroundColor: const Color(0xFF101012),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16.r),
-                        side: const BorderSide(color: Color(0xFF2C2C2E)),
-                      ),
-                      title: const Row(
-                        children: [
-                          Icon(Icons.lock_open_rounded, color: Colors.white, size: 20),
-                          SizedBox(width: 8),
-                          Text(
-                            'Unlock Room?',
-                            style: TextStyle(
-                              fontFamily: 'SF Pro Rounded',
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      content: const Text(
-                        'Anyone will be able to enter your room without a PIN.',
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: Color(0xFF8E8E93),
-                          height: 1.3,
-                        ),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(dCtx, false),
-                          child: const Text('Cancel', style: TextStyle(color: Color(0xFF8E8E93))),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => Navigator.pop(dCtx, true),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFFF7A45),
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
-                          ),
-                          child: const Text('Unlock'),
-                        ),
-                      ],
-                    ),
-                  );
-
-                  if (confirm == true) {
-                    final ok = await controller.toggleRoomLock(false);
-                    if (ok && context.mounted) {
+              SizedBox(height: 4.h),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildTopSheetFunctionTile(
+                    icon: Icons.settings_rounded,
+                    label: 'Settings',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      if (isHost) {
+                        EditVoiceRoomScreen.open(context, room, controller);
+                      } else {
+                        _showRoomToolsSheet(context, room, controller);
+                      }
+                    },
+                  ),
+                  _buildTopSheetFunctionTile(
+                    icon: Icons.auto_awesome_rounded,
+                    label: 'Recommendation Card',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('Room is now unlocked.'),
-                          backgroundColor: Color(0xFF10B981),
+                          content: Text('Recommendation Card coming soon'),
+                          duration: Duration(seconds: 1),
+                          behavior: SnackBarBehavior.floating,
                         ),
                       );
-                    }
-                  }
-                } else {
-                  final didLock = await VoiceRoomSetPinSheet.show(context, room, controller);
-                  if (didLock == true && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Room is now locked with PIN protection.'),
-                        backgroundColor: Color(0xFF10B981),
-                      ),
-                    );
-                  }
-                }
-              },
-            ),
-            if (!room.isPermanent)
-              KatsSheetItem(
-                title: 'Dissolve Room',
-                subtitle: 'Close room permanently and disconnect all participants',
-                icon: Icons.delete_sweep_rounded,
-                isDestructive: true,
-                onTap: () async {
-                  Navigator.pop(context);
-                  final confirm = await showDialog<bool>(
-                    context: context,
-                    builder: (dCtx) => AlertDialog(
-                      backgroundColor: const Color(0xFF101012),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16.r),
-                        side: const BorderSide(color: Color(0xFF2C2C2E)),
-                      ),
-                      title: Row(
-                        children: [
-                          const Icon(Icons.delete_sweep_rounded, color: Color(0xFFED4956), size: 20),
-                          SizedBox(width: 8.w),
-                          const Text(
-                            'Dissolve Room?',
-                            style: TextStyle(
-                              fontFamily: 'SF Pro Rounded',
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      content: Text(
-                        'Are you sure you want to dissolve "${room.title}"?\n\nAll participants will be disconnected and the room will be closed permanently.',
-                        style: const TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: Color(0xFF8E8E93),
-                          height: 1.3,
-                        ),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(dCtx, false),
-                          child: const Text('Cancel', style: TextStyle(color: Color(0xFF8E8E93))),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => Navigator.pop(dCtx, true),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFED4956),
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
-                          ),
-                          child: const Text('Dissolve'),
-                        ),
-                      ],
-                    ),
-                  );
-
-                  if (confirm == true) {
-                    await controller.dissolveRoom(room.id);
-                    if (context.mounted) {
-                      Navigator.of(context).pop();
-                    }
-                  }
-                },
-              ),
-          ],
-        ),
-      );
-    }
-
-    groups.add(
-      KatsSheetGroup(
-        title: isHost ? 'ROOM DETAILS' : 'ROOM ACTIONS',
-        items: [
-          KatsSheetItem(
-            title: 'Copy Room ID',
-            subtitle: 'Room ID: ${room.roomCode.isNotEmpty ? room.roomCode : room.id}',
-            icon: Icons.copy_rounded,
-            onTap: () {
-              Navigator.pop(context);
-              Clipboard.setData(ClipboardData(text: room.roomCode.isNotEmpty ? room.roomCode : room.id.toString()));
-              HapticFeedback.selectionClick();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Room ID copied: ${room.roomCode.isNotEmpty ? room.roomCode : room.id}'),
-                  duration: const Duration(seconds: 2),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-          ),
-          if (!isHost) ...[
-            KatsSheetItem(
-              title: 'Report Room',
-              subtitle: 'Report inappropriate content or violation',
-              icon: Icons.flag_outlined,
-              onTap: () {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Thank you. Room report submitted for review.'),
-                    behavior: SnackBarBehavior.floating,
+                    },
                   ),
-                );
-              },
-            ),
-            KatsSheetItem(
-              title: 'Leave Room',
-              subtitle: 'Exit this voice room',
-              icon: Icons.logout_rounded,
-              isDestructive: true,
-              onTap: () {
-                Navigator.pop(context);
-                _handleExit(context, room, controller);
-              },
-            ),
-          ],
-        ],
-      ),
-    );
+                  _buildTopSheetFunctionTile(
+                    icon: Icons.campaign_rounded,
+                    label: 'Rally Fans',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Rally Fans coming soon'),
+                          duration: Duration(seconds: 1),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    },
+                  ),
+                  _buildTopSheetFunctionTile(
+                    icon: Icons.copy_rounded,
+                    label: 'Copy Room ID',
+                    onTap: () {
+                      Navigator.pop(sheetCtx);
+                      Clipboard.setData(ClipboardData(text: roomCode));
+                      HapticFeedback.selectionClick();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Room ID copied: $roomCode'),
+                          duration: const Duration(seconds: 2),
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
 
-    KatsBottomSheet.showGroupedMenu(
-      context,
-      header: headerWidget,
-      groups: groups,
+              // 4. Host Controls section (only visible for room host)
+              if (isHost) ...[
+                Padding(
+                  padding: EdgeInsets.symmetric(vertical: 10.h),
+                  child: Divider(
+                    height: 1,
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Text(
+                      'Host Controls',
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (room.isLocked) ...[
+                      SizedBox(width: 8.w),
+                      Container(
+                        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFB800).withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(5.r),
+                        ),
+                        child: Text(
+                          'Locked',
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            color: const Color(0xFFFFB800),
+                            fontSize: 9.5.sp,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                SizedBox(height: 8.h),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildTopSheetFunctionTile(
+                      icon: Icons.edit_note_rounded,
+                      label: 'Edit Room & Icon',
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        EditVoiceRoomScreen.open(context, room, controller);
+                      },
+                    ),
+                    _buildTopSheetFunctionTile(
+                      icon: room.isLocked
+                          ? Icons.lock_open_rounded
+                          : Icons.lock_outline_rounded,
+                      label: room.isLocked ? 'Unlock Room' : 'Lock Room',
+                      iconColor: room.isLocked ? const Color(0xFFFFB800) : Colors.white,
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        _handleToggleRoomLock(context, room, controller);
+                      },
+                    ),
+                    if (!room.isPermanent)
+                      _buildTopSheetFunctionTile(
+                        icon: Icons.delete_sweep_rounded,
+                        label: 'Dissolve Room',
+                        iconColor: const Color(0xFFED4956),
+                        labelColor: const Color(0xFFED4956),
+                        onTap: () {
+                          Navigator.pop(sheetCtx);
+                          _handleDissolveRoom(context, room, controller);
+                        },
+                      )
+                    else
+                      const Expanded(child: SizedBox.shrink()),
+                    const Expanded(child: SizedBox.shrink()),
+                  ],
+                ),
+              ],
+            ],
+          );
+        },
+      ),
     );
   }
 
