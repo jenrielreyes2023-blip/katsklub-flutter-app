@@ -15,7 +15,7 @@ class KatsTopSheet {
       context: context,
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      barrierColor: Colors.black.withValues(alpha: 0.55),
+      barrierColor: Colors.transparent,
       transitionDuration: const Duration(milliseconds: 240),
       pageBuilder: (dialogContext, _, __) {
         return _KatsTopSheetContainer(
@@ -117,29 +117,10 @@ class _KatsTopSheetContainerState extends State<_KatsTopSheetContainer> {
               ),
               child: SafeArea(
                 bottom: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: SingleChildScrollView(
-                        padding: widget.padding ??
-                            EdgeInsets.fromLTRB(10.w, 8.h, 10.w, 6.h),
-                        child: widget.child,
-                      ),
-                    ),
-                    // Subtle bottom drag indicator for swipe-up dismiss
-                    Padding(
-                      padding: EdgeInsets.only(top: 1.h, bottom: 6.h),
-                      child: Container(
-                        width: 30.w,
-                        height: 3.h,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(2.r),
-                        ),
-                      ),
-                    ),
-                  ],
+                child: SingleChildScrollView(
+                  padding: widget.padding ??
+                      EdgeInsets.fromLTRB(10.w, 8.h, 10.w, 10.h),
+                  child: widget.child,
                 ),
               ),
             ),
