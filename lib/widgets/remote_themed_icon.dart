@@ -230,7 +230,7 @@ class _HeaderAmbientEffectOverlayState extends State<HeaderAmbientEffectOverlay>
     } else {
       _controller ??= AnimationController(
         vsync: this,
-        duration: const Duration(seconds: 10),
+        duration: const Duration(seconds: 24),
       )..repeat();
     }
   }
@@ -289,40 +289,63 @@ class _HeaderAmbientPainter extends CustomPainter {
     return t * t * (3.0 - 2.0 * t);
   }
 
+  /// Deterministic hash in [0, 1) with no visible 1-2-3-4 sequence patterns.
+  static double _hash(int i, int salt) {
+    final v = math.sin((i + 1) * 127.1 + salt * 311.7) * 43758.5453123;
+    return v - v.floorToDouble();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final paint = Paint()..style = PaintingStyle.fill;
 
     for (var i = 0; i < particleCount; i++) {
-      // Deterministic pseudo-random distribution (non-grid)
-      final xSeed = ((i * 0.6180339887) + 0.07) % 1.0;
-      final ySeed = ((i * 0.3819660113) + 0.19) % 1.0;
+      final hX = _hash(i, 1);
+      final hY = _hash(i, 2);
+      final hSpeed = _hash(i, 3);
+      final hMelt = _hash(i, 4);
+      final hSway = _hash(i, 5);
+      final hSize = _hash(i, 6);
+      final hPhase = _hash(i, 7);
 
-      // Integer loop multipliers guarantee 100% seamless wrap at progress 1.0 -> 0.0
-      final depthTier = i % 3; // 0 = far/small, 1 = mid, 2 = near/larger
-      final yLoops = depthTier == 0 ? 1.0 : 2.0;
-      final swayLoops = depthTier == 2 ? 2.0 : 1.0;
+      // 5 distinct falling speeds (integer loop counts per 24s = 100% seamless wrap):
+      // 1 = very slow distant drift, 2-3 = gentle mid, 4-5 = brisk foreground flakes
+      final yLoops = 1.0 + (hSpeed * 4.99).floor();
+      final swayLoops = 1.0 + (hSway * 3.99).floor();
+      final swayDir = (i.isEven ? 1.0 : -1.0);
 
-      final yFrac = (progress * yLoops + ySeed) % 1.0;
+      final yFrac = (progress * yLoops + hY) % 1.0;
 
-      // Smooth fade-in at top (0.0 -> 0.18) and smooth fade-out near bottom (0.62 -> 1.0)
-      final fadeIn = _smoothstep(0.0, 0.18, yFrac);
-      final fadeOut = 1.0 - _smoothstep(0.62, 1.0, yFrac);
-      final envelope = fadeIn * fadeOut;
+      // Varied fade-in and melt-out heights:
+      // ~35% of flakes gently dissolve mid-way (0.42..0.68), the rest drift down to 0.72..1.0
+      final fadeInEnd = 0.08 + hPhase * 0.12;
+      final fadeOutEnd = hMelt < 0.35
+          ? (0.44 + (hMelt / 0.35) * 0.24)
+          : (0.72 + ((hMelt - 0.35) / 0.65) * 0.28);
+      final fadeOutStart = (fadeOutEnd - 0.26).clamp(fadeInEnd + 0.05, fadeOutEnd - 0.08);
+
+      if (yFrac >= fadeOutEnd) continue;
+      final fadeIn = _smoothstep(0.0, fadeInEnd, yFrac);
+      final fadeOut = 1.0 - _smoothstep(fadeOutStart, fadeOutEnd, yFrac);
+      // Subtle individual twinkle so flakes feel alive
+      final twinkle = 0.85 + 0.15 * math.sin((progress * (swayLoops + 1) * 2 * math.pi) + hPhase * 6.28);
+      final envelope = fadeIn * fadeOut * twinkle;
       if (envelope <= 0.01) continue;
 
-      final swayAmp = 4.5 + depthTier * 2.5;
-      final sway = math.sin((progress * swayLoops * 2 * math.pi) + (i * 1.7)) * swayAmp;
-      final x = (xSeed * size.width + sway).clamp(0.0, size.width);
+      final swayAmp = 4.0 + hSway * 11.0;
+      final sway = math.sin((progress * swayLoops * 2 * math.pi) + (hPhase * 6.283)) * swayAmp * swayDir;
+      final x = (hX * size.width + sway).clamp(0.0, size.width);
       final y = yFrac * size.height;
-      final radius = 1.15 + depthTier * 0.65;
+      // Tie size & opacity loosely to speed so faster foreground flakes look slightly closer
+      final depthNorm = ((yLoops - 1.0) / 4.0) * 0.65 + hSize * 0.35;
+      final radius = 0.95 + depthNorm * 1.55;
 
       if (effect == 'snow') {
         final baseColor = isDark ? Colors.white : const Color(0xFF93C5FD);
         final peakAlpha = isDark
-            ? (0.35 + depthTier * 0.18)
-            : (0.40 + depthTier * 0.18);
+            ? (0.28 + depthNorm * 0.52)
+            : (0.34 + depthNorm * 0.48);
         final alpha = (peakAlpha * envelope).clamp(0.0, 1.0);
 
         // Soft outer frosty halo
