@@ -592,6 +592,9 @@ class _HomeScreenState extends State<HomeScreen>
     final headerBgImageUrl = remoteTheme.headerBgImageUrl;
     final statusBarHeight = MediaQuery.paddingOf(context).top;
     final totalHeaderHeight = statusBarHeight + _homeHeaderHeight.h;
+    final storiesRowHeight = 54.w + 4.h + 18.sp + 12.h + 6.h;
+    final bannerHeight = totalHeaderHeight + storiesRowHeight;
+    final surfaceColor = Theme.of(context).colorScheme.surface;
     _lastTotalHeaderHeight = totalHeaderHeight;
     final posts = _homePosts(_posts);
 
@@ -621,7 +624,64 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
                 slivers: [
                   SliverToBoxAdapter(
-                    child: SizedBox(height: totalHeaderHeight),
+                    child: headerBgImageUrl != null
+                        ? RepaintBoundary(
+                            child: SizedBox(
+                              height: bannerHeight,
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  ColoredBox(color: headerBgColor),
+                                  CachedNetworkImage(
+                                    imageUrl: headerBgImageUrl,
+                                    fit: BoxFit.cover,
+                                    alignment: Alignment.topCenter,
+                                    placeholder: (_, __) => const SizedBox.shrink(),
+                                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                                  ),
+                                  // Smooth bottom fade into feed surface so there is no hard cut
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    height: storiesRowHeight * 0.55,
+                                    child: IgnorePointer(
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [
+                                              surfaceColor.withValues(alpha: 0.0),
+                                              surfaceColor.withValues(alpha: 0.72),
+                                              surfaceColor,
+                                            ],
+                                            stops: const [0.0, 0.72, 1.0],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    top: totalHeaderHeight,
+                                    left: 0,
+                                    right: 0,
+                                    child: (!_hasLoadedNetworkFeed && _storyGroups.isEmpty)
+                                        ? const StorySkeletonRow()
+                                        : _StoriesRow(
+                                            key: const PageStorageKey<String>('home_stories_row_stable'),
+                                            user: _currentUser,
+                                            ownStories: _ownStories,
+                                            storyGroups: _storyGroups,
+                                            onStoryTap: _openStoryViewer,
+                                            onCreateStory: _openCreateStory,
+                                          ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : SizedBox(height: totalHeaderHeight),
                   ),
                   SliverList(
                     delegate: SliverChildBuilderDelegate(
@@ -678,12 +738,21 @@ class _HomeScreenState extends State<HomeScreen>
                           fit: StackFit.expand,
                           children: [
                             ColoredBox(color: headerBgColor),
-                            CachedNetworkImage(
-                              imageUrl: headerBgImageUrl,
-                              fit: BoxFit.cover,
-                              alignment: Alignment.topCenter,
-                              placeholder: (_, __) => const SizedBox.shrink(),
-                              errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                            ClipRect(
+                              child: OverflowBox(
+                                minHeight: bannerHeight,
+                                maxHeight: bannerHeight,
+                                alignment: Alignment.topCenter,
+                                child: CachedNetworkImage(
+                                  imageUrl: headerBgImageUrl,
+                                  width: double.infinity,
+                                  height: bannerHeight,
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.topCenter,
+                                  placeholder: (_, __) => const SizedBox.shrink(),
+                                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                                ),
+                              ),
                             ),
                             Positioned(
                               top: statusBarHeight,
@@ -892,6 +961,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   Widget _buildHomeItem(BuildContext context, int index, List<Post> posts) {
     if (index == 0) {
+      if (context.read<ThemeProvider>().remoteTheme.headerBgImageUrl != null) {
+        return const SizedBox.shrink();
+      }
       final surfaceColor = Theme.of(context).colorScheme.surface;
       if (!_hasLoadedNetworkFeed && _storyGroups.isEmpty) {
         return RepaintBoundary(
