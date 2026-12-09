@@ -7,9 +7,9 @@ class KatsTopSheet {
   static Future<T?> show<T>(
     BuildContext context, {
     required Widget child,
-    Color backgroundColor = const Color(0xFF1C1C1E),
+    Color backgroundColor = const Color(0xFF121216),
     EdgeInsetsGeometry? padding,
-    double borderRadius = 20,
+    double borderRadius = 16,
   }) {
     return showGeneralDialog<T>(
       context: context,
@@ -101,10 +101,16 @@ class _KatsTopSheetContainerState extends State<_KatsTopSheetContainer> {
                 borderRadius: BorderRadius.vertical(
                   bottom: Radius.circular(widget.borderRadius.r),
                 ),
+                border: Border(
+                  bottom: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    width: 0.7,
+                  ),
+                ),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 20,
+                    blurRadius: 18,
                     offset: const Offset(0, 6),
                   ),
                 ],
@@ -117,18 +123,18 @@ class _KatsTopSheetContainerState extends State<_KatsTopSheetContainer> {
                     Flexible(
                       child: SingleChildScrollView(
                         padding: widget.padding ??
-                            EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 10.h),
+                            EdgeInsets.fromLTRB(10.w, 8.h, 10.w, 6.h),
                         child: widget.child,
                       ),
                     ),
                     // Subtle bottom drag indicator for swipe-up dismiss
                     Padding(
-                      padding: EdgeInsets.only(top: 2.h, bottom: 8.h),
+                      padding: EdgeInsets.only(top: 1.h, bottom: 6.h),
                       child: Container(
-                        width: 36.w,
-                        height: 3.5.h,
+                        width: 30.w,
+                        height: 3.h,
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.22),
+                          color: Colors.white.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(2.r),
                         ),
                       ),
