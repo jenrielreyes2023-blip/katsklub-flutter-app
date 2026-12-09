@@ -122,7 +122,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   late User _profileUser;
   bool _isUpdatingFollow = false;
   bool _isOpeningMessage = false;
-  int _unreadNotifications = 0;
+  bool _hasStartedInitialLoad = false;
+  bool _pendingRefresh = false;
   int? _profilePostCount;
   int _nextOffset = 0;
   bool _hasMore = true;
@@ -204,7 +205,6 @@ class _ProfileScreenState extends State<ProfileScreen>
       controller: _scrollController,
       topInsetBuilder: () => 72,
     );
-    _unreadNotifications = FeedService.unreadNotificationsNotifier.value;
     _headerEffectActiveNotifier.value = widget.isTabActive;
     if (AuthService.currentMemoryUser == null) {
       _authService.getSavedUser().then((saved) {
@@ -214,6 +214,14 @@ class _ProfileScreenState extends State<ProfileScreen>
       });
     }
     _bindFeedEvents();
+    if (widget.isTabActive) {
+      _triggerInitialLoads();
+    }
+  }
+
+  void _triggerInitialLoads() {
+    _hasStartedInitialLoad = true;
+    _pendingRefresh = false;
     _reloadUserProfile();
     _loadProfilePosts();
     _loadStories();
@@ -226,7 +234,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   void didUpdateWidget(ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.isTabActive && widget.isTabActive) {
+    final becameActive = !oldWidget.isTabActive && widget.isTabActive;
+    if (becameActive) {
       _effectVersion++;
       _headerEffectActiveNotifier.value =
           _scrollController.hasClients ? _scrollController.offset < 360 : true;
@@ -234,21 +243,23 @@ class _ProfileScreenState extends State<ProfileScreen>
       _headerEffectActiveNotifier.value = false;
     }
 
-    if (oldWidget.refreshToken != widget.refreshToken ||
-        oldWidget.user.username != widget.user.username) {
+    final userChanged = oldWidget.user.username != widget.user.username;
+    final refreshChanged = oldWidget.refreshToken != widget.refreshToken;
+
+    if (refreshChanged || userChanged) {
       _profileUser = widget.user;
       _profilePostCount =
           widget.user.postCount > 0 ? widget.user.postCount : null;
-      if (oldWidget.user.username != widget.user.username) {
+      if (userChanged) {
         _hasLoadedInitialContent = false;
       }
-      _reloadUserProfile();
-      _loadProfilePosts();
-      _loadStories();
-      _loadSuggestions();
-      _loadReelsSuggestions();
-      _loadEquippedAdminFrame();
-      _loadActiveVoiceRoom();
+      if (widget.isTabActive) {
+        _triggerInitialLoads();
+      } else {
+        _pendingRefresh = true;
+      }
+    } else if (becameActive && (!_hasStartedInitialLoad || _pendingRefresh)) {
+      _triggerInitialLoads();
     }
   }
 
@@ -258,6 +269,8 @@ class _ProfileScreenState extends State<ProfileScreen>
     _tabController.removeListener(_handleTabChanged);
     _tabController.dispose();
     _scrollController.removeListener(_handleScroll);
+    _mediaSnapCoordinator.clearKeys();
+    _mediaSnapCoordinator.dispose();
     _scrollController.dispose();
     _headerEffectActiveNotifier.dispose();
     _postDeletedSubscription?.cancel();
@@ -267,8 +280,6 @@ class _ProfileScreenState extends State<ProfileScreen>
     _commentCountSubscription?.cancel();
     _profileStatsSubscription?.cancel();
     _postcardThemesResetSubscription?.cancel();
-    FeedService.unreadNotificationsNotifier
-        .removeListener(_handleUnreadNotificationsChanged);
     super.dispose();
   }
 
@@ -287,8 +298,6 @@ class _ProfileScreenState extends State<ProfileScreen>
         FeedService.profileStatsChangedStream.listen(_applyProfileStatsChange);
     _postcardThemesResetSubscription = FeedService.postcardThemesResetStream
         .listen((_) => _clearAllPostcardThemes());
-    FeedService.unreadNotificationsNotifier
-        .addListener(_handleUnreadNotificationsChanged);
   }
 
   void _applyProfileStatsChange(ProfileStatsChange event) {
@@ -319,21 +328,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                 : item,
           )
           .toList();
-    });
-  }
-
-  void _handleUnreadNotificationsChanged() {
-    if (!mounted) {
-      return;
-    }
-
-    final unreadCount = FeedService.unreadNotificationsNotifier.value;
-    if (_unreadNotifications == unreadCount) {
-      return;
-    }
-
-    setState(() {
-      _unreadNotifications = unreadCount;
     });
   }
 
@@ -390,6 +384,9 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   void _applyCommentCountChange(CommentCountChange event) {
     if (!mounted) {
+      return;
+    }
+    if (!_profilePosts.any((item) => item.id == event.postId)) {
       return;
     }
 
@@ -691,22 +688,17 @@ class _ProfileScreenState extends State<ProfileScreen>
                         top: 0,
                         left: 0,
                         right: 0,
-                        child: IgnorePointer(
-                          ignoring: true,
-                          child: RepaintBoundary(
-                            child: ValueListenableBuilder<bool>(
-                              valueListenable: _headerEffectActiveNotifier,
-                              builder: (context, isEffectActive, _) {
-                                return ProfileEffectWidget(
-                                  key: ValueKey(
-                                      'profile_effect_${_profileUser.username}_${_profileUser.profileEffect}_$_effectVersion'),
-                                  effect: _profileUser.profileEffect!,
-                                  isActive: isEffectActive,
-                                  applyBottomFade: false,
-                                );
-                              },
-                            ),
-                          ),
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _headerEffectActiveNotifier,
+                          builder: (context, isEffectActive, _) {
+                            return ProfileEffectWidget(
+                              key: ValueKey(
+                                  'profile_effect_${_profileUser.username}_${_profileUser.profileEffect}_$_effectVersion'),
+                              effect: _profileUser.profileEffect!,
+                              isActive: isEffectActive,
+                              applyBottomFade: false,
+                            );
+                          },
                         ),
                       ),
                   ],
@@ -1017,6 +1009,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                 resolvedUser.username?.trim().toLowerCase()) {
           await AuthService().saveCurrentUser(resolvedUser);
         }
+        if (!mounted) return;
         setState(() {
           _profileUser = resolvedUser;
         });
@@ -1199,11 +1192,21 @@ class _ProfileScreenState extends State<ProfileScreen>
       return;
     }
 
+    final existsLocally = _profilePosts.any((item) => item.id == updatedPost.id);
+    final profileUsername = _profileUser.username?.trim().toLowerCase() ?? '';
+    final postAuthor = updatedPost.authorUsername.trim().toLowerCase();
+    final isOwnPinnedUpdate =
+        updatedPost.isPinned && profileUsername.isNotEmpty && profileUsername == postAuthor;
+
+    if (!existsLocally && !isOwnPinnedUpdate) {
+      return;
+    }
+
     _mediaSnapCoordinator.clearKeys();
     bool shouldReload = false;
 
     setState(() {
-      if (updatedPost.isPinned) {
+      if (isOwnPinnedUpdate) {
         final others = _profilePosts
             .where((item) => item.id != updatedPost.id)
             .map((item) => item.isPinned ? item.copyWith(isPinned: false) : item)
@@ -2320,55 +2323,42 @@ class _ProfileHeader extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   if (hasCover) ...[
-                    // Base Image with alpha fade to 0.0 at the bottom
-                    ShaderMask(
-                      shaderCallback: (Rect bounds) {
-                        return const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: [0.0, 0.35, 0.65, 0.88, 1.0],
-                          colors: [
-                            Colors.white,
-                            Colors.white,
-                            Color(0xB3FFFFFF), // 70% opacity
-                            Color(0x33FFFFFF), // 20% opacity
-                            Colors.transparent, // Completely fades out to 0!
-                          ],
-                        ).createShader(bounds);
-                      },
-                      blendMode: BlendMode.dstIn,
-                      child: CachedNetworkImage(
-                        imageUrl: ApiConfig.assetUrl(coverUrl),
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        height: coverHeight,
-                        placeholder: (context, url) => Container(
-                          color: isDark
-                              ? const Color(0xFF1E1F28)
-                              : const Color(0xFFE5E7EB),
-                          child: const Center(
-                            child: SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  Color(0xFFFF7A45),
-                                ),
+                    // Base Cover Image (avoids extra ShaderMask saveLayer; DecoratedBox below handles fade)
+                    CachedNetworkImage(
+                      imageUrl: ApiConfig.assetUrl(coverUrl),
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      height: coverHeight,
+                      memCacheWidth: (coverUrl.toLowerCase().contains('.gif') ||
+                              coverUrl.toLowerCase().contains('.webp'))
+                          ? null
+                          : 1080,
+                      placeholder: (context, url) => Container(
+                        color: isDark
+                            ? const Color(0xFF1E1F28)
+                            : const Color(0xFFE5E7EB),
+                        child: const Center(
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Color(0xFFFF7A45),
                               ),
                             ),
                           ),
                         ),
-                        errorWidget: (context, url, error) => Container(
-                          color: isDark
-                              ? const Color(0xFF1E1F28)
-                              : const Color(0xFFE5E7EB),
-                          child: Center(
-                            child: Icon(
-                              Icons.image_not_supported_outlined,
-                              color: isDark ? Colors.white24 : Colors.black26,
-                              size: 28,
-                            ),
+                      ),
+                      errorWidget: (context, url, error) => Container(
+                        color: isDark
+                            ? const Color(0xFF1E1F28)
+                            : const Color(0xFFE5E7EB),
+                        child: Center(
+                          child: Icon(
+                            Icons.image_not_supported_outlined,
+                            color: isDark ? Colors.white24 : Colors.black26,
+                            size: 28,
                           ),
                         ),
                       ),
@@ -2759,7 +2749,7 @@ class _ProfileAvatar extends StatelessWidget {
     avatar = UserAvatarWithFrame(
       avatarUrl: user.avatarUrl ?? '',
       initials: user.initials,
-      radius: 40.0,
+      radius: 40.0.r,
       framePath: activeFrame,
       preserveLayoutFootprint: true,
     );
@@ -2993,13 +2983,17 @@ class _ProfileBio extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 if (user.roleTitle != null && user.roleTitle!.trim().isNotEmpty) ...[
-                  Text(
-                    user.roleTitle!.trim(),
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      fontSize: 11.5.sp,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF8E8E93),
+                  Flexible(
+                    child: Text(
+                      user.roleTitle!.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        fontSize: 11.5.sp,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF8E8E93),
+                      ),
                     ),
                   ),
                   if (user.hasProfileMusic) ...[
@@ -3366,6 +3360,8 @@ class _ProfileAchievementPillGroupState
     );
   }
 
+  final Key _visibilityKey = UniqueKey();
+
   @override
   void dispose() {
     _controller.dispose();
@@ -3375,7 +3371,7 @@ class _ProfileAchievementPillGroupState
   @override
   Widget build(BuildContext context) {
     return VisibilityDetector(
-      key: const Key('profile_achievements_pills_visibility'),
+      key: _visibilityKey,
       onVisibilityChanged: (info) {
         if (!mounted) return;
         if (info.visibleFraction == 0) {
@@ -3606,6 +3602,9 @@ class _SvgaAchievementPill extends StatefulWidget {
 class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
     with SingleTickerProviderStateMixin {
   SVGAAnimationController? _controller;
+  final Key _visibilityKey = UniqueKey();
+  bool _isVisible = true;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
@@ -3614,7 +3613,18 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant _SvgaAchievementPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.svgaPath != widget.svgaPath) {
+      _controller?.stop();
+      _controller?.videoItem = null;
+      _load();
+    }
+  }
+
   Future<void> _load() async {
+    final gen = ++_loadGeneration;
     try {
       Uint8List? bytes;
       final fileName = widget.svgaPath.split('/').last;
@@ -3624,7 +3634,9 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
         bytes = await file.readAsBytes();
       } catch (_) {
         try {
-          final res = await http.get(Uri.parse(cdnUrl));
+          final res = await http
+              .get(Uri.parse(cdnUrl))
+              .timeout(const Duration(seconds: 10));
           if (res.statusCode == 200) bytes = res.bodyBytes;
         } catch (_) {}
       }
@@ -3636,14 +3648,20 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
         } catch (_) {}
       }
 
-      if (bytes == null || bytes.isEmpty) return;
-      final videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
-      if (mounted) {
-        setState(() {
-          _controller?.videoItem = videoItem;
-          _controller?.repeat();
-        });
+      if (bytes == null || bytes.isEmpty || !mounted || gen != _loadGeneration) {
+        return;
       }
+      final videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
+      if (!mounted || gen != _loadGeneration) {
+        videoItem.dispose();
+        return;
+      }
+      setState(() {
+        _controller?.videoItem = videoItem;
+        if (_isVisible) {
+          _controller?.repeat();
+        }
+      });
     } catch (e) {
       debugPrint('Error loading SVGA badge: $e');
     }
@@ -3651,6 +3669,7 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
 
   @override
   void dispose() {
+    _loadGeneration++;
     _controller?.dispose();
     super.dispose();
   }
@@ -3662,26 +3681,40 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
     if (_controller?.videoItem == null) {
       return SizedBox(height: badgeHeight, width: badgeWidth);
     }
-    return SizedBox(
-      height: badgeHeight,
-      width: badgeWidth,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(badgeHeight / 2),
-        child: Stack(
-          children: [
-          SVGAImage(
-            _controller!,
-            fit: BoxFit.contain,
-          ),
-          if (widget.motionAnimation != null)
-            Positioned.fill(
-              child: _SvgaPillShimmer(
-                animation: widget.motionAnimation!,
-                width: badgeWidth,
-                height: badgeHeight,
+    return VisibilityDetector(
+      key: _visibilityKey,
+      onVisibilityChanged: (info) {
+        if (!mounted) return;
+        final visible = info.visibleFraction > 0;
+        if (_isVisible == visible) return;
+        _isVisible = visible;
+        if (!visible) {
+          _controller?.stop();
+        } else if (_controller?.videoItem != null) {
+          _controller?.repeat();
+        }
+      },
+      child: SizedBox(
+        height: badgeHeight,
+        width: badgeWidth,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(badgeHeight / 2),
+          child: Stack(
+            children: [
+              SVGAImage(
+                _controller!,
+                fit: BoxFit.contain,
               ),
-            ),
-        ],
+              if (widget.motionAnimation != null)
+                Positioned.fill(
+                  child: _SvgaPillShimmer(
+                    animation: widget.motionAnimation!,
+                    width: badgeWidth,
+                    height: badgeHeight,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -3701,18 +3734,16 @@ class _SvgaPillShimmer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(height / 2),
-      child: IgnorePointer(
-        child: AnimatedBuilder(
-          animation: animation,
-          builder: (context, _) {
-            final value = animation.value;
-            const activeUntil = 0.70;
-            final isActive = value < activeUntil;
-            if (!isActive) {
-              return const SizedBox.shrink();
-            }
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (context, _) {
+          final value = animation.value;
+          const activeUntil = 0.70;
+          final isActive = value < activeUntil;
+          if (!isActive) {
+            return const SizedBox.shrink();
+          }
 
             final progress = value / activeUntil;
             final startX = -height * 1.6;
@@ -3759,10 +3790,9 @@ class _SvgaPillShimmer extends StatelessWidget {
             );
           },
         ),
-      ),
-    );
+      );
+    }
   }
-}
 
 class _AchievementPillLabel extends StatelessWidget {
   const _AchievementPillLabel({
@@ -5048,12 +5078,13 @@ class _SvgSweepShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: animation,
-      builder: (context, _) {
+      child: child,
+      builder: (context, builtChild) {
         final value = animation.value;
         const activeUntil = 0.67;
         final isActive = value < activeUntil;
         if (!isActive) {
-          return child;
+          return builtChild!;
         }
 
         final progress = value / activeUntil;
@@ -5061,7 +5092,7 @@ class _SvgSweepShimmer extends StatelessWidget {
 
         return Stack(
           children: [
-            child,
+            builtChild!,
             Positioned.fill(
               child: IgnorePointer(
                 child: ShaderMask(
@@ -5081,7 +5112,7 @@ class _SvgSweepShimmer extends StatelessWidget {
                       stops: const [0.0, 0.25, 0.5, 0.75, 1.0],
                     ).createShader(bounds);
                   },
-                  child: child,
+                  child: builtChild,
                 ),
               ),
             ),

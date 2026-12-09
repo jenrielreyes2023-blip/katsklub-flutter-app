@@ -40,18 +40,22 @@ class ProfileMusicBadge extends StatefulWidget {
 }
 
 class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
-    with SingleTickerProviderStateMixin, RouteAware {
+    with SingleTickerProviderStateMixin, RouteAware, WidgetsBindingObserver {
   AudioPlayer? _player;
   StreamSubscription<PlayerState>? _stateSubscription;
   bool _isPlaying = false;
   bool _userPaused = false;
   bool _hasAttemptedAutoplay = false;
+  bool _isInitializing = false;
+  bool _isDisposed = false;
+  int _initGeneration = 0;
 
   late final AnimationController _discController;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     ProfileMusicBadge._activeInstances.add(this);
     VoiceRoomController.addSilenceAudioHook(ProfileMusicBadge.pauseAll);
     VoiceRoomController().addListener(_onVoiceRoomChanged);
@@ -61,7 +65,7 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
       duration: const Duration(seconds: 10),
     );
 
-    if (widget.user.hasProfileMusic) {
+    if (widget.user.hasProfileMusic && widget.isTabActive) {
       _initPlayerAndAutoplay();
     }
   }
@@ -86,7 +90,7 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
       _disposePlayer();
       _hasAttemptedAutoplay = false;
       _userPaused = false;
-      if (widget.user.hasProfileMusic) {
+      if (widget.user.hasProfileMusic && widget.isTabActive) {
         _initPlayerAndAutoplay();
       }
     } else if (oldWidget.isTabActive != widget.isTabActive) {
@@ -94,6 +98,31 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
         _pauseMusic();
       } else if (!_userPaused && widget.user.hasProfileMusic && !_isPlaying) {
         if (VoiceRoomController().currentRoom == null) {
+          if (_player == null) {
+            _initPlayerAndAutoplay();
+          } else {
+            _resumeMusic();
+          }
+        }
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      _pauseMusic();
+    } else if (state == AppLifecycleState.resumed) {
+      final isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
+      if (isCurrentRoute &&
+          widget.isTabActive &&
+          !_userPaused &&
+          widget.user.hasProfileMusic &&
+          !_isPlaying &&
+          VoiceRoomController().currentRoom == null) {
+        if (_player != null) {
           _resumeMusic();
         }
       }
@@ -102,10 +131,15 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
 
   @override
   void dispose() {
+    _isDisposed = true;
+    _initGeneration++;
+    WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
-    VoiceRoomController.removeSilenceAudioHook(ProfileMusicBadge.pauseAll);
     VoiceRoomController().removeListener(_onVoiceRoomChanged);
     ProfileMusicBadge._activeInstances.remove(this);
+    if (ProfileMusicBadge._activeInstances.isEmpty) {
+      VoiceRoomController.removeSilenceAudioHook(ProfileMusicBadge.pauseAll);
+    }
     _discController.dispose();
     _disposePlayer();
     super.dispose();
@@ -135,10 +169,16 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
   }
 
   Future<void> _disposePlayer() async {
+    _initGeneration++;
+    _isInitializing = false;
     final player = _player;
     _player = null;
-    await _stateSubscription?.cancel();
+    final sub = _stateSubscription;
     _stateSubscription = null;
+    await sub?.cancel();
+    if (!_isDisposed) {
+      _discController.stop();
+    }
     if (player != null) {
       try {
         await player.stop();
@@ -151,6 +191,7 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
   }
 
   Future<void> _initPlayerAndAutoplay() async {
+    if (_isDisposed || _isInitializing) return;
     final rawUrl = widget.user.profileMusicUrl?.trim();
     if (rawUrl == null || rawUrl.isEmpty) return;
 
@@ -159,14 +200,18 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
       return;
     }
 
+    final gen = ++_initGeneration;
+    _isInitializing = true;
     final url = _resolveAudioUrl(rawUrl);
 
+    AudioPlayer? player;
+    StreamSubscription<PlayerState>? sub;
     try {
-      final player = AudioPlayer();
+      player = AudioPlayer();
       _player = player;
 
-      _stateSubscription = player.onPlayerStateChanged.listen((state) {
-        if (!mounted) return;
+      sub = player.onPlayerStateChanged.listen((state) {
+        if (!mounted || _isDisposed || _player != player) return;
         final playing = (state == PlayerState.playing);
         if (_isPlaying != playing) {
           setState(() => _isPlaying = playing);
@@ -177,10 +222,28 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
           }
         }
       });
+      _stateSubscription = sub;
 
       await player.setReleaseMode(ReleaseMode.loop);
+      if (!mounted || _isDisposed || gen != _initGeneration || _player != player) {
+        await sub.cancel();
+        unawaited(player.dispose());
+        return;
+      }
+
       await player.setVolume(0.55);
+      if (!mounted || _isDisposed || gen != _initGeneration || _player != player) {
+        await sub.cancel();
+        unawaited(player.dispose());
+        return;
+      }
+
       await player.setSourceUrl(url);
+      if (!mounted || _isDisposed || gen != _initGeneration || _player != player) {
+        await sub.cancel();
+        unawaited(player.dispose());
+        return;
+      }
 
       if (widget.isTabActive &&
           !_hasAttemptedAutoplay &&
@@ -191,6 +254,16 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
       }
     } catch (e) {
       debugPrint('ProfileMusicBadge init error: $e');
+      if (player != null && _player == player) {
+        _player = null;
+        await sub?.cancel();
+        _stateSubscription = null;
+        unawaited(player.dispose());
+      }
+    } finally {
+      if (gen == _initGeneration) {
+        _isInitializing = false;
+      }
     }
   }
 
@@ -264,43 +337,47 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // Small spinning circular album cover (no fancy outer vinyl design)
+        // Small spinning circular album cover (isolated in RepaintBoundary)
         GestureDetector(
           onTap: _togglePlayPause,
           behavior: HitTestBehavior.opaque,
-          child: AnimatedBuilder(
-            animation: _discController,
-            builder: (context, child) {
-              return Transform.rotate(
-                angle: _discController.value * 2 * math.pi,
-                child: child,
-              );
-            },
-            child: ClipOval(
-              child: artwork != null && artwork.isNotEmpty
-                  ? CachedNetworkImage(
-                      imageUrl: artwork,
-                      width: 17.r,
-                      height: 17.r,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _discController,
+              builder: (context, child) {
+                return Transform.rotate(
+                  angle: _discController.value * 2 * math.pi,
+                  child: child,
+                );
+              },
+              child: ClipOval(
+                child: artwork != null && artwork.isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: artwork,
                         width: 17.r,
                         height: 17.r,
-                        color: Colors.grey.shade400,
-                      ),
-                      errorWidget: (_, __, ___) => Container(
+                        memCacheWidth: 64,
+                        memCacheHeight: 64,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(
+                          width: 17.r,
+                          height: 17.r,
+                          color: Colors.grey.shade400,
+                        ),
+                        errorWidget: (_, __, ___) => Container(
+                          width: 17.r,
+                          height: 17.r,
+                          color: const Color(0xFFFF7A45),
+                          child: Icon(Icons.music_note_rounded, size: 10.r, color: Colors.white),
+                        ),
+                      )
+                    : Container(
                         width: 17.r,
                         height: 17.r,
                         color: const Color(0xFFFF7A45),
                         child: Icon(Icons.music_note_rounded, size: 10.r, color: Colors.white),
                       ),
-                    )
-                  : Container(
-                      width: 17.r,
-                      height: 17.r,
-                      color: const Color(0xFFFF7A45),
-                      child: Icon(Icons.music_note_rounded, size: 10.r, color: Colors.white),
-                    ),
+              ),
             ),
           ),
         ),
@@ -375,8 +452,12 @@ class _MarqueeTextState extends State<_MarqueeText>
   @override
   void didUpdateWidget(_MarqueeText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text || oldWidget.maxWidth != widget.maxWidth) {
+    if (oldWidget.text != widget.text ||
+        oldWidget.maxWidth != widget.maxWidth ||
+        oldWidget.style != widget.style) {
       _calculateWidth();
+    } else if (oldWidget.isPlaying != widget.isPlaying) {
+      _syncAnimation();
     }
   }
 
@@ -388,15 +469,26 @@ class _MarqueeTextState extends State<_MarqueeText>
     )..layout();
 
     _textWidth = painter.width;
+    painter.dispose();
     _needsMarquee = _textWidth > widget.maxWidth;
 
     if (_needsMarquee) {
       // Gentle, slow scroll: roughly 26 pixels per second
       final durationMs = ((_textWidth + 36) / 26.0 * 1000).toInt().clamp(3000, 24000);
       _controller.duration = Duration(milliseconds: durationMs);
-      _controller.repeat();
+    }
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    if (_needsMarquee && widget.isPlaying) {
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
     } else {
-      _controller.stop();
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
     }
   }
 
@@ -420,31 +512,33 @@ class _MarqueeTextState extends State<_MarqueeText>
     const spacing = 36.0;
     final totalSpan = _textWidth + spacing;
 
-    return SizedBox(
-      width: widget.maxWidth,
-      child: ClipRect(
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            final offset = -(_controller.value * totalSpan);
-            return Stack(
-              children: [
-                Transform.translate(
+    return RepaintBoundary(
+      child: SizedBox(
+        width: widget.maxWidth,
+        height: (widget.style.fontSize ?? 12.0) * 1.45,
+        child: ClipRect(
+          child: OverflowBox(
+            maxWidth: double.infinity,
+            alignment: Alignment.centerLeft,
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, child) {
+                final offset = -(_controller.value * totalSpan);
+                return Transform.translate(
                   offset: Offset(offset, 0),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(widget.text, style: widget.style),
-                      const SizedBox(width: spacing),
-                      Text(widget.text, style: widget.style),
-                      const SizedBox(width: spacing),
-                      Text(widget.text, style: widget.style),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
+                  child: child,
+                );
+              },
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(widget.text, style: widget.style, maxLines: 1, softWrap: false),
+                  const SizedBox(width: spacing),
+                  Text(widget.text, style: widget.style, maxLines: 1, softWrap: false),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );

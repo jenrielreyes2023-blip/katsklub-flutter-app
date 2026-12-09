@@ -282,61 +282,69 @@ class UserAvatarWithFrame extends StatelessWidget {
       );
     }
 
-    final widgetStack = RepaintBoundary(
-      child: SizedBox(
-        width: effectiveWidth,
-        height: effectiveHeight,
-        child: Stack(
-          alignment: Alignment.center,
-          clipBehavior: Clip.none,
-          children: [
-            effectiveAvatar,
-            if (hasFrame)
-              Positioned(
-                left: (effectiveWidth - frameSize) / 2 + xOffset,
-                top: (effectiveHeight - frameSize) / 2 + yOffset,
-                width: frameSize,
-                height: frameSize,
-                child: IgnorePointer(
-                  child: RepaintBoundary(
-                    child: isLottie
-                        ? _LottieFrameOverlay(
-                            framePath: effectiveFrame,
-                            frameSize: frameSize,
-                          )
-                        : isSvga
-                            ? _SvgaFrameOverlay(
-                                framePath: effectiveFrame,
-                                frameSize: frameSize,
-                              )
-                            : isRemote
-                                ? CachedNetworkImage(
-                                    imageUrl: effectiveFrame,
-                                    width: frameSize,
-                                    height: frameSize,
-                                    memCacheWidth: (frameSize * 2.5).round().clamp(100, 320),
-                                    memCacheHeight: (frameSize * 2.5).round().clamp(100, 320),
-                                    maxWidthDiskCache: 400,
-                                    maxHeightDiskCache: 400,
-                                    fit: BoxFit.contain,
-                                    errorWidget: (context, error, stackTrace) =>
-                                        const SizedBox.shrink(),
-                                  )
-                                : Image.asset(
-                                    effectiveFrame,
-                                    width: frameSize,
-                                    height: frameSize,
-                                    cacheWidth: (frameSize * 2.5).round().clamp(100, 320),
-                                    cacheHeight: (frameSize * 2.5).round().clamp(100, 320),
-                                    fit: BoxFit.contain,
-                                    errorBuilder: (context, error, stackTrace) =>
-                                        const SizedBox.shrink(),
-                                  ),
-                  ),
+    final isAnimatedImageFrame =
+        pathLower.contains('.webp') || pathLower.contains('.gif');
+    final widgetStack = SizedBox(
+      width: effectiveWidth,
+      height: effectiveHeight,
+      child: Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          effectiveAvatar,
+          if (hasFrame)
+            Positioned(
+              left: (effectiveWidth - frameSize) / 2 + xOffset,
+              top: (effectiveHeight - frameSize) / 2 + yOffset,
+              width: frameSize,
+              height: frameSize,
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: isLottie
+                      ? _LottieFrameOverlay(
+                          framePath: effectiveFrame,
+                          frameSize: frameSize,
+                        )
+                      : isSvga
+                          ? _SvgaFrameOverlay(
+                              framePath: effectiveFrame,
+                              frameSize: frameSize,
+                            )
+                          : isRemote
+                              ? CachedNetworkImage(
+                                  imageUrl: effectiveFrame,
+                                  width: frameSize,
+                                  height: frameSize,
+                                  memCacheWidth: isAnimatedImageFrame
+                                      ? null
+                                      : (frameSize * 2.5).round().clamp(100, 320),
+                                  memCacheHeight: isAnimatedImageFrame
+                                      ? null
+                                      : (frameSize * 2.5).round().clamp(100, 320),
+                                  maxWidthDiskCache: isAnimatedImageFrame ? null : 400,
+                                  maxHeightDiskCache: isAnimatedImageFrame ? null : 400,
+                                  fit: BoxFit.contain,
+                                  errorWidget: (context, error, stackTrace) =>
+                                      const SizedBox.shrink(),
+                                )
+                              : Image.asset(
+                                  effectiveFrame,
+                                  width: frameSize,
+                                  height: frameSize,
+                                  cacheWidth: isAnimatedImageFrame
+                                      ? null
+                                      : (frameSize * 2.5).round().clamp(100, 320),
+                                  cacheHeight: isAnimatedImageFrame
+                                      ? null
+                                      : (frameSize * 2.5).round().clamp(100, 320),
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      const SizedBox.shrink(),
+                                ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
 
@@ -511,7 +519,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
   void initState() {
     super.initState();
     _controller = SVGAAnimationController(vsync: this);
-    _loadSvga();
+    _loadSvga(fromInitState: true);
   }
 
   @override
@@ -545,7 +553,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     }
   }
 
-  Future<void> _loadSvga() async {
+  Future<void> _loadSvga({bool fromInitState = false}) async {
     final targetPath = widget.framePath;
     _loadedPath = targetPath;
 
@@ -553,9 +561,13 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     final cached = _SvgaCacheManager.get(targetPath);
     if (cached != null) {
       if (mounted && _loadedPath == targetPath) {
-        setState(() {
+        if (fromInitState) {
           _attachItem(targetPath, cached);
-        });
+        } else {
+          setState(() {
+            _attachItem(targetPath, cached);
+          });
+        }
       }
       return;
     }
@@ -587,7 +599,9 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
           bytes = await file.readAsBytes();
         } catch (_) {
           try {
-            final res = await http.get(Uri.parse(targetPath));
+            final res = await http
+                .get(Uri.parse(targetPath))
+                .timeout(const Duration(seconds: 10));
             if (res.statusCode == 200) bytes = res.bodyBytes;
           } catch (_) {}
         }
@@ -606,8 +620,10 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
             bytes = await file.readAsBytes();
           } catch (_) {
             try {
-              final res = await http.get(Uri.parse(
-                  'https://media.katsklub.top/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'));
+              final res = await http
+                  .get(Uri.parse(
+                      'https://media.katsklub.top/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'))
+                  .timeout(const Duration(seconds: 10));
               if (res.statusCode == 200) bytes = res.bodyBytes;
             } catch (_) {}
           }
@@ -636,15 +652,25 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
                 .asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
             videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
           } catch (_) {
-            final freshRes = await http.get(Uri.parse(
-                '$targetPath?t=${DateTime.now().millisecondsSinceEpoch}'));
+            final freshRes = await http
+                .get(Uri.parse(
+                    '$targetPath?t=${DateTime.now().millisecondsSinceEpoch}'))
+                .timeout(const Duration(seconds: 10));
+            if (freshRes.statusCode != 200 || freshRes.bodyBytes.isEmpty) {
+              throw Exception('HTTP ${freshRes.statusCode}');
+            }
             bytes = freshRes.bodyBytes;
             videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
           }
         } else {
           final fileName = targetPath.split('/').last;
-          final freshRes = await http.get(Uri.parse(
-              'https://media.katsklub.top/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'));
+          final freshRes = await http
+              .get(Uri.parse(
+                  'https://media.katsklub.top/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'))
+              .timeout(const Duration(seconds: 10));
+          if (freshRes.statusCode != 200 || freshRes.bodyBytes.isEmpty) {
+            throw Exception('HTTP ${freshRes.statusCode}');
+          }
           bytes = freshRes.bodyBytes;
           videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
         }

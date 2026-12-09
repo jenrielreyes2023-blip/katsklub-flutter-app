@@ -69,6 +69,9 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
         try {
           suggestions = await _musicService.getSuggestedPlaylists();
         } catch (_) {}
+        if (!mounted || widget.username.trim() != username) {
+          return;
+        }
       }
 
       setState(() {
@@ -96,107 +99,110 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
     var isSubmitting = false;
     String? errorMessage;
 
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            Future<void> submit() async {
-              final title = titleController.text.trim();
-              final description = descriptionController.text.trim();
-              if (title.isEmpty || isSubmitting) {
-                return;
-              }
+    bool? created;
+    try {
+      created = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              Future<void> submit() async {
+                final title = titleController.text.trim();
+                final description = descriptionController.text.trim();
+                if (title.isEmpty || isSubmitting) {
+                  return;
+                }
 
-              setDialogState(() {
-                isSubmitting = true;
-                errorMessage = null;
-              });
-
-              final playlist = await _musicService.createPlaylist(
-                title: title,
-                description: description.isEmpty ? null : description,
-              );
-
-              if (playlist == null) {
                 setDialogState(() {
-                  isSubmitting = false;
-                  errorMessage = 'Failed to create playlist.';
+                  isSubmitting = true;
+                  errorMessage = null;
                 });
-                return;
+
+                final playlist = await _musicService.createPlaylist(
+                  title: title,
+                  description: description.isEmpty ? null : description,
+                );
+
+                if (!dialogContext.mounted) {
+                  return;
+                }
+
+                if (playlist == null) {
+                  setDialogState(() {
+                    isSubmitting = false;
+                    errorMessage = 'Failed to create playlist.';
+                  });
+                  return;
+                }
+
+                Navigator.of(dialogContext).pop(true);
               }
 
-              if (!dialogContext.mounted) {
-                return;
-              }
-
-              Navigator.of(dialogContext).pop(true);
-            }
-
-            return AlertDialog(
-              title: const Text('Create playlist'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: titleController,
-                    enabled: !isSubmitting,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Title',
-                      hintText: 'My favorites',
+              return AlertDialog(
+                title: const Text('Create playlist'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: titleController,
+                      enabled: !isSubmitting,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Title',
+                        hintText: 'My favorites',
+                      ),
+                      onSubmitted: (_) => submit(),
                     ),
-                    onSubmitted: (_) => submit(),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: descriptionController,
-                    enabled: !isSubmitting,
-                    maxLines: 3,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      labelText: 'Description',
-                      hintText: 'Optional',
-                    ),
-                  ),
-                  if (errorMessage != null) ...[
                     const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        errorMessage!,
-                        style: const TextStyle(
-                          color: Color(0xFFB91C1C),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    TextField(
+                      controller: descriptionController,
+                      enabled: !isSubmitting,
+                      maxLines: 3,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                        hintText: 'Optional',
                       ),
                     ),
+                    if (errorMessage != null) ...[
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          errorMessage!,
+                          style: const TextStyle(
+                            color: Color(0xFFB91C1C),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: isSubmitting ? null : submit,
+                    child: Text(isSubmitting ? 'Creating...' : 'Create'),
+                  ),
                 ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () => Navigator.of(dialogContext).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: isSubmitting ? null : submit,
-                  child: Text(isSubmitting ? 'Creating...' : 'Create'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      titleController.dispose();
+      descriptionController.dispose();
+    }
 
-    titleController.dispose();
-    descriptionController.dispose();
-
-    if (created == true) {
+    if (created == true && mounted) {
       await _loadPlaylists();
     }
   }
@@ -290,6 +296,7 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
     });
     try {
       final cloned = await _musicService.clonePlaylist(playlist.id);
+      if (!mounted) return;
       if (cloned != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('"${playlist.title}" added to your playlists!')),
@@ -301,9 +308,11 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
         );
       }
     } catch (_) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Error adding playlist.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Error adding playlist.')),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -434,6 +443,8 @@ class _PlaylistCard extends StatelessWidget {
                         )
                       : CachedNetworkImage(
                           imageUrl: playlist.resolvedCoverUrl,
+                          memCacheWidth: 216,
+                          memCacheHeight: 216,
                           fit: BoxFit.cover,
                           errorWidget: (context, url, error) => const Icon(
                             Icons.music_note_rounded,

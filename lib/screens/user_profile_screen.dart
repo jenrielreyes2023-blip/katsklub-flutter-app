@@ -40,6 +40,7 @@ class UserProfileScreen extends StatefulWidget {
 
 class _UserProfileScreenState extends State<UserProfileScreen> {
   late Future<User?> _profileFuture;
+  User? _lastLoadedUser;
   String? _currentUsername;
   late User _seedUser;
 
@@ -62,6 +63,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   void didUpdateWidget(UserProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.username != widget.username) {
+      _lastLoadedUser = null;
       _profileFuture = FeedService().loadUserProfile(widget.username);
     }
   }
@@ -368,7 +370,10 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       child: FutureBuilder<User?>(
         future: _profileFuture,
         builder: (context, snapshot) {
-          final loadedUser = snapshot.data;
+          if (snapshot.data != null) {
+            _lastLoadedUser = snapshot.data;
+          }
+          final loadedUser = snapshot.data ?? _lastLoadedUser;
           final isDone = snapshot.connectionState == ConnectionState.done;
 
           if (isDone && loadedUser == null) {
@@ -514,7 +519,6 @@ class _ProfileOptionsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottomPadding = MediaQuery.paddingOf(context).bottom;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final normalColor = isDark ? const Color(0xFFE4E6EB) : const Color(0xFF111827);
     const destructiveColor = Color(0xFFED4956);
@@ -526,7 +530,7 @@ class _ProfileOptionsSheet extends StatelessWidget {
           color: isDark ? const Color(0xFF101012) : const Color(0xFFF2F2F7),
           borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
         ),
-        padding: EdgeInsets.fromLTRB(14.w, 8.h, 14.w, 14.h + bottomPadding),
+        padding: EdgeInsets.fromLTRB(14.w, 8.h, 14.w, 14.h),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
