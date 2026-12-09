@@ -880,10 +880,19 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             height: 46.w,
             child: Center(
               child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 3.h),
+                width: 38.w,
+                height: 18.h,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF26272C),
-                  borderRadius: BorderRadius.circular(8.r),
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.0),
+                      Colors.black.withValues(alpha: 0.28),
+                      Colors.black.withValues(alpha: 0.0),
+                    ],
+                  ),
                 ),
                 child: SizedBox(
                   width: 28.w,
