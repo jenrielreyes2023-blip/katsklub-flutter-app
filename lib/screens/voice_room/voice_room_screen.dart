@@ -883,7 +883,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       end: Alignment.centerRight,
                       colors: [
                         Colors.black.withValues(alpha: 0.0),
-                        Colors.black.withValues(alpha: 0.30),
+                        Colors.black.withValues(alpha: 0.15),
                         Colors.black.withValues(alpha: 0.0),
                       ],
                     ),

@@ -177,14 +177,14 @@ class VoiceSeatWidget extends StatelessWidget {
                     shape: BoxShape.circle,
                     color: const Color(0xFF26272C),
                     border: Border.all(
-                      color: const Color(0xFFE2C488).withValues(alpha: 0.45),
+                      color: const Color(0xFFC4A484),
                       width: 1.2,
                     ),
                   ),
                   child: Center(
                     child: Icon(
                       Icons.add_rounded,
-                      color: const Color(0xFFE2C488).withValues(alpha: 0.65),
+                      color: Colors.white,
                       size: 20.r,
                     ),
                   ),
