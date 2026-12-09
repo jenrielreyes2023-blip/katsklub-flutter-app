@@ -4135,7 +4135,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     final screenHeight = MediaQuery.of(context).size.height;
 
     final availableHeight = screenHeight - bottomInset - 72.0;
-    final sheetHeight = (screenHeight * 0.52).clamp(240.0, availableHeight > 240.0 ? availableHeight : 240.0);
+    final sheetHeight = (screenHeight * 0.55).clamp(240.0, availableHeight > 240.0 ? availableHeight : 240.0);
 
     return AnimatedPadding(
       duration: const Duration(milliseconds: 160),
@@ -4151,8 +4151,8 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
             width: double.infinity,
             height: sheetHeight,
             padding: EdgeInsets.only(
-              left: 10.w,
-              right: 10.w,
+              left: 16.w,
+              right: 16.w,
               top: 6.h,
               bottom: 10.h + bottomSafe,
             ),
@@ -4188,17 +4188,19 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                   child: Row(
                     children: [
                       _buildTabItem(
-                        label: 'Online ${liveRoom.participantCount}',
+                        label: 'Online',
+                        count: liveRoom.participantCount,
                         index: 0,
                         accentColor: accentColor,
                       ),
-                      SizedBox(width: 14.w),
+                      SizedBox(width: 16.w),
                       _buildTabItem(
                         label: 'Guard',
+                        count: liveRoom.guards.isNotEmpty ? liveRoom.guards.length : null,
                         index: 1,
                         accentColor: accentColor,
                       ),
-                      SizedBox(width: 14.w),
+                      SizedBox(width: 16.w),
                       _buildTabItem(
                         label: 'Fans',
                         index: 2,
@@ -4249,10 +4251,13 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
 
   Widget _buildTabItem({
     required String label,
+    int? count,
     required int index,
     required Color accentColor,
   }) {
     final isActive = _selectedTabIndex == index;
+    final textColor = isActive ? Colors.white : _secondaryText;
+    final weight = isActive ? FontWeight.w600 : FontWeight.w400;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -4263,13 +4268,29 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'SF Pro Rounded',
-              color: isActive ? Colors.white : _secondaryText,
-              fontSize: 15.sp,
-              fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: label,
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: textColor,
+                    fontSize: 14.sp,
+                    fontWeight: weight,
+                  ),
+                ),
+                if (count != null)
+                  TextSpan(
+                    text: ' $count',
+                    style: TextStyle(
+                      fontFamily: 'SF Pro Rounded',
+                      color: textColor,
+                      fontSize: 13.sp,
+                      fontWeight: weight,
+                    ),
+                  ),
+              ],
             ),
           ),
           SizedBox(height: 3.h),
@@ -4326,7 +4347,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
         // Search Bar
         Container(
           height: 28.h,
-          padding: EdgeInsets.symmetric(horizontal: 8.w),
+          padding: EdgeInsets.symmetric(horizontal: 10.w),
           decoration: BoxDecoration(
             color: _cardBg,
             borderRadius: BorderRadius.circular(10.r),
