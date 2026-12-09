@@ -4135,7 +4135,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     final screenHeight = MediaQuery.of(context).size.height;
 
     final availableHeight = screenHeight - bottomInset - 72.0;
-    final sheetHeight = (screenHeight * 0.64).clamp(240.0, availableHeight > 240.0 ? availableHeight : 240.0);
+    final sheetHeight = (screenHeight * 0.52).clamp(240.0, availableHeight > 240.0 ? availableHeight : 240.0);
 
     return AnimatedPadding(
       duration: const Duration(milliseconds: 160),
@@ -4184,7 +4184,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
 
                 // Header Tab Row: Online N | Guard | Fans  + Manage icon
                 SizedBox(
-                  height: 26.h,
+                  height: 30.h,
                   child: Row(
                     children: [
                       _buildTabItem(
@@ -4268,7 +4268,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
             style: TextStyle(
               fontFamily: 'SF Pro Rounded',
               color: isActive ? Colors.white : _secondaryText,
-              fontSize: 11.sp,
+              fontSize: 15.sp,
               fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
             ),
           ),
