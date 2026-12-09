@@ -361,12 +361,13 @@ class _HeaderAmbientPainter extends CustomPainter {
   }
 }
 
-/// Static, zero-lag natural powdery snow drift perched on top of circular
-/// Story avatars or pill Note bubbles when the active remote theme has
-/// `ambientEffect == 'snow'`.
+/// Static, zero-lag melting snow cap hugging the top arc of circular Story
+/// avatars (or the straight top edge of pill Note bubbles) when the active
+/// remote theme has `ambientEffect == 'snow'`.
 ///
-/// Pass a stable [seed] (e.g. username or note ID) so each bubble gets a
-/// distinct, asymmetric snow drift shape instead of a uniform cartoon cap.
+/// The cap's lower edge follows the circle's curve, with seeded melt drips
+/// hanging down from it. Pass a stable [seed] (e.g. username or note ID) so
+/// each bubble gets a distinct silhouette instead of a uniform cartoon cap.
 class SnowCapOverlay extends StatelessWidget {
   const SnowCapOverlay({
     this.height = 14,
@@ -430,16 +431,7 @@ class _SnowCapPainter extends CustomPainter {
     final h = size.height;
     if (w <= 0 || h <= 0) return;
 
-    final variant = seedHash % 6;
-    final flip = ((seedHash >> 4) & 1) == 1;
-
-    canvas.save();
-    if (flip) {
-      canvas.translate(w, 0);
-      canvas.scale(-1, 1);
-    }
-
-    final path = _buildDriftPath(w, h, variant);
+    final path = _buildMeltingCapPath(w, h);
 
     // 1. Soft ambient-occlusion shadow where snow sits on the avatar/bubble
     final contactShadow = Paint()
@@ -481,7 +473,9 @@ class _SnowCapPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawPath(path, bodyPaint);
 
-    // 3. Soft blurred top powder highlight clipped inside the drift for 3D fluffiness
+    // 3. Soft blurred top powder highlight + underside shading, clipped
+    // inside the cap for 3D fluffiness. Powder flecks are drawn inside the
+    // same clip so none ever land on the avatar itself.
     canvas.save();
     canvas.clipPath(path);
 
@@ -507,13 +501,11 @@ class _SnowCapPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), shadePaint);
 
-    canvas.restore();
-
-    // 4. Tiny natural powdery snow flecks near the drift shoulders (non-uniform)
+    // 4. Tiny natural powdery snow flecks near the cap (non-uniform)
     final fleckCount = 2 + (seedHash % 3); // 2 to 4 micro flecks
     for (var i = 0; i < fleckCount; i++) {
       final fx = w * (0.12 + _rand(i + 11) * 0.76);
-      final fy = h * (0.14 + _rand(i + 29) * 0.52);
+      final fy = h * (0.10 + _rand(i + 29) * 0.42);
       final fr = 0.65 + _rand(i + 47) * 0.75;
       final fleckPaint = Paint()
         ..color = Colors.white.withValues(alpha: 0.55 + _rand(i + 63) * 0.4)
@@ -524,74 +516,98 @@ class _SnowCapPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// Builds 6 genuinely different asymmetric snowdrift silhouettes.
-  /// Circular avatars get a slightly curved base hugging the top arc;
-  /// pill bubbles get a flatter base hugging the straight top edge.
-  Path _buildDriftPath(double w, double h, int variant) {
-    final baseDip = isPill ? 0.0 : h * 0.14;
-    final path = Path();
+  /// Builds a melting snow cap whose lower edge follows the top arc of the
+  /// circular avatar (flat for pill Note bubbles), with seeded melt drips
+  /// hanging down from the edge. The cap is thickest near the top-center and
+  /// pinches out toward the sides, so it reads as snow settled on the curve
+  /// rather than a straight band placed on top. Every seed yields a different
+  /// crest, overlap, drip count, drip lengths and drip positions.
+  Path _buildMeltingCapPath(double w, double h) {
+    // Where the circle's top sits at the center of this box, as a fraction of
+    // the box height. Story bubbles place the box 3.h above the circle with a
+    // 14.h box (3/14); pill bubbles sit 5 above the pill top (5/11).
+    final arcTopY = isPill ? h * 0.45 : h * 0.21;
 
-    switch (variant) {
-      case 0:
-        // Left-heavy windswept mound tapering softly to the right
-        path
-          ..moveTo(w * 0.05, h * 0.76 + baseDip)
-          ..cubicTo(w * 0.08, h * 0.24, w * 0.22, h * 0.06, w * 0.36, h * 0.10)
-          ..cubicTo(w * 0.50, h * 0.14, w * 0.58, h * 0.30, w * 0.72, h * 0.34)
-          ..cubicTo(w * 0.84, h * 0.37, w * 0.93, h * 0.52, w * 0.95, h * 0.74 + baseDip)
-          ..cubicTo(w * 0.90, h * 0.86, w * 0.76, h * 0.76, w * 0.62, h * 0.82)
-          ..cubicTo(w * 0.46, h * 0.89, w * 0.34, h * 0.74, w * 0.20, h * 0.86)
-          ..cubicTo(w * 0.11, h * 0.92, w * 0.04, h * 0.84 + baseDip, w * 0.05, h * 0.76 + baseDip);
-      case 1:
-        // Low wide powdery blanket with a subtle right crest & tiny dip
-        path
-          ..moveTo(w * 0.08, h * 0.78 + baseDip)
-          ..cubicTo(w * 0.16, h * 0.44, w * 0.30, h * 0.36, w * 0.44, h * 0.40)
-          ..cubicTo(w * 0.56, h * 0.43, w * 0.66, h * 0.14, w * 0.80, h * 0.20)
-          ..cubicTo(w * 0.90, h * 0.25, w * 0.95, h * 0.52, w * 0.94, h * 0.76 + baseDip)
-          ..cubicTo(w * 0.86, h * 0.90, w * 0.72, h * 0.84, w * 0.56, h * 0.80)
-          ..cubicTo(w * 0.40, h * 0.76, w * 0.24, h * 0.88, w * 0.08, h * 0.78 + baseDip);
-      case 2:
-        // Soft twin-mound snowdrift (unequal natural peaks)
-        path
-          ..moveTo(w * 0.04, h * 0.78 + baseDip)
-          ..cubicTo(w * 0.09, h * 0.34, w * 0.24, h * 0.16, w * 0.35, h * 0.22)
-          ..cubicTo(w * 0.44, h * 0.27, w * 0.49, h * 0.40, w * 0.56, h * 0.32)
-          ..cubicTo(w * 0.64, h * 0.22, w * 0.74, h * 0.08, w * 0.84, h * 0.22)
-          ..cubicTo(w * 0.92, h * 0.34, w * 0.96, h * 0.58, w * 0.95, h * 0.76 + baseDip)
-          ..cubicTo(w * 0.86, h * 0.84, w * 0.74, h * 0.92, w * 0.60, h * 0.80)
-          ..cubicTo(w * 0.46, h * 0.70, w * 0.30, h * 0.90, w * 0.16, h * 0.84)
-          ..cubicTo(w * 0.08, h * 0.82, w * 0.04, h * 0.82, w * 0.04, h * 0.78 + baseDip);
-      case 3:
-        // Corner-perched drift (partial coverage, very organic & minimal)
-        path
-          ..moveTo(w * 0.06, h * 0.76 + baseDip)
-          ..cubicTo(w * 0.10, h * 0.22, w * 0.26, h * 0.08, w * 0.44, h * 0.16)
-          ..cubicTo(w * 0.58, h * 0.22, w * 0.68, h * 0.46, w * 0.76, h * 0.66)
-          ..cubicTo(w * 0.78, h * 0.74, w * 0.70, h * 0.82, w * 0.58, h * 0.78)
-          ..cubicTo(w * 0.44, h * 0.74, w * 0.32, h * 0.92, w * 0.18, h * 0.84)
-          ..cubicTo(w * 0.08, h * 0.80, w * 0.05, h * 0.80, w * 0.06, h * 0.76 + baseDip);
-      case 4:
-        // Thick cozy off-center pillow of fresh snow with gentle overhang
-        path
-          ..moveTo(w * 0.10, h * 0.78 + baseDip)
-          ..cubicTo(w * 0.15, h * 0.36, w * 0.34, h * 0.06, w * 0.54, h * 0.08)
-          ..cubicTo(w * 0.74, h * 0.10, w * 0.88, h * 0.36, w * 0.92, h * 0.74 + baseDip)
-          ..cubicTo(w * 0.88, h * 0.88, w * 0.76, h * 0.80, w * 0.66, h * 0.88)
-          ..cubicTo(w * 0.54, h * 0.96, w * 0.44, h * 0.78, w * 0.30, h * 0.84)
-          ..cubicTo(w * 0.18, h * 0.88, w * 0.10, h * 0.84, w * 0.10, h * 0.78 + baseDip);
-      default:
-        // Thin wind-swept snow ridge with small right-side puff
-        path
-          ..moveTo(w * 0.12, h * 0.76 + baseDip)
-          ..cubicTo(w * 0.24, h * 0.46, w * 0.44, h * 0.28, w * 0.62, h * 0.30)
-          ..cubicTo(w * 0.76, h * 0.32, w * 0.86, h * 0.22, w * 0.93, h * 0.50)
-          ..cubicTo(w * 0.96, h * 0.64, w * 0.94, h * 0.80, w * 0.86, h * 0.86)
-          ..cubicTo(w * 0.72, h * 0.94, w * 0.58, h * 0.78, w * 0.40, h * 0.82)
-          ..cubicTo(w * 0.26, h * 0.86, w * 0.14, h * 0.84, w * 0.12, h * 0.76 + baseDip);
+    // Circle radius implied by the box width: the story overlay spans 44.w of
+    // the 52.w avatar diameter, so R = (52 / 44) * (w / 2). Pill bubbles have
+    // a straight top edge, so the arc sag is zero.
+    final a = w / 2;
+    final r = w * 0.59;
+
+    // Seeded cap profile: crest bump position/width/height, overlap depth,
+    // and a slight asymmetric lean, so no two bubbles share a silhouette.
+    final bumpCenter = _rand(11) * 1.0 - 0.5; // -0.5..0.5
+    final bumpWidth = 0.30 + _rand(12) * 0.25;
+    final bumpAmp = 0.06 + _rand(13) * 0.09;
+    final riseBase = 0.09 + _rand(14) * 0.05;
+    final overlapBase = 0.30 + _rand(15) * 0.08;
+    final overlapBumpAmp = 0.05 + _rand(16) * 0.10;
+    final lean = (_rand(17) - 0.5) * 0.16;
+
+    double gauss(double u, double c, double s) {
+      final d = (u - c) / s;
+      return math.exp(-d * d);
     }
 
+    // Lower edge of the cap: follows the circle's top arc (flat for pills).
+    double arcY(double u) {
+      if (isPill) return arcTopY;
+      final x = u * a;
+      return arcTopY + (r - math.sqrt(math.max(r * r - x * x, 0.0)));
+    }
+
+    // Cap pinches out toward the sides so it hugs the curve.
+    double taper(double u) {
+      final t = 1.0 - u * u;
+      return t <= 0 ? 0.0 : math.pow(t, 0.55).toDouble();
+    }
+
+    double riseAt(double u) =>
+        h * (riseBase + bumpAmp * gauss(u, bumpCenter, bumpWidth)) * taper(u);
+
+    double overlapAt(double u) =>
+        h *
+        (overlapBase + overlapBumpAmp * gauss(u, -bumpCenter, bumpWidth)) *
+        taper(u);
+
+    const steps = 26;
+    final path = Path();
+
+    // Crest: left -> right, wavy snow line above the arc.
+    for (var i = 0; i <= steps; i++) {
+      final u = -0.97 + (1.94 * i / steps);
+      final y = arcY(u) - riseAt(u) + h * lean * u * taper(u);
+      if (i == 0) {
+        path.moveTo(a + u * a, y);
+      } else {
+        path.lineTo(a + u * a, y);
+      }
+    }
+    // Lower edge: right -> left, hugging the arc with seeded overlap.
+    for (var i = steps; i >= 0; i--) {
+      final u = -0.97 + (1.94 * i / steps);
+      path.lineTo(a + u * a, arcY(u) + overlapAt(u));
+    }
     path.close();
+
+    // Melting drips hanging from the lower edge, seeded per bubble.
+    final dripCount = 2 + (seedHash % 3); // 2 to 4 drips
+    for (var i = 0; i < dripCount; i++) {
+      final u = -0.68 + _rand(101 + i) * 1.36;
+      final x = a + u * a;
+      final yTop = arcY(u) + overlapAt(u);
+      var len = h * (0.10 + _rand(201 + i) * 0.16);
+      if (i == dripCount - 1) len *= 1.4; // one hero drip runs longer
+      final dw = w * (0.035 + _rand(301 + i) * 0.03);
+      path.addRRect(RRect.fromLTRBR(
+        x - dw / 2,
+        yTop - 1.5,
+        x + dw / 2,
+        yTop + len,
+        Radius.circular(dw / 2),
+      ));
+    }
+
     return path;
   }
 
