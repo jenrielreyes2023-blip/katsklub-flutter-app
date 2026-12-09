@@ -678,19 +678,6 @@ class _HomeScreenState extends State<HomeScreen>
                                             onCreateStory: _openCreateStory,
                                           ),
                                   ),
-                                  if (remoteTheme.ambientEffect != 'none')
-                                    Positioned(
-                                      top: totalHeaderHeight,
-                                      left: 0,
-                                      right: 0,
-                                      bottom: 0,
-                                      child: HeaderAmbientEffectOverlay(
-                                        effect: remoteTheme.ambientEffect,
-                                        accentColor: remoteTheme.accentColor,
-                                        particleCount: 20,
-                                        forceLightParticles: true,
-                                      ),
-                                    ),
                                 ],
                               ),
                             ),
@@ -788,15 +775,6 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                             ),
-                            if (remoteTheme.ambientEffect != 'none')
-                              Positioned.fill(
-                                child: HeaderAmbientEffectOverlay(
-                                  effect: remoteTheme.ambientEffect,
-                                  accentColor: remoteTheme.accentColor,
-                                  particleCount: 16,
-                                  forceLightParticles: true,
-                                ),
-                              ),
                             Material(
                               type: MaterialType.transparency,
                               child: Padding(
@@ -834,6 +812,38 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
           ),
+          if (headerBgImageUrl != null && remoteTheme.ambientEffect != 'none')
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: bannerHeight,
+              child: IgnorePointer(
+                child: ClipRect(
+                  child: AnimatedBuilder(
+                    animation: _scrollController,
+                    builder: (context, child) {
+                      final offset = _scrollController.hasClients
+                          ? _scrollController.offset.clamp(0.0, bannerHeight)
+                          : 0.0;
+                      if (offset >= bannerHeight) {
+                        return const SizedBox.shrink();
+                      }
+                      return Transform.translate(
+                        offset: Offset(0, -offset),
+                        child: child,
+                      );
+                    },
+                    child: HeaderAmbientEffectOverlay(
+                      effect: remoteTheme.ambientEffect,
+                      accentColor: remoteTheme.accentColor,
+                      particleCount: 26,
+                      forceLightParticles: true,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (_pendingNewPosts.isNotEmpty)
             Positioned(
               top: totalHeaderHeight + 8.h,
