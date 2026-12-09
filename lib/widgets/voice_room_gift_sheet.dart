@@ -35,6 +35,11 @@ class VoiceRoomGiftSheet extends StatefulWidget {
   final VoiceRoom room;
   final VoiceRoomUser? initialReceiver;
 
+  /// Keeps the gift sheet's instant coin display in sync after combo taps or wallet updates.
+  static void syncCachedCoins(double coins) {
+    _VoiceRoomGiftSheetState._cachedCoins = coins.clamp(0.0, double.infinity);
+  }
+
   static Future<void> show(
     BuildContext context, {
     required VoiceRoom room,
@@ -95,7 +100,16 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   void initState() {
     super.initState();
     _recipients = _buildSeatRecipients();
-    _selectedReceiver = widget.initialReceiver ?? widget.room.host;
+    final myId = AuthService().currentUser?.id?.toString();
+    if (widget.initialReceiver != null) {
+      _selectedReceiver = widget.initialReceiver!;
+    } else if (myId != null && widget.room.host.id.toString() == myId) {
+      // If viewer is the room host, default to the first seated guest instead of self
+      final other = _recipients.where((r) => r.user.id.toString() != myId).firstOrNull;
+      _selectedReceiver = other?.user ?? widget.room.host;
+    } else {
+      _selectedReceiver = widget.room.host;
+    }
     _fetchWalletBalance();
   }
 
@@ -190,7 +204,22 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
 
   Future<void> _sendGift() async {
     if (_isSending) return;
-    final targets = _getTargetUsers();
+    final myId = AuthService().currentUser?.id?.toString();
+    final rawTargets = _getTargetUsers();
+    final targets = myId == null
+        ? rawTargets
+        : rawTargets.where((u) => u.id.toString() != myId).toList();
+
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You cannot send a gift to yourself. Select another speaker!'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
     final perTargetCost = _selectedGift.coins * _quantity;
     final totalCost = perTargetCost * targets.length;
 

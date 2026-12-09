@@ -14,6 +14,7 @@ import 'global_audio_player_service.dart';
 import 'voice_room_foreground_service.dart';
 import 'voice_room_music_service.dart';
 import '../models/voice_room_music_track.dart';
+import '../widgets/voice_room_gift_sheet.dart';
 
 /// Builds the local-playback audio source for voice-room music.
 @visibleForTesting
@@ -1183,6 +1184,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:audience_updated');
     socket.off('voice_room:new_message');
     socket.off('voice_room:gift_broadcast');
+    socket.off('voice_room:gift_error');
     socket.off('voice_room:guards_updated');
     socket.off('voice_room:flirt_broadcast');
     socket.off('voice_room:kicked_from_seat');
@@ -1580,6 +1582,11 @@ class VoiceRoomController extends ChangeNotifier {
           notifyListeners();
         }
       }
+    });
+
+    socket.on('voice_room:gift_error', (data) {
+      debugPrint('[VoiceRoomController] ⚠️ gift_error: $data');
+      clearCombo();
     });
 
     socket.on('voice_room:guards_updated', (data) {
@@ -2016,6 +2023,10 @@ class VoiceRoomController extends ChangeNotifier {
     bool isPrivate = false,
   }) async {
     if (_currentRoom == null || _currentUser == null) return;
+    if (receiver.id.toString() == _currentUser!.id?.toString()) {
+      debugPrint('[VoiceRoomController] Blocked self-gift attempt');
+      return;
+    }
 
     final qty = quantity.clamp(1, 999999);
     final totalCost = gift.coins * qty;
@@ -2025,6 +2036,7 @@ class VoiceRoomController extends ChangeNotifier {
     } else {
       _comboRemainingCoins = (_comboRemainingCoins - totalCost).clamp(0.0, double.infinity);
     }
+    VoiceRoomGiftSheet.syncCachedCoins(_comboRemainingCoins);
 
     final sender = VoiceRoomUser(
       id: int.tryParse(_currentUser!.id ?? '') ?? 0,
