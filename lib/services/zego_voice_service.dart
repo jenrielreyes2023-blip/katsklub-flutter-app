@@ -76,9 +76,23 @@ class ZegoVoiceService {
   bool get isMuted => _isMuted;
   String? get currentRoomId => _currentRoomId;
 
-  /// Initializes Zego Express Engine. Safe to call multiple times.
-  Future<void> ensureInitialized() async {
-    if (_isInitialized) return;
+  Future<bool>? _initFuture;
+
+  /// Initializes Zego Express Engine. Safe to call multiple times concurrently.
+  Future<bool> ensureInitialized() {
+    if (_isInitialized) return Future.value(true);
+    if (_initFuture != null) return _initFuture!;
+
+    _initFuture = _initializeEngineInternal().whenComplete(() {
+      if (!_isInitialized) {
+        _initFuture = null;
+      }
+    });
+    return _initFuture!;
+  }
+
+  Future<bool> _initializeEngineInternal() async {
+    if (_isInitialized) return true;
 
     try {
       final remote = await _fetchRemoteCredentials();
@@ -168,8 +182,10 @@ class ZegoVoiceService {
 
       _isInitialized = true;
       debugPrint('[ZegoVoiceService] Initialized successfully with AppID $effectiveAppId');
+      return true;
     } catch (e) {
       debugPrint('[ZegoVoiceService] Engine init error: $e');
+      return false;
     }
   }
 
@@ -179,7 +195,11 @@ class ZegoVoiceService {
     required String userId,
     required String userName,
   }) async {
-    await ensureInitialized();
+    final initialized = await ensureInitialized();
+    if (!initialized) {
+      debugPrint('[ZegoVoiceService] joinRoom aborted: engine failed to initialize');
+      return false;
+    }
 
     // Leave existing room if any
     if (_currentRoomId != null && _currentRoomId != roomId) {
@@ -305,14 +325,24 @@ class ZegoVoiceService {
 
   /// Leave room and reset engine state
   Future<void> leaveRoom() async {
-    if (_currentRoomId == null) return;
+    final roomToLeave = _currentRoomId;
+    if (roomToLeave == null) return;
+    _currentRoomId = null;
 
     try {
       await stopBackgroundMusic();
+      if (_mediaPlayer != null) {
+        try {
+          await ZegoExpressEngine.instance.destroyMediaPlayer(_mediaPlayer!);
+        } catch (e) {
+          debugPrint('[ZegoVoiceService] destroyMediaPlayer error: $e');
+        }
+        _mediaPlayer = null;
+      }
       await stopSpeaking();
+      await ZegoExpressEngine.instance.muteSpeaker(false);
       await ZegoExpressEngine.instance.stopSoundLevelMonitor();
-      await ZegoExpressEngine.instance.logoutRoom(_currentRoomId!);
-      _currentRoomId = null;
+      await ZegoExpressEngine.instance.logoutRoom(roomToLeave);
       soundLevelsNotifier.value = {};
       mySoundLevelNotifier.value = 0.0;
       debugPrint('[ZegoVoiceService] Left room and cleared engine state');

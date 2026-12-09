@@ -100,7 +100,13 @@ class VoiceRoomController extends ChangeNotifier {
   int? _mySeatIndex;
   bool _isMuted = false;
   bool _isHostMuted = false;
+  bool _isSpeakerMuted = false;
   double _hostSoundLevel = 0.0;
+  /// Dedicated tick notifier for 200ms Zego sound levels so only seat widgets rebuild (not the full 5k-line VoiceRoomScreen).
+  final ValueNotifier<int> soundLevelTick = ValueNotifier<int>(0);
+  void Function(dynamic)? _onSocketConnect;
+  Timer? _flirtClearTimer;
+  bool _isLeaving = false;
 
   final List<VoiceRoomMessage> _messages = [];
   List<VoiceRoomUser> _audienceMembers = [];
@@ -137,7 +143,18 @@ class VoiceRoomController extends ChangeNotifier {
   bool get isMinimized => _isMinimized;
   int? get mySeatIndex => _mySeatIndex;
   bool get isMuted => _isMuted;
+  bool get isSpeakerMuted => _isSpeakerMuted;
   bool get isSeated => _mySeatIndex != null && _mySeatIndex != 99;
+
+  Future<void> toggleSpeakerMute() async {
+    _isSpeakerMuted = !_isSpeakerMuted;
+    try {
+      await ZegoExpressEngine.instance.muteSpeaker(_isSpeakerMuted);
+    } catch (e) {
+      debugPrint('[VoiceRoomController] toggleSpeakerMute error: $e');
+    }
+    notifyListeners();
+  }
   bool get isOnMic => isHost || isSeated;
   double get hostSoundLevel => isHost ? (ZegoVoiceService().mySoundLevelNotifier.value) : _hostSoundLevel;
   bool get isHostMuted => isHost ? _isMuted : _isHostMuted;
@@ -1051,8 +1068,12 @@ class VoiceRoomController extends ChangeNotifier {
       ),
     );
 
-    // Bind sound levels to seats
+    // Bind sound levels to seats (remove first to prevent duplicate listeners on rapid re-entry)
     _soundSubscription?.cancel();
+    ZegoVoiceService().soundLevelsNotifier.removeListener(_onSoundLevelsUpdated);
+    ZegoVoiceService().mySoundLevelNotifier.removeListener(_onMySoundLevelUpdated);
+    ZegoVoiceService().mediaPlayerStateNotifier.removeListener(_onZegoMediaPlayerStateChanged);
+    ZegoVoiceService().mediaPlayerDurationNotifier.removeListener(_onZegoMediaPlayerDurationChanged);
     ZegoVoiceService().soundLevelsNotifier.addListener(_onSoundLevelsUpdated);
     ZegoVoiceService().mySoundLevelNotifier.addListener(_onMySoundLevelUpdated);
     ZegoVoiceService().onMusicCompleted = () => _onTrackCompleted(fromZego: true);
@@ -1111,7 +1132,7 @@ class VoiceRoomController extends ChangeNotifier {
     }
 
     if (changed) {
-      notifyListeners();
+      soundLevelTick.value++;
     }
   }
 
@@ -1121,11 +1142,16 @@ class VoiceRoomController extends ChangeNotifier {
     if (isHost) {
       if ((_hostSoundLevel - lvl).abs() > 2.0) {
         _hostSoundLevel = lvl;
-        notifyListeners();
+        soundLevelTick.value++;
       }
-    } else if (_mySeatIndex != null && _mySeatIndex! < _currentRoom!.seats.length) {
-      _currentRoom!.seats[_mySeatIndex!].soundLevel = lvl;
-      notifyListeners();
+    } else if (_mySeatIndex != null &&
+        _mySeatIndex! >= 0 &&
+        _mySeatIndex! < _currentRoom!.seats.length) {
+      final seat = _currentRoom!.seats[_mySeatIndex!];
+      if ((seat.soundLevel - lvl).abs() > 2.0) {
+        seat.soundLevel = lvl;
+        soundLevelTick.value++;
+      }
     }
   }
 
@@ -1168,7 +1194,10 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:music_updated');
     socket.off('voice_room:music_volume');
     socket.off('voice_room:music_host_transferred');
-    socket.off('connect');
+    if (_onSocketConnect != null) {
+      socket.off('connect', _onSocketConnect);
+      _onSocketConnect = null;
+    }
   }
 
   void _setupSocketListeners() {
@@ -1185,8 +1214,8 @@ class VoiceRoomController extends ChangeNotifier {
     _removeSocketListeners();
 
     // On socket reconnect: re-emit voice_room:join and refresh room details
-    socket.off('connect');
-    socket.on('connect', (_) {
+    // Store handler reference so we never clobber global FeedService/PresenceService connect listeners!
+    _onSocketConnect = (_) {
       final user = currentUser;
       if (_currentRoom != null && user != null) {
         socket.emit('voice_room:join', {
@@ -1197,12 +1226,15 @@ class VoiceRoomController extends ChangeNotifier {
             'fullName': user.fullName ?? user.username,
             'avatarUrl': user.avatarUrl ?? '',
             'avatarFrame': user.avatarFrame,
+            'charmPoints': user.charmPoints,
+            'gender': user.gender ?? '',
           },
         });
         _sendHeartbeat();
         unawaited(refreshRoomDetails(_currentRoom!.id));
       }
-    });
+    };
+    socket.on('connect', _onSocketConnect!);
 
     // Complete snapshot of occupied seats and host status received from server
     socket.on('voice_room:sync_state', (data) {
@@ -1375,7 +1407,7 @@ class VoiceRoomController extends ChangeNotifier {
       if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
 
       final seatIndex = data['seatIndex'] as int?;
-      if (seatIndex == null || seatIndex >= _currentRoom!.seats.length) return;
+      if (seatIndex == null || seatIndex < 0 || seatIndex >= _currentRoom!.seats.length) return;
 
       final userMap = data['user'] is Map ? Map<String, dynamic>.from(data['user']) : null;
       final newUser = userMap != null ? VoiceRoomUser.fromJson(userMap) : null;
@@ -1412,11 +1444,12 @@ class VoiceRoomController extends ChangeNotifier {
 
       // Check if it relates to me (guests only, host stays on stage)
       if (!isHost) {
-        if (newUser != null && newUser.id.toString() == _currentUser?.id?.toString()) {
+        final meId = currentUser?.id?.toString();
+        if (newUser != null && meId != null && newUser.id.toString() == meId) {
           _mySeatIndex = seatIndex;
           _isMuted = isMuted;
           ZegoVoiceService().startSpeaking(
-            userId: _currentUser!.id.toString(),
+            userId: meId,
             seatIndex: seatIndex,
           );
         } else if (_mySeatIndex == seatIndex && newUser == null) {
@@ -1430,10 +1463,12 @@ class VoiceRoomController extends ChangeNotifier {
 
     socket.on('voice_room:seat_mute_changed', (data) {
       if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
       final seatIndex = data['seatIndex'] as int?;
       final isMuted = data['isMuted'] == true;
 
-      if (seatIndex != null && seatIndex < _currentRoom!.seats.length) {
+      if (seatIndex != null && seatIndex >= 0 && seatIndex < _currentRoom!.seats.length) {
         _currentRoom!.seats[seatIndex] = _currentRoom!.seats[seatIndex].copyWith(
           isMuted: isMuted,
         );
@@ -1447,10 +1482,12 @@ class VoiceRoomController extends ChangeNotifier {
 
     socket.on('voice_room:seat_lock_changed', (data) {
       if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
       final seatIndex = data['seatIndex'] as int?;
       final isLocked = data['isLocked'] == true;
 
-      if (seatIndex != null && seatIndex < _currentRoom!.seats.length) {
+      if (seatIndex != null && seatIndex >= 0 && seatIndex < _currentRoom!.seats.length) {
         _currentRoom!.seats[seatIndex] = _currentRoom!.seats[seatIndex].copyWith(
           isLocked: isLocked,
         );
@@ -1480,6 +1517,8 @@ class VoiceRoomController extends ChangeNotifier {
 
     socket.on('voice_room:new_message', (data) {
       if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
       final msg = VoiceRoomMessage.fromJson(Map<String, dynamic>.from(data));
       _messages.add(msg);
       if (_messages.length > 100) {
@@ -1490,6 +1529,8 @@ class VoiceRoomController extends ChangeNotifier {
 
     socket.on('voice_room:gift_broadcast', (data) {
       if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
       final giftMap = data['gift'] is Map ? Map<String, dynamic>.from(data['gift']) : null;
       final senderMap = data['sender'] is Map ? Map<String, dynamic>.from(data['sender']) : null;
       final receiverMap = data['receiver'] is Map ? Map<String, dynamic>.from(data['receiver']) : null;
@@ -1497,10 +1538,13 @@ class VoiceRoomController extends ChangeNotifier {
       if (giftMap != null && senderMap != null && receiverMap != null) {
         final giftId = giftMap['id']?.toString() ?? '';
         final matchedGift = VoiceRoomGift.availableGifts.where((g) => g.id == giftId).firstOrNull;
+        final qty = (data['quantity'] is int ? data['quantity'] as int : int.tryParse(data['quantity']?.toString() ?? '') ?? 1).clamp(1, 999);
+        final isPrivate = data['isPrivate'] == true;
+        final unitCoins = matchedGift?.coins ?? (((giftMap['coins'] as num?)?.toDouble() ?? 0.0) / qty);
         final gift = VoiceRoomGift(
           id: giftId,
           name: giftMap['name']?.toString() ?? matchedGift?.name ?? '',
-          coins: (giftMap['coins'] as num?)?.toDouble() ?? matchedGift?.coins ?? 0.0,
+          coins: unitCoins,
           icon: giftMap['icon']?.toString() ?? matchedGift?.icon ?? '',
           emoji: giftMap['emoji']?.toString() ?? matchedGift?.emoji ?? '🎁',
           svgaUrl: giftMap['svgaUrl']?.toString() ?? matchedGift?.svgaUrl ?? '',
@@ -1518,11 +1562,19 @@ class VoiceRoomController extends ChangeNotifier {
           guardsUpdated = true;
         }
 
-        // If not sent by me, play animation and add to messages (sender already played optimistically)
+        // If not sent by me, play animation and add to messages (respecting isPrivate & quantity)
         final myId = currentUser?.id?.toString();
         if (myId == null || sender.id.toString() != myId) {
           _playGiftAnimation(gift, sender, receiver);
-          _addOrUpdateGiftMessage(gift, sender, receiver, _activeGiftComboCount);
+          if (!isPrivate) {
+            _addOrUpdateGiftMessage(
+              gift,
+              sender,
+              receiver,
+              _activeGiftComboCount,
+              quantity: qty,
+            );
+          }
           notifyListeners();
         } else if (guardsUpdated) {
           notifyListeners();
@@ -1544,6 +1596,8 @@ class VoiceRoomController extends ChangeNotifier {
 
     socket.on('voice_room:flirt_broadcast', (data) {
       if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
       final senderMap = data['sender'] is Map ? Map<String, dynamic>.from(data['sender']) : null;
       final receiverMap = data['receiver'] is Map ? Map<String, dynamic>.from(data['receiver']) : null;
       if (senderMap == null || receiverMap == null) return;
@@ -1569,13 +1623,17 @@ class VoiceRoomController extends ChangeNotifier {
       }
     });
 
-    socket.on('voice_room:kicked_from_seat', (_) {
+    socket.on('voice_room:kicked_from_seat', (data) {
+      if (_currentRoom == null) return;
+      if (data is Map && data['roomId'] != null && data['roomId'].toString() != _currentRoom!.id.toString()) return;
       _mySeatIndex = null;
       ZegoVoiceService().stopSpeaking();
       notifyListeners();
     });
 
-    socket.on('voice_room:closed', (_) {
+    socket.on('voice_room:closed', (data) {
+      if (_currentRoom == null) return;
+      if (data is Map && data['roomId'] != null && data['roomId'].toString() != _currentRoom!.id.toString()) return;
       leaveRoom();
     });
 
@@ -1617,6 +1675,9 @@ class VoiceRoomController extends ChangeNotifier {
             isSystem: true,
           ),
         );
+        if (_messages.length > 100) {
+          _messages.removeAt(0);
+        }
         notifyListeners();
       }
     });
@@ -1897,7 +1958,8 @@ class VoiceRoomController extends ChangeNotifier {
     _activeFlirtReceiver = receiver;
     notifyListeners();
 
-    Future.delayed(const Duration(milliseconds: 2800), () {
+    _flirtClearTimer?.cancel();
+    _flirtClearTimer = Timer(const Duration(milliseconds: 2800), () {
       if (_flirtEventToken == currentToken) {
         _activeFlirtSender = null;
         _activeFlirtReceiver = null;
@@ -2131,13 +2193,22 @@ class VoiceRoomController extends ChangeNotifier {
 
   /// Leave room completely and reset all room state
   Future<void> leaveRoom() async {
-    _audienceMembers = [];
-    _giftClearTimer?.cancel();
-    _giftClearTimer = null;
-    _activeGiftComboCount = 0;
-    clearCombo();
-    final room = _currentRoom;
-    final user = currentUser;
+    if (_isLeaving) return;
+    _isLeaving = true;
+    try {
+      _audienceMembers = [];
+      _isAdvancingQueue = false;
+      _isSpeakerMuted = false;
+      _flirtClearTimer?.cancel();
+      _flirtClearTimer = null;
+      _giftClearTimer?.cancel();
+      _giftClearTimer = null;
+      _activeGiftComboCount = 0;
+      clearCombo();
+      final room = _currentRoom;
+      final user = currentUser;
+      // Clear _currentRoom up front so incoming events during async cleanup cannot mutate stale state
+      _currentRoom = null;
 
     if (room != null) {
       try {
@@ -2206,10 +2277,13 @@ class VoiceRoomController extends ChangeNotifier {
     _roomCdnTrack = null;
     _musicQueue.clear();
     _currentQueueIndex = -1;
-    _isRoomMusicPlaying = false;
-    _isRoomMusicLoading = false;
+      _isRoomMusicPlaying = false;
+      _isRoomMusicLoading = false;
 
-    notifyListeners();
+      notifyListeners();
+    } finally {
+      _isLeaving = false;
+    }
   }
 
   /// Handles incoming shared room music state updates from Socket.io

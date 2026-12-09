@@ -69,8 +69,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   final ScrollController _chatScrollController = ScrollController();
   SVGAAnimationController? _svgaController;
   int _lastHandledGiftToken = -1;
+  int _lastChatMessageCount = 0;
+  String? _lastChatMessageId;
   final List<int> _activeRoseTokens = [];
-  bool _isSpeakerMuted = false;
   String _selectedRoomMode = 'Normal';
   String _selectedRoomTag = 'Singing';
   bool _giftSoundsEnabled = true;
@@ -97,12 +98,22 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     if (!mounted) return;
     final controller = VoiceRoomController();
 
-    // Auto-scroll chat to bottom
-    if (controller.messages.isNotEmpty) {
+    // Auto-scroll chat to bottom ONLY when a new message actually arrives (never yank while user scrolls up)
+    final msgs = controller.messages;
+    final latestId = msgs.isNotEmpty ? msgs.last.id : null;
+    final hasNewMessage = msgs.isNotEmpty &&
+        (msgs.length != _lastChatMessageCount || latestId != _lastChatMessageId);
+    if (hasNewMessage) {
+      final wasEmpty = _lastChatMessageCount == 0;
+      _lastChatMessageCount = msgs.length;
+      _lastChatMessageId = latestId;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_chatScrollController.hasClients) {
+        if (!mounted || !_chatScrollController.hasClients) return;
+        final pos = _chatScrollController.position;
+        final isNearBottom = (pos.maxScrollExtent - pos.pixels) <= 120.0;
+        if (wasEmpty || isNearBottom) {
           _chatScrollController.animateTo(
-            _chatScrollController.position.maxScrollExtent,
+            pos.maxScrollExtent,
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOut,
           );
@@ -121,7 +132,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             _activeRoseTokens.removeAt(0);
           }
         } else if (activeGift.svgaUrl.isNotEmpty) {
-          _playSvgaGift(activeGift.svgaUrl);
+          _playSvgaGift(activeGift.svgaUrl, _lastHandledGiftToken);
         }
       }
     }
@@ -129,12 +140,12 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     setState(() {});
   }
 
-  Future<void> _playSvgaGift(String url) async {
+  Future<void> _playSvgaGift(String url, int expectedToken) async {
     try {
       final videoItem = url.startsWith('assets/')
           ? await SVGAParser.shared.decodeFromAssets(url)
           : await SVGAParser.shared.decodeFromURL(url);
-      if (mounted) {
+      if (mounted && _lastHandledGiftToken == expectedToken) {
         _svgaController?.videoItem = videoItem;
         _svgaController?.reset();
         _svgaController?.forward();
@@ -546,18 +557,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     );
   }
 
-  void _toggleSpeaker() {
-    setState(() {
-      _isSpeakerMuted = !_isSpeakerMuted;
-    });
-    try {
-      ZegoExpressEngine.instance.muteSpeaker(_isSpeakerMuted);
-    } catch (e) {
-      debugPrint('[VoiceRoom] Error toggling speaker: $e');
-    }
+  Future<void> _toggleSpeaker() async {
+    final controller = VoiceRoomController();
+    await controller.toggleSpeakerMute();
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(_isSpeakerMuted ? 'Room audio muted' : 'Room audio unmuted'),
+        content: Text(controller.isSpeakerMuted ? 'Room audio muted' : 'Room audio unmuted'),
         duration: const Duration(seconds: 1),
         behavior: SnackBarBehavior.floating,
       ),
@@ -1874,12 +1880,6 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     }
 
     final seats = room.seats;
-    final hostSeat = VoiceSeat(
-      seatIndex: 99,
-      user: room.host,
-      isMuted: controller.isHostMuted,
-      soundLevel: controller.hostSoundLevel,
-    );
 
     return PopScope(
       canPop: false,
@@ -2110,87 +2110,104 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
                 SizedBox(height: 4.h),
 
-                // Host Stage Area (Center Top)
-                Center(
-                  child: VoiceSeatWidget(
-                    key: const ValueKey('voice_seat_host'),
-                    seat: hostSeat,
-                    isHost: true,
-                    isAway: controller.isHostInRoom != true,
-                    onTap: () {
-                      VoiceRoomProfileCard.show(
-                        context,
-                        user: room.host,
-                        isRoomOwner: true,
-                        isRoomAdmin: false,
-                        isMe: controller.isHost,
-                        isMuted: controller.isMuted,
-                        onFlirt: controller.isHost
-                            ? null
-                            : () => controller.sendFlirt(room.host),
-                        onSendGift: controller.isHost
-                            ? null
-                            : () => VoiceRoomGiftSheet.show(
-                                  context,
-                                  room: room,
-                                  initialReceiver: room.host,
-                                ),
-                        onToggleMute: controller.isHost
-                            ? () => controller.toggleMute()
-                            : null,
-                        onHostStageOptions: controller.isHost
-                            ? () => _showHostStageOptions(context, controller)
-                            : null,
-                        onMoreOptions: controller.isHost
-                            ? () => _showHostStageOptions(context, controller)
-                            : null,
-                      );
-                    },
-                  ),
-                ),
-
-                SizedBox(height: 14.h),
-
-                // WePlay 8 Guest Seats in Two 2x2 Clusters with Wave Connectors
-                RepaintBoundary(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10.w),
-                    child: Column(
+                // Isolated ValueListenableBuilder for 200ms sound-level updates (prevents rebuilding chat & overlays 5x/sec)
+                ValueListenableBuilder<int>(
+                  valueListenable: controller.soundLevelTick,
+                  builder: (_, __, ___) {
+                    final liveHostSeat = VoiceSeat(
+                      seatIndex: 99,
+                      user: room.host,
+                      isMuted: controller.isHostMuted,
+                      soundLevel: controller.hostSoundLevel,
+                    );
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Row 1: Left Pair (0, 1) & Right Pair (2, 3)
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _buildSeatCluster(
-                              seats.isNotEmpty ? seats[0] : VoiceSeat(seatIndex: 0),
-                              seats.length > 1 ? seats[1] : VoiceSeat(seatIndex: 1),
-                            ),
-                            SizedBox(width: 26.w),
-                            _buildSeatCluster(
-                              seats.length > 2 ? seats[2] : VoiceSeat(seatIndex: 2),
-                              seats.length > 3 ? seats[3] : VoiceSeat(seatIndex: 3),
-                            ),
-                          ],
+                        // Host Stage Area (Center Top)
+                        Center(
+                          child: VoiceSeatWidget(
+                            key: const ValueKey('voice_seat_host'),
+                            seat: liveHostSeat,
+                            isHost: true,
+                            isAway: controller.isHostInRoom != true,
+                            onTap: () {
+                              VoiceRoomProfileCard.show(
+                                context,
+                                user: room.host,
+                                isRoomOwner: true,
+                                isRoomAdmin: false,
+                                isMe: controller.isHost,
+                                isMuted: controller.isHostMuted,
+                                onFlirt: controller.isHost
+                                    ? null
+                                    : () => controller.sendFlirt(room.host),
+                                onSendGift: controller.isHost
+                                    ? null
+                                    : () => VoiceRoomGiftSheet.show(
+                                          context,
+                                          room: room,
+                                          initialReceiver: room.host,
+                                        ),
+                                onToggleMute: controller.isHost
+                                    ? () => controller.toggleMute()
+                                    : null,
+                                onHostStageOptions: controller.isHost
+                                    ? () => _showHostStageOptions(context, controller)
+                                    : null,
+                                onMoreOptions: controller.isHost
+                                    ? () => _showHostStageOptions(context, controller)
+                                    : null,
+                              );
+                            },
+                          ),
                         ),
-                        SizedBox(height: 16.h),
-                        // Row 2: Left Pair (4, 5) & Right Pair (6, 7)
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _buildSeatCluster(
-                              seats.length > 4 ? seats[4] : VoiceSeat(seatIndex: 4),
-                              seats.length > 5 ? seats[5] : VoiceSeat(seatIndex: 5),
+
+                        SizedBox(height: 14.h),
+
+                        // WePlay 8 Guest Seats in Two 2x2 Clusters with Wave Connectors
+                        RepaintBoundary(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10.w),
+                            child: Column(
+                              children: [
+                                // Row 1: Left Pair (0, 1) & Right Pair (2, 3)
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    _buildSeatCluster(
+                                      seats.isNotEmpty ? seats[0] : VoiceSeat(seatIndex: 0),
+                                      seats.length > 1 ? seats[1] : VoiceSeat(seatIndex: 1),
+                                    ),
+                                    SizedBox(width: 26.w),
+                                    _buildSeatCluster(
+                                      seats.length > 2 ? seats[2] : VoiceSeat(seatIndex: 2),
+                                      seats.length > 3 ? seats[3] : VoiceSeat(seatIndex: 3),
+                                    ),
+                                  ],
+                                ),
+                                SizedBox(height: 16.h),
+                                // Row 2: Left Pair (4, 5) & Right Pair (6, 7)
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    _buildSeatCluster(
+                                      seats.length > 4 ? seats[4] : VoiceSeat(seatIndex: 4),
+                                      seats.length > 5 ? seats[5] : VoiceSeat(seatIndex: 5),
+                                    ),
+                                    SizedBox(width: 26.w),
+                                    _buildSeatCluster(
+                                      seats.length > 6 ? seats[6] : VoiceSeat(seatIndex: 6),
+                                      seats.length > 7 ? seats[7] : VoiceSeat(seatIndex: 7),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                            SizedBox(width: 26.w),
-                            _buildSeatCluster(
-                              seats.length > 6 ? seats[6] : VoiceSeat(seatIndex: 6),
-                              seats.length > 7 ? seats[7] : VoiceSeat(seatIndex: 7),
-                            ),
-                          ],
+                          ),
                         ),
                       ],
-                    ),
-                  ),
+                    );
+                  },
                 ),
 
                 SizedBox(height: 6.h),
@@ -2491,18 +2508,18 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                                 ),
                                                 const TextSpan(text: 'Send '),
                                                 TextSpan(
-                                                  text: msg.giftReceiver!.fullName,
+                                                  text: msg.giftReceiver?.fullName ?? '',
                                                 ),
                                                 const TextSpan(text: ' '),
                                                 TextSpan(
-                                                  text: '${msg.gift!.name} x${msg.giftQuantity}',
+                                                  text: '${msg.gift?.name ?? 'Gift'} x${msg.giftQuantity}',
                                                 ),
                                                 if (msg.giftComboCount > 1)
                                                   TextSpan(
                                                     text: ' (${msg.giftComboCount} combo)',
                                                   ),
                                                 TextSpan(
-                                                  text: ', ${msg.gift!.chatCaption}',
+                                                  text: ', ${msg.gift?.chatCaption ?? ''}',
                                                 ),
                                               ],
                                             ),
@@ -2649,8 +2666,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           ),
                           alignment: Alignment.center,
                           child: Icon(
-                            _isSpeakerMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                            color: _isSpeakerMuted ? Colors.white.withValues(alpha: 0.45) : Colors.white,
+                            controller.isSpeakerMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                            color: controller.isSpeakerMuted ? Colors.white.withValues(alpha: 0.45) : Colors.white,
                             size: 17.r,
                           ),
                         ),

@@ -45,14 +45,38 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
     super.dispose();
   }
 
+  bool _leavingAccountMismatch = false;
+  int? _lastRoomId;
+  String? _lastRoomTitle;
+
   void _onControllerChange() {
-    if (mounted) {
-      final isMin = VoiceRoomController().isMinimized;
-      if (isMin && !_wasMinimized) {
-        // Reset position to dock at the side when newly minimized
-        _position = null;
-      }
-      _wasMinimized = isMin;
+    if (!mounted) return;
+    final controller = VoiceRoomController();
+    final isMin = controller.isMinimized;
+    final room = controller.currentRoom;
+    final roomId = room?.id;
+    final roomTitle = room?.title;
+
+    // Avoid rebuilding when overlay is hidden and stays hidden
+    if (!isMin && !_wasMinimized) {
+      _lastRoomId = roomId;
+      _lastRoomTitle = roomTitle;
+      return;
+    }
+
+    if (isMin && !_wasMinimized) {
+      // Reset position to dock at the side when newly minimized
+      _position = null;
+    }
+
+    final changed = isMin != _wasMinimized ||
+        roomId != _lastRoomId ||
+        roomTitle != _lastRoomTitle;
+    _wasMinimized = isMin;
+    _lastRoomId = roomId;
+    _lastRoomTitle = roomTitle;
+
+    if (changed) {
       setState(() {});
     }
   }
@@ -118,9 +142,14 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
     if (controller.currentUser != null &&
         authUser.id != null &&
         controller.currentUser!.id.toString() != authUser.id.toString()) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        controller.leaveRoom();
-      });
+      if (!_leavingAccountMismatch) {
+        _leavingAccountMismatch = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          controller.leaveRoom().whenComplete(() {
+            _leavingAccountMismatch = false;
+          });
+        });
+      }
       return const SizedBox.shrink();
     }
 

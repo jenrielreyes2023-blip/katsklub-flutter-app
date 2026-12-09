@@ -82,7 +82,7 @@ class VoiceRoomMusicService {
                   .toList()
               : <VoiceRoomMusicTrack>[];
 
-          if (query == null || query.isEmpty) {
+          if ((query == null || query.isEmpty) && (genre == null || genre == 'All')) {
             _cachedTracks = tracks;
             _cachedGenres = genres;
           }

@@ -89,6 +89,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   bool _showQtyPicker = false;
   double _myCoins = _cachedCoins ?? 0.0;
   bool _isLoadingWallet = _cachedCoins == null;
+  bool _isSending = false;
 
   @override
   void initState() {
@@ -188,6 +189,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   }
 
   Future<void> _sendGift() async {
+    if (_isSending) return;
     final targets = _getTargetUsers();
     final perTargetCost = _selectedGift.coins * _quantity;
     final totalCost = perTargetCost * targets.length;
@@ -202,21 +204,26 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
       return;
     }
 
-    double remaining = _myCoins;
-    for (final receiver in targets) {
-      await VoiceRoomController().sendGift(
-        _selectedGift,
-        receiver,
-        knownBalanceCoins: remaining,
-        quantity: _quantity,
-        isPrivate: _isPrivate,
-      );
-      remaining = (remaining - perTargetCost).clamp(0.0, double.infinity);
-    }
-    _cachedCoins = remaining;
+    _isSending = true;
+    try {
+      double remaining = _myCoins;
+      for (final receiver in targets) {
+        await VoiceRoomController().sendGift(
+          _selectedGift,
+          receiver,
+          knownBalanceCoins: remaining,
+          quantity: _quantity,
+          isPrivate: _isPrivate,
+        );
+        remaining = (remaining - perTargetCost).clamp(0.0, double.infinity);
+      }
+      _cachedCoins = remaining;
 
-    if (mounted) {
-      Navigator.of(context).pop();
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _isSending = false;
     }
   }
 
