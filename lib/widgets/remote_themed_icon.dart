@@ -190,11 +190,15 @@ class HeaderAmbientEffectOverlay extends StatefulWidget {
   const HeaderAmbientEffectOverlay({
     required this.effect,
     required this.accentColor,
+    this.particleCount = 16,
+    this.forceLightParticles,
     super.key,
   });
 
   final String effect;
   final Color accentColor;
+  final int particleCount;
+  final bool? forceLightParticles;
 
   @override
   State<HeaderAmbientEffectOverlay> createState() =>
@@ -252,7 +256,9 @@ class _HeaderAmbientEffectOverlayState extends State<HeaderAmbientEffectOverlay>
                 progress: _controller!.value,
                 effect: widget.effect,
                 accentColor: widget.accentColor,
-                isDark: Theme.of(context).brightness == Brightness.dark,
+                isDark: widget.forceLightParticles ??
+                    (Theme.of(context).brightness == Brightness.dark),
+                particleCount: widget.particleCount,
               ),
               size: Size.infinite,
             );
@@ -269,14 +275,14 @@ class _HeaderAmbientPainter extends CustomPainter {
     required this.effect,
     required this.accentColor,
     required this.isDark,
+    this.particleCount = 16,
   });
 
   final double progress;
   final String effect;
   final Color accentColor;
   final bool isDark;
-
-  static const int _particleCount = 16;
+  final int particleCount;
 
   static double _smoothstep(double edge0, double edge1, double x) {
     final t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
@@ -288,7 +294,7 @@ class _HeaderAmbientPainter extends CustomPainter {
     if (size.isEmpty) return;
     final paint = Paint()..style = PaintingStyle.fill;
 
-    for (var i = 0; i < _particleCount; i++) {
+    for (var i = 0; i < particleCount; i++) {
       // Deterministic pseudo-random distribution (non-grid)
       final xSeed = ((i * 0.6180339887) + 0.07) % 1.0;
       final ySeed = ((i * 0.3819660113) + 0.19) % 1.0;
@@ -357,7 +363,8 @@ class _HeaderAmbientPainter extends CustomPainter {
   bool shouldRepaint(covariant _HeaderAmbientPainter oldDelegate) {
     return oldDelegate.progress != progress ||
         oldDelegate.effect != effect ||
-        oldDelegate.isDark != isDark;
+        oldDelegate.isDark != isDark ||
+        oldDelegate.particleCount != particleCount;
   }
 }
 

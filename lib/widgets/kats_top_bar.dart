@@ -18,6 +18,7 @@ class KatsTopBar extends StatelessWidget {
     required this.isMenuOpen,
     this.onHomeTap,
     this.onNotificationsTap,
+    this.showAmbientEffect = true,
     super.key,
   });
 
@@ -25,6 +26,7 @@ class KatsTopBar extends StatelessWidget {
   final bool isMenuOpen;
   final VoidCallback? onHomeTap;
   final VoidCallback? onNotificationsTap;
+  final bool showAmbientEffect;
 
   @override
   Widget build(BuildContext context) {
@@ -34,10 +36,11 @@ class KatsTopBar extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        HeaderAmbientEffectOverlay(
-          effect: remoteTheme.ambientEffect,
-          accentColor: remoteTheme.accentColor,
-        ),
+        if (showAmbientEffect)
+          HeaderAmbientEffectOverlay(
+            effect: remoteTheme.ambientEffect,
+            accentColor: remoteTheme.accentColor,
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(

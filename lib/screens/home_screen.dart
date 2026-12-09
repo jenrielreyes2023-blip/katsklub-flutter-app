@@ -17,6 +17,7 @@ import '../widgets/loading_skeletons.dart';
 import '../widgets/feed_momentum_scroll_physics.dart';
 import '../widgets/media_post_snap_coordinator.dart';
 import '../widgets/post_card.dart';
+import '../widgets/remote_themed_icon.dart';
 import '../widgets/share_post_sheet.dart';
 import '../widgets/story_avatar.dart';
 import '../widgets/user_avatar_with_frame.dart';
@@ -677,6 +678,19 @@ class _HomeScreenState extends State<HomeScreen>
                                             onCreateStory: _openCreateStory,
                                           ),
                                   ),
+                                  if (remoteTheme.ambientEffect != 'none')
+                                    Positioned(
+                                      top: totalHeaderHeight,
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 0,
+                                      child: HeaderAmbientEffectOverlay(
+                                        effect: remoteTheme.ambientEffect,
+                                        accentColor: remoteTheme.accentColor,
+                                        particleCount: 20,
+                                        forceLightParticles: true,
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
@@ -774,6 +788,15 @@ class _HomeScreenState extends State<HomeScreen>
                                 ),
                               ),
                             ),
+                            if (remoteTheme.ambientEffect != 'none')
+                              Positioned.fill(
+                                child: HeaderAmbientEffectOverlay(
+                                  effect: remoteTheme.ambientEffect,
+                                  accentColor: remoteTheme.accentColor,
+                                  particleCount: 16,
+                                  forceLightParticles: true,
+                                ),
+                              ),
                             Material(
                               type: MaterialType.transparency,
                               child: Padding(
@@ -785,6 +808,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     isMenuOpen: _isHomeMenuOpen,
                                     onHomeTap: _showHomeMenu,
                                     onNotificationsTap: _openNotifications,
+                                    showAmbientEffect: false,
                                   ),
                                 ),
                               ),
