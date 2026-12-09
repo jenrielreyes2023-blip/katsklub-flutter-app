@@ -103,6 +103,7 @@ class VoiceRoomController extends ChangeNotifier {
   double _hostSoundLevel = 0.0;
 
   final List<VoiceRoomMessage> _messages = [];
+  List<VoiceRoomUser> _audienceMembers = [];
   final Map<String, DateTime> _recentJoinTimestamps = {};
   VoiceRoomGift? _activePlayingGift;
   VoiceRoomUser? _activeGiftSender;
@@ -131,6 +132,7 @@ class VoiceRoomController extends ChangeNotifier {
 
   VoiceRoom? get currentRoom => _currentRoom;
   List<VoiceRoomGuard> get roomGuards => _currentRoom?.guards ?? const [];
+  List<VoiceRoomUser> get audienceMembers => List.unmodifiable(_audienceMembers);
   User? get currentUser => _currentUser ?? AuthService().currentUser;
   bool get isMinimized => _isMinimized;
   int? get mySeatIndex => _mySeatIndex;
@@ -1240,6 +1242,12 @@ class VoiceRoomController extends ChangeNotifier {
         final syncedGuards = data['guards'] is List
             ? _parseGuards(data['guards'])
             : _currentRoom!.guards;
+        if (data['audience'] is List) {
+          _audienceMembers = (data['audience'] as List)
+              .whereType<Map>()
+              .map((u) => VoiceRoomUser.fromJson(Map<String, dynamic>.from(u)))
+              .toList();
+        }
         _currentRoom = _currentRoom!.copyWith(
           seats: syncedSeats,
           guards: syncedGuards,
@@ -1455,6 +1463,12 @@ class VoiceRoomController extends ChangeNotifier {
 
       final count = data['audienceCount'] as int?;
       final isHostPresent = isHost ? true : (data['isHostInRoom'] == true);
+      if (data['audience'] is List) {
+        _audienceMembers = (data['audience'] as List)
+            .whereType<Map>()
+            .map((u) => VoiceRoomUser.fromJson(Map<String, dynamic>.from(u)))
+            .toList();
+      }
       _currentRoom = _currentRoom!.copyWith(
         audienceCount: count ?? _currentRoom!.audienceCount,
         isHostInRoom: isHost ? true : (data['isHostInRoom'] != null ? isHostPresent : _currentRoom!.isHostInRoom),
@@ -2059,6 +2073,7 @@ class VoiceRoomController extends ChangeNotifier {
 
   /// Leave room completely and reset all room state
   Future<void> leaveRoom() async {
+    _audienceMembers = [];
     _giftClearTimer?.cancel();
     _giftClearTimer = null;
     _activeGiftComboCount = 0;
