@@ -1001,6 +1001,8 @@ class VoiceRoomController extends ChangeNotifier {
           'fullName': user.fullName ?? user.username,
           'avatarUrl': user.avatarUrl ?? '',
           'avatarFrame': user.avatarFrame,
+          'charmPoints': user.charmPoints,
+          'gender': user.gender ?? '',
         },
       });
     }
@@ -1750,6 +1752,7 @@ class VoiceRoomController extends ChangeNotifier {
           'avatarUrl': _currentUser!.avatarUrl ?? '',
           'avatarFrame': _currentUser!.avatarFrame,
           'charmPoints': _currentUser!.charmPoints,
+          'gender': _currentUser!.gender ?? '',
         },
       });
     }
@@ -1969,6 +1972,7 @@ class VoiceRoomController extends ChangeNotifier {
       avatarFrame: _currentUser!.avatarFrame,
       charmPoints: _currentUser!.charmPoints,
       explicitCharmLevel: _currentUser!.charmLevel,
+      gender: _currentUser!.gender,
     );
 
     // Play immediately on sender's screen for zero-latency instant feedback

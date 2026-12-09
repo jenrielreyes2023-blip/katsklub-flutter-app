@@ -4498,24 +4498,20 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                     u,
                     isMuted: entry.isMuted,
                   ),
-                  child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
-                    decoration: BoxDecoration(
-                      color: _cardBg,
-                      borderRadius: BorderRadius.circular(10.r),
-                    ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
                     child: Row(
                       children: [
                         UserAvatarWithFrame(
                           avatarUrl: u.avatarUrl,
                           avatarFrame: u.avatarFrame,
-                          radius: 15.r,
+                          radius: 18.r,
                           preserveLayoutFootprint: true,
                           initials: u.fullName.isNotEmpty
                               ? u.fullName[0].toUpperCase()
                               : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
                         ),
-                        SizedBox(width: 8.w),
+                        SizedBox(width: 10.w),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4531,11 +4527,12 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                       style: TextStyle(
                                         fontFamily: 'SF Pro Rounded',
                                         color: Colors.white,
-                                        fontSize: 10.5.sp,
+                                        fontSize: 12.sp,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
                                   ),
+                                  _buildGenderBadge(u.gender),
                                   if (entry.isOnMic) ...[
                                     SizedBox(width: 5.w),
                                     Icon(
@@ -4545,12 +4542,12 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                       color: entry.isMuted
                                           ? const Color(0xFFED4956)
                                           : const Color(0xFF22C55E),
-                                      size: 11.r,
+                                      size: 12.r,
                                     ),
                                   ],
                                 ],
                               ),
-                              SizedBox(height: 2.5.h),
+                              SizedBox(height: 3.h),
                               Wrap(
                                 spacing: 4.w,
                                 runSpacing: 2.h,
@@ -4569,8 +4566,8 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                   if (entry.seatIndex != null)
                                     Container(
                                       padding: EdgeInsets.symmetric(
-                                        horizontal: 4.5.w,
-                                        vertical: 1.h,
+                                        horizontal: 5.w,
+                                        vertical: 1.2.h,
                                       ),
                                       decoration: BoxDecoration(
                                         color: Colors.white.withValues(alpha: 0.08),
@@ -4581,7 +4578,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                         style: TextStyle(
                                           fontFamily: 'SF Pro Rounded',
                                           color: _secondaryText,
-                                          fontSize: 7.5.sp,
+                                          fontSize: 8.5.sp,
                                           fontWeight: FontWeight.w500,
                                           height: 1.0,
                                         ),
@@ -4590,7 +4587,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                   if (showCharmBadge)
                                     Image.asset(
                                       u.charmBadgeAsset,
-                                      height: 11.h,
+                                      height: 12.h,
                                       fit: BoxFit.contain,
                                       errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                                     ),
@@ -4605,7 +4602,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                       style: TextStyle(
                                         fontFamily: 'SF Pro Rounded',
                                         color: _secondaryText,
-                                        fontSize: 8.5.sp,
+                                        fontSize: 9.5.sp,
                                         fontWeight: FontWeight.w400,
                                       ),
                                     ),
@@ -4638,6 +4635,28 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
           setState(() => _selectedFilterIndex = index);
         }
       },
+    );
+  }
+
+  Widget _buildGenderBadge(String? gender) {
+    final g = (gender ?? '').trim().toLowerCase();
+    final isMale = g == 'male' || g == 'm' || g == 'boy' || g == 'lalaki';
+    final isFemale = g == 'female' || g == 'f' || g == 'girl' || g == 'babae';
+    if (!isMale && !isFemale) return const SizedBox.shrink();
+
+    final color = isMale ? const Color(0xFF60A5FA) : const Color(0xFFF472B6);
+    return Container(
+      margin: EdgeInsets.only(left: 4.w),
+      padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 1.5.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6.r),
+      ),
+      child: Icon(
+        isMale ? Icons.male_rounded : Icons.female_rounded,
+        color: color,
+        size: 10.5.r,
+      ),
     );
   }
 
@@ -4763,23 +4782,19 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                         return GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
-                          child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
-                            decoration: BoxDecoration(
-                              color: _cardBg,
-                              borderRadius: BorderRadius.circular(10.r),
-                            ),
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
                             child: Row(
                               children: [
                                 SizedBox(
-                                  width: 18.w,
+                                  width: 20.w,
                                   child: Text(
                                     '$rank',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       fontFamily: 'SF Pro Rounded',
                                       color: rankColor,
-                                      fontSize: 9.5.sp,
+                                      fontSize: 10.5.sp,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -4788,29 +4803,37 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                 UserAvatarWithFrame(
                                   avatarUrl: u.avatarUrl,
                                   avatarFrame: u.avatarFrame,
-                                  radius: 15.r,
+                                  radius: 18.r,
                                   preserveLayoutFootprint: true,
                                   initials: u.fullName.isNotEmpty
                                       ? u.fullName[0].toUpperCase()
                                       : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
                                 ),
-                                SizedBox(width: 8.w),
+                                SizedBox(width: 10.w),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(
-                                        u.fullName.isNotEmpty ? u.fullName : u.username,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontFamily: 'SF Pro Rounded',
-                                          color: Colors.white,
-                                          fontSize: 10.5.sp,
-                                          fontWeight: FontWeight.w500,
-                                        ),
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              u.fullName.isNotEmpty ? u.fullName : u.username,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontFamily: 'SF Pro Rounded',
+                                                color: Colors.white,
+                                                fontSize: 12.sp,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
+                                          _buildGenderBadge(u.gender),
+                                        ],
                                       ),
+                                      SizedBox(height: 2.h),
                                       Text(
                                         '@${u.username}',
                                         maxLines: 1,
@@ -4818,7 +4841,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                         style: TextStyle(
                                           fontFamily: 'SF Pro Rounded',
                                           color: _secondaryText,
-                                          fontSize: 8.5.sp,
+                                          fontSize: 9.5.sp,
                                           fontWeight: FontWeight.w400,
                                         ),
                                       ),
@@ -4832,15 +4855,15 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                     Icon(
                                       Icons.shield_rounded,
                                       color: rankColor,
-                                      size: 10.r,
+                                      size: 11.r,
                                     ),
-                                    SizedBox(width: 2.5.w),
+                                    SizedBox(width: 3.w),
                                     Text(
                                       widget.formatGuardPoints(guard.guardPoints),
                                       style: TextStyle(
                                         fontFamily: 'SF Pro Rounded',
                                         color: rank <= 3 ? rankColor : Colors.white70,
-                                        fontSize: 9.sp,
+                                        fontSize: 10.sp,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -4957,47 +4980,50 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _openProfileCard(sheetCtx, liveRoom, u),
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6.h),
-            decoration: BoxDecoration(
-              color: _cardBg,
-              borderRadius: BorderRadius.circular(10.r),
-            ),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
             child: Row(
               children: [
                 UserAvatarWithFrame(
                   avatarUrl: u.avatarUrl,
                   avatarFrame: u.avatarFrame,
-                  radius: 15.r,
+                  radius: 18.r,
                   preserveLayoutFootprint: true,
                   initials: u.fullName.isNotEmpty
                       ? u.fullName[0].toUpperCase()
                       : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
                 ),
-                SizedBox(width: 8.w),
+                SizedBox(width: 10.w),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        u.fullName.isNotEmpty ? u.fullName : u.username,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: Colors.white,
-                          fontSize: 10.5.sp,
-                          fontWeight: FontWeight.w500,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              u.fullName.isNotEmpty ? u.fullName : u.username,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: Colors.white,
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          _buildGenderBadge(u.gender),
+                        ],
                       ),
-                      SizedBox(height: 2.h),
+                      SizedBox(height: 2.5.h),
                       Row(
                         children: [
                           if (showCharmBadge) ...[
                             Image.asset(
                               u.charmBadgeAsset,
-                              height: 11.h,
+                              height: 12.h,
                               fit: BoxFit.contain,
                               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                             ),
@@ -5011,7 +5037,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                               style: TextStyle(
                                 fontFamily: 'SF Pro Rounded',
                                 color: _secondaryText,
-                                fontSize: 8.5.sp,
+                                fontSize: 9.5.sp,
                                 fontWeight: FontWeight.w400,
                               ),
                             ),

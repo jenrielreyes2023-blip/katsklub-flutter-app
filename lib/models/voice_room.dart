@@ -9,6 +9,7 @@ class VoiceRoomUser {
   final String roleTitle;
   final int charmPoints;
   final int? explicitCharmLevel;
+  final String? gender;
 
   VoiceRoomUser({
     required this.id,
@@ -21,6 +22,7 @@ class VoiceRoomUser {
     this.roleTitle = '',
     this.charmPoints = 0,
     this.explicitCharmLevel,
+    this.gender,
   });
 
   int get charmLevel {
@@ -78,6 +80,7 @@ class VoiceRoomUser {
       explicitCharmLevel: rawCharmLevel is int
           ? rawCharmLevel
           : int.tryParse(rawCharmLevel?.toString() ?? ''),
+      gender: json['gender']?.toString(),
     );
   }
 
@@ -92,6 +95,7 @@ class VoiceRoomUser {
         'roleTitle': roleTitle,
         'charmPoints': charmPoints,
         'charmLevel': charmLevel,
+        'gender': gender,
       };
 }
 
