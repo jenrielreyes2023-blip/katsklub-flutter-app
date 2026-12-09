@@ -865,52 +865,65 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   Widget _buildSeatCluster(VoiceSeat seatA, VoiceSeat seatB) {
     return SizedBox(
       width: 146.w,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          VoiceSeatWidget(
-            key: ValueKey('voice_seat_${seatA.seatIndex}'),
-            seat: seatA,
-            isHost: false,
-            onTap: () => _handleSeatTap(seatA),
-          ),
-          SizedBox(
-            width: 38.w,
+          Positioned(
+            top: 0,
+            left: 44.w,
+            right: 44.w,
             height: 46.w,
-            child: Center(
-              child: Container(
-                width: 38.w,
-                height: 18.h,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.0),
-                      Colors.black.withValues(alpha: 0.28),
-                      Colors.black.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-                child: SizedBox(
-                  width: 28.w,
-                  height: 18.h,
-                  child: CustomPaint(
-                    painter: SoundWavePainter(
-                      color: Colors.white.withValues(alpha: 0.35),
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  height: 30.h,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.0),
+                        Colors.black.withValues(alpha: 0.30),
+                        Colors.black.withValues(alpha: 0.0),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
           ),
-          VoiceSeatWidget(
-            key: ValueKey('voice_seat_${seatB.seatIndex}'),
-            seat: seatB,
-            isHost: false,
-            onTap: () => _handleSeatTap(seatB),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              VoiceSeatWidget(
+                key: ValueKey('voice_seat_${seatA.seatIndex}'),
+                seat: seatA,
+                isHost: false,
+                onTap: () => _handleSeatTap(seatA),
+              ),
+              SizedBox(
+                width: 38.w,
+                height: 46.w,
+                child: Center(
+                  child: SizedBox(
+                    width: 28.w,
+                    height: 18.h,
+                    child: CustomPaint(
+                      painter: SoundWavePainter(
+                        color: Colors.white.withValues(alpha: 0.35),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              VoiceSeatWidget(
+                key: ValueKey('voice_seat_${seatB.seatIndex}'),
+                seat: seatB,
+                isHost: false,
+                onTap: () => _handleSeatTap(seatB),
+              ),
+            ],
           ),
         ],
       ),
