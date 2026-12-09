@@ -130,6 +130,7 @@ class VoiceRoomController extends ChangeNotifier {
   String? _currentPlayingTrackId;
 
   VoiceRoom? get currentRoom => _currentRoom;
+  List<VoiceRoomGuard> get roomGuards => _currentRoom?.guards ?? const [];
   User? get currentUser => _currentUser ?? AuthService().currentUser;
   bool get isMinimized => _isMinimized;
   int? get mySeatIndex => _mySeatIndex;
@@ -1152,6 +1153,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:audience_updated');
     socket.off('voice_room:new_message');
     socket.off('voice_room:gift_broadcast');
+    socket.off('voice_room:guards_updated');
     socket.off('voice_room:flirt_broadcast');
     socket.off('voice_room:kicked_from_seat');
     socket.off('voice_room:closed');
@@ -1235,8 +1237,12 @@ class VoiceRoomController extends ChangeNotifier {
         }
 
         final hostPresent = isHost ? true : (data['isHostInRoom'] == true);
+        final syncedGuards = data['guards'] is List
+            ? _parseGuards(data['guards'])
+            : _currentRoom!.guards;
         _currentRoom = _currentRoom!.copyWith(
           seats: syncedSeats,
+          guards: syncedGuards,
           isHostInRoom: hostPresent,
           audienceCount: data['audienceCount'] is int ? data['audienceCount'] : _currentRoom!.audienceCount,
         );
@@ -1487,13 +1493,36 @@ class VoiceRoomController extends ChangeNotifier {
         final sender = VoiceRoomUser.fromJson(senderMap);
         final receiver = VoiceRoomUser.fromJson(receiverMap);
 
+        // Sync authoritative room guards list if included in broadcast
+        bool guardsUpdated = false;
+        if (data['guards'] is List) {
+          _currentRoom = _currentRoom!.copyWith(
+            guards: _parseGuards(data['guards']),
+          );
+          guardsUpdated = true;
+        }
+
         // If not sent by me, play animation and add to messages (sender already played optimistically)
         final myId = currentUser?.id?.toString();
         if (myId == null || sender.id.toString() != myId) {
           _playGiftAnimation(gift, sender, receiver);
           _addOrUpdateGiftMessage(gift, sender, receiver, _activeGiftComboCount);
           notifyListeners();
+        } else if (guardsUpdated) {
+          notifyListeners();
         }
+      }
+    });
+
+    socket.on('voice_room:guards_updated', (data) {
+      if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
+      if (data['guards'] is List) {
+        _currentRoom = _currentRoom!.copyWith(
+          guards: _parseGuards(data['guards']),
+        );
+        notifyListeners();
       }
     });
 
@@ -1931,6 +1960,10 @@ class VoiceRoomController extends ChangeNotifier {
     // Play immediately on sender's screen for zero-latency instant feedback
     _playGiftAnimation(gift, sender, receiver);
 
+    // Optimistically update sender's Room Guard points immediately
+    final optimisticCharm = (totalCost / 5).floor().clamp(1, 999999);
+    _applyOptimisticGuard(sender, optimisticCharm);
+
     // Add gift bubble to public room chat unless sent privately
     if (!isPrivate) {
       _addOrUpdateGiftMessage(
@@ -1988,6 +2021,40 @@ class VoiceRoomController extends ChangeNotifier {
   void maximize() {
     _isMinimized = false;
     notifyListeners();
+  }
+
+  List<VoiceRoomGuard> _parseGuards(dynamic raw) {
+    if (raw is! List) return const [];
+    final list = raw
+        .whereType<Map>()
+        .map((g) => VoiceRoomGuard.fromJson(Map<String, dynamic>.from(g)))
+        .where((g) => g.guardPoints > 0)
+        .toList();
+    list.sort((a, b) => b.guardPoints.compareTo(a.guardPoints));
+    return list;
+  }
+
+  void _applyOptimisticGuard(VoiceRoomUser sender, int charmGained) {
+    if (_currentRoom == null || charmGained <= 0) return;
+    final current = List<VoiceRoomGuard>.from(_currentRoom!.guards);
+    final idx = current.indexWhere((g) => g.user.id == sender.id);
+    if (idx >= 0) {
+      current[idx] = current[idx].copyWith(
+        user: sender,
+        guardPoints: current[idx].guardPoints + charmGained,
+        updatedAt: DateTime.now(),
+      );
+    } else {
+      current.add(
+        VoiceRoomGuard(
+          user: sender,
+          guardPoints: charmGained,
+          updatedAt: DateTime.now(),
+        ),
+      );
+    }
+    current.sort((a, b) => b.guardPoints.compareTo(a.guardPoints));
+    _currentRoom = _currentRoom!.copyWith(guards: current);
   }
 
   /// Leave room completely and reset all room state

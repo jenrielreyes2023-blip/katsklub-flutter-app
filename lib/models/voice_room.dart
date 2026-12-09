@@ -140,6 +140,50 @@ class VoiceSeat {
   }
 }
 
+class VoiceRoomGuard {
+  final VoiceRoomUser user;
+  final int guardPoints;
+  final DateTime? updatedAt;
+
+  const VoiceRoomGuard({
+    required this.user,
+    required this.guardPoints,
+    this.updatedAt,
+  });
+
+  factory VoiceRoomGuard.fromJson(Map<String, dynamic> json) {
+    final rawUser = json['user'] is Map
+        ? VoiceRoomUser.fromJson(Map<String, dynamic>.from(json['user']))
+        : VoiceRoomUser.fromJson(json);
+    final rawPoints = json['guardPoints'] ?? json['guard_points'] ?? 0;
+    final parsedPoints = rawPoints is int
+        ? rawPoints
+        : int.tryParse(rawPoints.toString()) ?? 0;
+    DateTime? parsedUpdatedAt;
+    final rawUpdated = json['updatedAt'] ?? json['updated_at'];
+    if (rawUpdated is String && rawUpdated.isNotEmpty) {
+      parsedUpdatedAt = DateTime.tryParse(rawUpdated)?.toLocal();
+    }
+    return VoiceRoomGuard(
+      user: rawUser,
+      guardPoints: parsedPoints,
+      updatedAt: parsedUpdatedAt,
+    );
+  }
+
+  VoiceRoomGuard copyWith({
+    VoiceRoomUser? user,
+    int? guardPoints,
+    DateTime? updatedAt,
+  }) {
+    return VoiceRoomGuard(
+      user: user ?? this.user,
+      guardPoints: guardPoints ?? this.guardPoints,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
+
 class VoiceRoom {
   final int id;
   final String roomCode;
@@ -161,6 +205,8 @@ class VoiceRoom {
   final VoiceRoomUser host;
   final List<VoiceRoomUser>? _admins;
   List<VoiceRoomUser> get admins => _admins ?? const [];
+  final List<VoiceRoomGuard>? _guards;
+  List<VoiceRoomGuard> get guards => _guards ?? const [];
   final List<VoiceSeat> seats;
   int audienceCount;
 
@@ -183,10 +229,12 @@ class VoiceRoom {
     bool? isHostInRoom,
     required this.host,
     List<VoiceRoomUser>? admins,
+    List<VoiceRoomGuard>? guards,
     required this.seats,
     this.audienceCount = 0,
   })  : _isHostInRoom = isHostInRoom ?? true,
-        _admins = admins ?? const [];
+        _admins = admins ?? const [],
+        _guards = guards ?? const [];
 
   bool get isPermanent => roomType.toLowerCase() == 'permanent';
   bool get isExpired => expiresAt != null && expiresAt!.isBefore(DateTime.now());
@@ -247,6 +295,7 @@ class VoiceRoom {
     bool? isHostInRoom,
     VoiceRoomUser? host,
     List<VoiceRoomUser>? admins,
+    List<VoiceRoomGuard>? guards,
     List<VoiceSeat>? seats,
     int? audienceCount,
   }) {
@@ -269,6 +318,7 @@ class VoiceRoom {
       isHostInRoom: isHostInRoom ?? _isHostInRoom ?? true,
       host: host ?? this.host,
       admins: admins ?? _admins ?? const [],
+      guards: guards ?? _guards ?? const [],
       seats: seats ?? this.seats,
       audienceCount: audienceCount ?? this.audienceCount,
     );
@@ -290,6 +340,16 @@ class VoiceRoom {
       parsedAdmins = (json['admins'] as List)
           .map((a) => VoiceRoomUser.fromJson(Map<String, dynamic>.from(a)))
           .toList();
+    }
+
+    List<VoiceRoomGuard> parsedGuards = [];
+    if (json['guards'] is List) {
+      parsedGuards = (json['guards'] as List)
+          .whereType<Map>()
+          .map((g) => VoiceRoomGuard.fromJson(Map<String, dynamic>.from(g)))
+          .where((g) => g.guardPoints > 0)
+          .toList()
+        ..sort((a, b) => b.guardPoints.compareTo(a.guardPoints));
     }
 
     DateTime? parsedExpiresAt;
@@ -345,6 +405,7 @@ class VoiceRoom {
       isHostInRoom: parsedIsHostInRoom,
       host: parsedHost,
       admins: parsedAdmins,
+      guards: parsedGuards,
       seats: parsedSeats,
       audienceCount: json['audienceCount'] is int ? json['audienceCount'] : 0,
     );
