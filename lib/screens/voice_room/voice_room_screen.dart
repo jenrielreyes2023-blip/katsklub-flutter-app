@@ -1578,12 +1578,32 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             room.host.id.toString() == controller.currentUser!.id.toString());
     final roomCode = room.roomCode.isNotEmpty ? room.roomCode : room.id.toString();
 
-    const modeOptions = <(String, IconData)>[
-      ('Normal', Icons.home_rounded),
-      ('Match', Icons.favorite_rounded),
-      ('Auction', Icons.gavel_rounded),
-      ('Video', Icons.videocam_rounded),
-      ('Game', Icons.sports_esports_rounded),
+    const modeOptions = <(String, String, IconData)>[
+      (
+        'Normal',
+        'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/room-modes/normal.webp',
+        Icons.home_rounded,
+      ),
+      (
+        'Match',
+        'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/room-modes/match.webp',
+        Icons.favorite_rounded,
+      ),
+      (
+        'Auction',
+        'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/room-modes/auction.webp',
+        Icons.gavel_rounded,
+      ),
+      (
+        'Video',
+        'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/room-modes/video.webp',
+        Icons.videocam_rounded,
+      ),
+      (
+        'Game',
+        'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/room-modes/game.webp',
+        Icons.sports_esports_rounded,
+      ),
     ];
 
     const tagPills = <String>['Ent', 'Link up', 'Singing', 'Music'];
@@ -1614,7 +1634,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 child: Row(
                   children: modeOptions.map((entry) {
                     final modeName = entry.$1;
-                    final modeIcon = entry.$2;
+                    final modeImageUrl = entry.$2;
+                    final fallbackIcon = entry.$3;
                     final isSelected = _selectedRoomMode == modeName;
                     return Padding(
                       padding: EdgeInsets.only(right: 6.w),
@@ -1644,10 +1665,23 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(
-                                modeIcon,
-                                color: isSelected ? accentBlue : Colors.white70,
-                                size: 18.r,
+                              Opacity(
+                                opacity: isSelected ? 1.0 : 0.85,
+                                child: CachedNetworkImage(
+                                  imageUrl: modeImageUrl,
+                                  width: 24.r,
+                                  height: 24.r,
+                                  fit: BoxFit.contain,
+                                  placeholder: (_, __) => SizedBox(
+                                    width: 24.r,
+                                    height: 24.r,
+                                  ),
+                                  errorWidget: (_, __, ___) => Icon(
+                                    fallbackIcon,
+                                    color: isSelected ? accentBlue : Colors.white70,
+                                    size: 18.r,
+                                  ),
+                                ),
                               ),
                               SizedBox(height: 3.h),
                               Text(
