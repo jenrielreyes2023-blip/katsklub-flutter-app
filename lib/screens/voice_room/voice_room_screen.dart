@@ -2160,7 +2160,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                 onFlirt: controller.isHost
                                     ? null
                                     : () => controller.sendFlirt(room.host),
-                                onSendGift: (controller.isHost || controller.isHostInRoom != true)
+                                onSendGift: (controller.isHostInRoom != true)
                                     ? null
                                     : () => VoiceRoomGiftSheet.show(
                                           context,

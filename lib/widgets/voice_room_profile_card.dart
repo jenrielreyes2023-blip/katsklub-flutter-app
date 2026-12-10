@@ -440,8 +440,8 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             ),
           ),
 
-          // Flirt + Send Gift WebP icon row (above Divider for Owner/Admin moderation view or other users)
-          if (!widget.isMe) ...[
+          // Flirt + Send Gift WebP icon row (shown for other users AND for the room owner viewing their own card)
+          if (!widget.isMe || widget.isRoomOwner) ...[
             Padding(
               padding: EdgeInsets.only(left: 16.w, right: 16.w, bottom: 10.h),
               child: Row(
@@ -474,8 +474,8 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             ),
           ],
 
-          // Divider + Bottom Action Area
-          if (widget.isMe) ...[
+          // Divider + Bottom Action Area (guest self-actions or owner/admin moderation bar)
+          if (widget.isMe && !widget.isRoomOwner) ...[
             Divider(
               height: 1,
               thickness: 0.7,
@@ -485,7 +485,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
               padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 12.h),
               child: _buildSelfActions(),
             ),
-          ] else if (widget.canModerate) ...[
+          ] else if (!widget.isMe && widget.canModerate) ...[
             Divider(
               height: 1,
               thickness: 0.7,
