@@ -35,8 +35,8 @@ class VoiceSeatWidget extends StatelessWidget {
 
     final avatarSize = isHost ? 58.w : 46.w;
     final rippleSize = isHost
-        ? (hasFrame ? 76.w : 68.w)
-        : (hasFrame ? 58.w : 54.w);
+        ? (hasFrame ? 92.w : 84.w)
+        : (hasFrame ? 74.w : 68.w);
 
     final seatWidth = isHost ? 84.w : 54.w;
 
@@ -58,7 +58,7 @@ class VoiceSeatWidget extends StatelessWidget {
               alignment: Alignment.center,
               clipBehavior: Clip.none,
               children: [
-                // Speaking ripple glow animation (Positioned so it doesn't push the seat or row downward)
+                // Dual glass-white expanding soundwave ripples (works cleanly on any VR theme color)
                 if (isSpeaking)
                   Positioned(
                     left: (avatarSize - rippleSize) / 2,
@@ -67,23 +67,9 @@ class VoiceSeatWidget extends StatelessWidget {
                     height: rippleSize,
                     child: IgnorePointer(
                       child: RepaintBoundary(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.5),
-                                blurRadius: 8,
-                                spreadRadius: 2,
-                              ),
-                              BoxShadow(
-                                color: const Color(0xFF34D399).withValues(alpha: 0.3),
-                                blurRadius: 14,
-                                spreadRadius: 3,
-                              ),
-                            ],
-                          ),
+                        child: _GlassSoundWaveRipple(
+                          avatarRadius: avatarSize / 2,
+                          maxRadius: rippleSize / 2,
                         ),
                       ),
                     ),
@@ -106,7 +92,7 @@ class VoiceSeatWidget extends StatelessWidget {
                             ? null
                             : Border.all(
                                 color: isSpeaking
-                                    ? const Color(0xFF10B981)
+                                    ? Colors.white.withValues(alpha: 0.72)
                                     : Colors.white.withValues(alpha: 0.2),
                                 width: 1.5,
                               ),
@@ -282,4 +268,92 @@ class VoiceSeatWidget extends StatelessWidget {
     ),
     );
   }
+}
+
+/// Smooth dual-ring glass-white expanding soundwave ripple for active speakers.
+class _GlassSoundWaveRipple extends StatefulWidget {
+  const _GlassSoundWaveRipple({
+    required this.avatarRadius,
+    required this.maxRadius,
+  });
+
+  final double avatarRadius;
+  final double maxRadius;
+
+  @override
+  State<_GlassSoundWaveRipple> createState() => _GlassSoundWaveRippleState();
+}
+
+class _GlassSoundWaveRippleState extends State<_GlassSoundWaveRipple>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _GlassWavePainter(
+        animation: _controller,
+        baseRadius: widget.avatarRadius,
+        maxRadius: widget.maxRadius,
+      ),
+    );
+  }
+}
+
+class _GlassWavePainter extends CustomPainter {
+  _GlassWavePainter({
+    required this.animation,
+    required this.baseRadius,
+    required this.maxRadius,
+  }) : super(repaint: animation);
+
+  final Animation<double> animation;
+  final double baseRadius;
+  final double maxRadius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final t = animation.value;
+
+    // Two staggered concentric glass-white waves (phase 0.0 and 0.5)
+    for (int i = 0; i < 2; i++) {
+      final rawPhase = (t + i * 0.5) % 1.0;
+      final eased = Curves.easeOut.transform(rawPhase);
+      final radius = baseRadius + (maxRadius - baseRadius) * eased;
+      final fade = (1.0 - eased).clamp(0.0, 1.0);
+
+      // Soft frosted glass-white aura fill
+      final fillPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.10 * fade)
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(center, radius, fillPaint);
+
+      // Crisp glass-white wave ring stroke
+      final strokePaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.58 * fade)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4;
+      canvas.drawCircle(center, radius, strokePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassWavePainter oldDelegate) =>
+      oldDelegate.baseRadius != baseRadius || oldDelegate.maxRadius != maxRadius;
 }
