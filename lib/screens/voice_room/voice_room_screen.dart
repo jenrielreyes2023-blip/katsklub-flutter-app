@@ -670,6 +670,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     final topGuards = room.guards.take(3).toList();
     if (topGuards.isEmpty) {
       // No Daily guard yet -> show compact gray [-] mini rectangle matching online count pill
+      // Generous invisible vertical/horizontal padding ensures instant first-tap response
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
@@ -677,7 +678,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
           _showRoomGuardsSheet(context, room, controller);
         },
         child: Padding(
-          padding: EdgeInsets.only(right: 4.w),
+          padding: EdgeInsets.fromLTRB(4.w, 8.h, 4.w, 8.h),
           child: Container(
             height: 15.r,
             constraints: BoxConstraints(minWidth: 18.w),
@@ -709,7 +710,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         _showRoomGuardsSheet(context, room, controller);
       },
       child: Padding(
-        padding: EdgeInsets.only(right: 5.w),
+        padding: EdgeInsets.fromLTRB(4.w, 8.h, 5.w, 8.h),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: List.generate(topGuards.length, (index) {
@@ -2084,21 +2085,22 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       SizedBox(width: 5.w),
 
                       // Right Controls: [Top 3 Guard Avatars] [ 1 ] Participant, [...] Options
-                      Padding(
-                        padding: EdgeInsets.only(top: 1.h),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            // 0. Top 3 Room Guard mini circular avatars with overlapping total guard pill
-                            _buildTopRightGuardAvatars(context, room, controller),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          // 0. Top 3 Room Guard mini circular avatars with overlapping total guard pill
+                          _buildTopRightGuardAvatars(context, room, controller),
 
-                            // 1. Audience / Participant Mini Rectangle [ 1 ]
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                _showAudienceListSheet(context, room, controller);
-                              },
+                          // 1. Audience / Participant Mini Rectangle [ 1 ] (expanded invisible hitbox)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              _showAudienceListSheet(context, room, controller);
+                            },
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 8.h),
                               child: Container(
                                 height: 15.r,
                                 constraints: BoxConstraints(minWidth: 18.w),
@@ -2120,26 +2122,26 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                 ),
                               ),
                             ),
-                            SizedBox(width: 4.w),
+                          ),
+                          SizedBox(width: 2.w),
 
-                            // 3. More options [...] (Unwrapped clean icon)
-                            GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                _showRoomOptions(context, room, controller);
-                              },
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 2.h),
-                                child: const Icon(
-                                  Icons.more_horiz_rounded,
-                                  color: Colors.white,
-                                  size: 16,
-                                ),
+                          // 3. More options [...] (larger dots + generous tap target)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              _showRoomOptions(context, room, controller);
+                            },
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 6.h),
+                              child: const Icon(
+                                Icons.more_horiz_rounded,
+                                color: Colors.white,
+                                size: 22,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
