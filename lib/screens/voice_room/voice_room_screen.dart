@@ -4029,7 +4029,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
   final TextEditingController _searchController = TextEditingController();
   late int _selectedTabIndex; // 0: Online, 1: Guard, 2: Fans
   int _selectedFilterIndex = 0; // 0: All members, 1: VIP, 2: My Friends
-  int _selectedGuardPeriodIndex = 2; // 0: Daily, 1: Weekly, 2: Total
+  int _selectedGuardPeriodIndex = 0; // 0: Daily, 1: Weekly, 2: Total
   String _searchQuery = '';
 
   List<VoiceRoomGuard>? _periodGuards;
@@ -4042,6 +4042,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     super.initState();
     _selectedTabIndex = widget.initialTabIndex.clamp(0, 2);
     _loadFans();
+    _loadGuardsForPeriod(0);
   }
 
   Future<void> _loadGuardsForPeriod(int periodIndex) async {
@@ -4240,13 +4241,13 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                               index: 0,
                               accentColor: accentColor,
                             ),
-                            SizedBox(width: 16.w),
+                            SizedBox(width: 22.w),
                             _buildTabItem(
                               label: 'Guard',
                               index: 1,
                               accentColor: accentColor,
                             ),
-                            SizedBox(width: 16.w),
+                            SizedBox(width: 22.w),
                             _buildTabItem(
                               label: 'Fans',
                               count: _fans != null
@@ -4310,6 +4311,32 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     final isActive = _selectedTabIndex == index;
     final textColor = isActive ? Colors.white : _secondaryText;
     final weight = isActive ? FontWeight.w600 : FontWeight.w400;
+    Widget buildRichText(Color color, FontWeight fontWeight) => Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: label,
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: color,
+                  fontSize: 14.sp,
+                  fontWeight: fontWeight,
+                ),
+              ),
+              if (count != null)
+                TextSpan(
+                  text: ' $count',
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: color,
+                    fontSize: 13.sp,
+                    fontWeight: fontWeight,
+                  ),
+                ),
+            ],
+          ),
+        );
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -4320,30 +4347,16 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: label,
-                  style: TextStyle(
-                    fontFamily: 'SF Pro Rounded',
-                    color: textColor,
-                    fontSize: 14.sp,
-                    fontWeight: weight,
-                  ),
-                ),
-                if (count != null)
-                  TextSpan(
-                    text: ' $count',
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      color: textColor,
-                      fontSize: 13.sp,
-                      fontWeight: weight,
-                    ),
-                  ),
-              ],
-            ),
+          // Reserve bold width invisibly so switching tabs causes 0px horizontal shifting
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              Opacity(
+                opacity: 0,
+                child: buildRichText(Colors.transparent, FontWeight.w600),
+              ),
+              buildRichText(textColor, weight),
+            ],
           ),
           SizedBox(height: 3.h),
           AnimatedContainer(
@@ -5097,17 +5110,35 @@ class _HoverableFilterPillState extends State<_HoverableFilterPill> {
             color: widget.isActive ? widget.accentColor : widget.inactiveBg,
             borderRadius: BorderRadius.circular(14.r),
           ),
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              fontFamily: 'SF Pro Rounded',
-              color: widget.isActive
-                  ? Colors.white
-                  : (_isHovered ? Colors.white.withValues(alpha: 0.9) : widget.inactiveText),
-              fontSize: 10.5.sp,
-              fontWeight: emphasized ? FontWeight.w700 : FontWeight.w400,
-              height: 1.0,
-            ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Opacity(
+                opacity: 0,
+                child: Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.transparent,
+                    fontSize: 10.5.sp,
+                    fontWeight: FontWeight.w700,
+                    height: 1.0,
+                  ),
+                ),
+              ),
+              Text(
+                widget.label,
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: widget.isActive
+                      ? Colors.white
+                      : (_isHovered ? Colors.white.withValues(alpha: 0.9) : widget.inactiveText),
+                  fontSize: 10.5.sp,
+                  fontWeight: emphasized ? FontWeight.w700 : FontWeight.w400,
+                  height: 1.0,
+                ),
+              ),
+            ],
           ),
         ),
       ),
