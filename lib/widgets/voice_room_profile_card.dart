@@ -10,6 +10,11 @@ import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import 'user_avatar_with_frame.dart';
 
+const String _kFlirtIconUrl =
+    'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/icons/flirt.webp';
+const String _kGiftIconUrl =
+    'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/icons/gift.webp';
+
 /// Centered Profile Card modal shown when tapping an occupied seat in a Voice Room.
 class VoiceRoomProfileCard extends StatefulWidget {
   const VoiceRoomProfileCard({
@@ -19,12 +24,16 @@ class VoiceRoomProfileCard extends StatefulWidget {
     required this.isRoomAdmin,
     required this.isMe,
     this.isMuted = false,
+    this.canModerate = false,
     this.onFlirt,
     this.onSendGift,
     this.onToggleMute,
     this.onLeaveSeat,
     this.onHostStageOptions,
     this.onMoreOptions,
+    this.onModerateMute,
+    this.onModerateLiftUp,
+    this.onModerateKick,
   });
 
   final VoiceRoomUser user;
@@ -32,12 +41,16 @@ class VoiceRoomProfileCard extends StatefulWidget {
   final bool isRoomAdmin;
   final bool isMe;
   final bool isMuted;
+  final bool canModerate;
   final VoidCallback? onFlirt;
   final VoidCallback? onSendGift;
   final VoidCallback? onToggleMute;
   final VoidCallback? onLeaveSeat;
   final VoidCallback? onHostStageOptions;
   final VoidCallback? onMoreOptions;
+  final VoidCallback? onModerateMute;
+  final VoidCallback? onModerateLiftUp;
+  final VoidCallback? onModerateKick;
 
   static Future<void> show(
     BuildContext context, {
@@ -46,12 +59,16 @@ class VoiceRoomProfileCard extends StatefulWidget {
     required bool isRoomAdmin,
     required bool isMe,
     bool isMuted = false,
+    bool canModerate = false,
     VoidCallback? onFlirt,
     VoidCallback? onSendGift,
     VoidCallback? onToggleMute,
     VoidCallback? onLeaveSeat,
     VoidCallback? onHostStageOptions,
     VoidCallback? onMoreOptions,
+    VoidCallback? onModerateMute,
+    VoidCallback? onModerateLiftUp,
+    VoidCallback? onModerateKick,
   }) {
     return showGeneralDialog<void>(
       context: context,
@@ -69,12 +86,16 @@ class VoiceRoomProfileCard extends StatefulWidget {
               isRoomAdmin: isRoomAdmin,
               isMe: isMe,
               isMuted: isMuted,
+              canModerate: canModerate,
               onFlirt: onFlirt,
               onSendGift: onSendGift,
               onToggleMute: onToggleMute,
               onLeaveSeat: onLeaveSeat,
               onHostStageOptions: onHostStageOptions,
               onMoreOptions: onMoreOptions,
+              onModerateMute: onModerateMute,
+              onModerateLiftUp: onModerateLiftUp,
+              onModerateKick: onModerateKick,
             ),
           ),
         );
@@ -419,19 +440,268 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             ),
           ),
 
-          // Divider
-          Divider(
-            height: 1,
-            thickness: 0.7,
-            color: Colors.white.withValues(alpha: 0.08),
-          ),
+          // Flirt + Send Gift WebP icon row (above Divider for Owner/Admin moderation view or other users)
+          if (!widget.isMe) ...[
+            Padding(
+              padding: EdgeInsets.only(left: 16.w, right: 16.w, bottom: 10.h),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _buildWebpActionIcon(
+                    imageUrl: _kFlirtIconUrl,
+                    label: 'Flirt',
+                    fallbackIcon: Icons.favorite_rounded,
+                    fallbackColor: const Color(0xFFFF4D8D),
+                    onTap: () {
+                      final rootCtx = Navigator.of(context).context;
+                      Navigator.of(context).pop();
+                      _showFlirtEmojiSheet(rootCtx);
+                    },
+                  ),
+                  if (widget.onSendGift != null)
+                    _buildWebpActionIcon(
+                      imageUrl: _kGiftIconUrl,
+                      label: 'Send Gift',
+                      fallbackIcon: Icons.card_giftcard_rounded,
+                      fallbackColor: const Color(0xFFFFB800),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        widget.onSendGift?.call();
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
 
-          // Bottom Action Buttons
-          Padding(
-            padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 12.h),
-            child: widget.isMe ? _buildSelfActions() : _buildOtherUserActions(),
+          // Divider + Bottom Action Area
+          if (widget.isMe) ...[
+            Divider(
+              height: 1,
+              thickness: 0.7,
+              color: Colors.white.withValues(alpha: 0.08),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 12.h),
+              child: _buildSelfActions(),
+            ),
+          ] else if (widget.canModerate) ...[
+            Divider(
+              height: 1,
+              thickness: 0.7,
+              color: Colors.white.withValues(alpha: 0.08),
+            ),
+            _buildModerationBar(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWebpActionIcon({
+    required String imageUrl,
+    required String label,
+    required IconData fallbackIcon,
+    required Color fallbackColor,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 2.h),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 34.r,
+              height: 34.r,
+              child: CachedNetworkImage(
+                imageUrl: imageUrl,
+                width: 34.r,
+                height: 34.r,
+                fit: BoxFit.contain,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                errorWidget: (_, __, ___) => Icon(
+                  fallbackIcon,
+                  color: fallbackColor,
+                  size: 26.r,
+                ),
+              ),
+            ),
+            SizedBox(height: 3.h),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: Colors.white.withValues(alpha: 0.88),
+                fontSize: 9.5.sp,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildModerationBar() {
+    return SizedBox(
+      height: 38.h,
+      child: Row(
+        children: [
+          Expanded(
+            child: _buildModerationTextButton(
+              label: widget.isMuted ? 'Unmute' : 'Mute',
+              onTap: () {
+                Navigator.of(context).pop();
+                widget.onModerateMute?.call();
+              },
+            ),
+          ),
+          Container(
+            width: 0.7,
+            height: 16.h,
+            color: Colors.white.withValues(alpha: 0.12),
+          ),
+          Expanded(
+            child: _buildModerationTextButton(
+              label: 'Lift up',
+              onTap: () {
+                Navigator.of(context).pop();
+                widget.onModerateLiftUp?.call();
+              },
+            ),
+          ),
+          Container(
+            width: 0.7,
+            height: 16.h,
+            color: Colors.white.withValues(alpha: 0.12),
+          ),
+          Expanded(
+            child: _buildModerationTextButton(
+              label: 'Kick',
+              color: const Color(0xFFFF6B6B),
+              onTap: () {
+                Navigator.of(context).pop();
+                widget.onModerateKick?.call();
+              },
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildModerationTextButton({
+    required String label,
+    Color? color,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Center(
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            color: color ?? Colors.white.withValues(alpha: 0.88),
+            fontSize: 11.sp,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Flirt Emojis bottom sheet (follows Gift BottomSheet template; placeholder empty state for now).
+  static void _showFlirtEmojiSheet(BuildContext context) {
+    showGeneralDialog<void>(
+      context: context,
+      useRootNavigator: false,
+      barrierDismissible: true,
+      barrierLabel: 'VoiceRoomFlirtSheet',
+      barrierColor: Colors.transparent,
+      transitionDuration: Duration.zero,
+      pageBuilder: (sheetCtx, _, __) => Align(
+        alignment: Alignment.bottomCenter,
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            width: double.infinity,
+            padding: EdgeInsets.only(
+              left: 16.w,
+              right: 16.w,
+              top: 8.h,
+              bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 14.h,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xFF121216),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+              border: Border(
+                top: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  width: 0.7,
+                ),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 24.h,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Flirt Emojis',
+                        style: TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          color: Colors.white,
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      SizedBox(height: 2.h),
+                      Container(
+                        width: 14.w,
+                        height: 1.6.h,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFF7A45),
+                          borderRadius: BorderRadius.circular(2.r),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 2.h),
+                Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+                SizedBox(
+                  height: 140.h,
+                  child: Center(
+                    child: Text(
+                      'Flirt emojis coming soon',
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: Colors.white.withValues(alpha: 0.45),
+                        fontSize: 10.sp,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -517,40 +787,6 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
         color: color,
         size: 10.5.r,
       ),
-    );
-  }
-
-  Widget _buildOtherUserActions() {
-    return Row(
-      children: [
-        // Flirt Button
-        Expanded(
-          child: _buildActionButton(
-            label: 'Flirt',
-            icon: Icons.favorite_rounded,
-            gradient: const [Color(0xFFFF4D8D), Color(0xFFE11D48)],
-            shadowColor: const Color(0xFFFF4D8D),
-            onTap: () {
-              Navigator.of(context).pop();
-              widget.onFlirt?.call();
-            },
-          ),
-        ),
-        SizedBox(width: 8.w),
-        // Send Gifts Button
-        Expanded(
-          child: _buildActionButton(
-            label: 'Send Gifts',
-            icon: Icons.card_giftcard_rounded,
-            gradient: const [Color(0xFFFFB800), Color(0xFFF97316)],
-            shadowColor: const Color(0xFFFFB800),
-            onTap: () {
-              Navigator.of(context).pop();
-              widget.onSendGift?.call();
-            },
-          ),
-        ),
-      ],
     );
   }
 

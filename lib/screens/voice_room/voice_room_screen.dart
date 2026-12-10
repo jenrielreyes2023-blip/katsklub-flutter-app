@@ -188,6 +188,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     final isViewerAdmin =
         room.admins.any((a) => a.id.toString() == myId?.toString());
 
+    final canModerate = !isMe && (isHost || isViewerAdmin);
     VoiceRoomProfileCard.show(
       context,
       user: targetUser,
@@ -195,6 +196,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       isRoomAdmin: isTargetAdmin,
       isMe: isMe,
       isMuted: isMe ? controller.isMuted : seat.isMuted,
+      canModerate: canModerate,
       onFlirt: isMe ? null : () => controller.sendFlirt(targetUser),
       onSendGift: isMe
           ? null
@@ -205,8 +207,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
       onToggleMute: isMe ? () => controller.toggleMute() : null,
       onLeaveSeat: isMe ? () => controller.leaveSeat() : null,
-      onMoreOptions: (!isMe && (isHost || isViewerAdmin))
-          ? () => _showManageSeatSheet(seat)
+      onMoreOptions: canModerate ? () => _showManageSeatSheet(seat) : null,
+      onModerateMute: canModerate
+          ? () => controller.muteSeat(seat.seatIndex, !seat.isMuted)
+          : null,
+      onModerateLiftUp: canModerate
+          ? () => controller.kickSeat(seat.seatIndex)
+          : null,
+      onModerateKick: canModerate
+          ? () => controller.kickSeat(seat.seatIndex)
           : null,
     );
   }
