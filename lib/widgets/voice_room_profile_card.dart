@@ -14,6 +14,8 @@ const String _kFlirtIconUrl =
     'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/icons/flirt.webp';
 const String _kGiftIconUrl =
     'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/icons/gift.webp';
+const String _kFollowIconUrl =
+    'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/icons/add-friend.webp';
 
 /// Centered Profile Card modal shown when tapping an occupied seat in a Voice Room.
 class VoiceRoomProfileCard extends StatefulWidget {
@@ -123,6 +125,9 @@ class VoiceRoomProfileCard extends StatefulWidget {
 
 class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
   User? _hydratedProfile;
+  bool _isFollowing = false;
+  bool _followStatusLoaded = false;
+  bool _isFollowingRequest = false;
 
   @override
   void initState() {
@@ -138,10 +143,47 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
       if (mounted && profile != null) {
         setState(() {
           _hydratedProfile = profile;
+          _isFollowing = profile.isFollowing;
+          _followStatusLoaded = true;
         });
       }
     } catch (_) {
       // Keep initial VoiceRoomUser data silently if network fetch fails
+    }
+  }
+
+  Future<void> _handleFollowUser() async {
+    if (_isFollowingRequest || _isFollowing || widget.isMe) return;
+    final username = widget.user.username.trim();
+    if (username.isEmpty) return;
+    setState(() {
+      _isFollowingRequest = true;
+      _isFollowing = true; // optimistic hide
+    });
+    try {
+      final updated = await FeedService().followUser(username);
+      if (!mounted) return;
+      setState(() {
+        if (updated != null) {
+          _hydratedProfile = updated;
+          _isFollowing = updated.isFollowing;
+        }
+        _isFollowingRequest = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Followed ${_resolveFullName()}'),
+          duration: const Duration(seconds: 1),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isFollowing = false;
+          _isFollowingRequest = false;
+        });
+      }
     }
   }
 
@@ -468,6 +510,14 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                         Navigator.of(context).pop();
                         widget.onSendGift?.call();
                       },
+                    ),
+                  if (!widget.isMe && _followStatusLoaded && !_isFollowing)
+                    _buildWebpActionIcon(
+                      imageUrl: _kFollowIconUrl,
+                      label: 'Follow',
+                      fallbackIcon: Icons.person_add_alt_1_rounded,
+                      fallbackColor: const Color(0xFF38BDF8),
+                      onTap: _handleFollowUser,
                     ),
                 ],
               ),
