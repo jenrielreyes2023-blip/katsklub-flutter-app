@@ -487,58 +487,62 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             ),
           ),
 
-          // Flirt + Send Gift WebP icon row (shown for other users AND for the room owner viewing their own card)
-          if (!widget.isMe || widget.isRoomOwner) ...[
-            Padding(
-              padding: EdgeInsets.only(left: 16.w, right: 16.w, bottom: 10.h),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
+          // Flirt + Send Gift (+ Follow) WebP icon row (shown on all profile cards)
+          Padding(
+            padding: EdgeInsets.only(left: 16.w, right: 16.w, bottom: 10.h),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _buildWebpActionIcon(
+                  imageUrl: _kFlirtIconUrl,
+                  label: 'Flirt',
+                  fallbackIcon: Icons.favorite_rounded,
+                  fallbackColor: const Color(0xFFFF4D8D),
+                  onTap: () {
+                    final rootCtx = Navigator.of(context).context;
+                    Navigator.of(context).pop();
+                    _showFlirtEmojiSheet(rootCtx);
+                  },
+                ),
+                if (widget.onSendGift != null)
                   _buildWebpActionIcon(
-                    imageUrl: _kFlirtIconUrl,
-                    label: 'Flirt',
-                    fallbackIcon: Icons.favorite_rounded,
-                    fallbackColor: const Color(0xFFFF4D8D),
+                    imageUrl: _kGiftIconUrl,
+                    label: 'Send Gift',
+                    fallbackIcon: Icons.card_giftcard_rounded,
+                    fallbackColor: const Color(0xFFFFB800),
                     onTap: () {
-                      final rootCtx = Navigator.of(context).context;
                       Navigator.of(context).pop();
-                      _showFlirtEmojiSheet(rootCtx);
+                      widget.onSendGift?.call();
                     },
                   ),
-                  if (widget.onSendGift != null)
-                    _buildWebpActionIcon(
-                      imageUrl: _kGiftIconUrl,
-                      label: 'Send Gift',
-                      fallbackIcon: Icons.card_giftcard_rounded,
-                      fallbackColor: const Color(0xFFFFB800),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        widget.onSendGift?.call();
-                      },
-                    ),
-                  if (!widget.isMe && !_isFollowing)
-                    _buildWebpActionIcon(
-                      imageUrl: _kFollowIconUrl,
-                      label: 'Follow',
-                      fallbackIcon: Icons.person_add_alt_1_rounded,
-                      fallbackColor: const Color(0xFF38BDF8),
-                      onTap: _handleFollowUser,
-                    ),
-                ],
-              ),
+                if (!widget.isMe && !_isFollowing)
+                  _buildWebpActionIcon(
+                    imageUrl: _kFollowIconUrl,
+                    label: 'Follow',
+                    fallbackIcon: Icons.person_add_alt_1_rounded,
+                    fallbackColor: const Color(0xFF38BDF8),
+                    onTap: _handleFollowUser,
+                  ),
+              ],
             ),
-          ],
+          ),
 
-          // Divider + Bottom Action Area (guest self-actions or owner/admin moderation bar)
-          if (widget.isMe && !widget.isRoomOwner) ...[
+          // Divider + Bottom Action Area (Spectate for seated guest's own card, or Mute|Lift up|Kick for owner/admin)
+          if (widget.isMe && !widget.isRoomOwner && widget.onLeaveSeat != null) ...[
             Divider(
               height: 1,
               thickness: 0.7,
               color: Colors.white.withValues(alpha: 0.08),
             ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 12.h),
-              child: _buildSelfActions(),
+            SizedBox(
+              height: 38.h,
+              child: _buildModerationTextButton(
+                label: 'Spectate',
+                onTap: () {
+                  Navigator.of(context).pop();
+                  widget.onLeaveSeat?.call();
+                },
+              ),
             ),
           ] else if (!widget.isMe && widget.canModerate) ...[
             Divider(
@@ -841,106 +845,6 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
         isMale ? Icons.male_rounded : Icons.female_rounded,
         color: color,
         size: 10.5.r,
-      ),
-    );
-  }
-
-  Widget _buildSelfActions() {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildActionButton(
-            label: widget.isMuted ? 'Unmute Mic' : 'Mute Mic',
-            icon: widget.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
-            gradient: widget.isMuted
-                ? const [Color(0xFFEF4444), Color(0xFFDC2626)]
-                : const [Color(0xFF22C55E), Color(0xFF16A34A)],
-            shadowColor: widget.isMuted
-                ? const Color(0xFFEF4444)
-                : const Color(0xFF22C55E),
-            onTap: () {
-              Navigator.of(context).pop();
-              widget.onToggleMute?.call();
-            },
-          ),
-        ),
-        SizedBox(width: 8.w),
-        if (widget.isRoomOwner)
-          Expanded(
-            child: _buildActionButton(
-              label: 'Stage Options',
-              icon: Icons.tune_rounded,
-              gradient: const [Color(0xFF8B5CF6), Color(0xFF6366F1)],
-              shadowColor: const Color(0xFF8B5CF6),
-              onTap: () {
-                Navigator.of(context).pop();
-                widget.onHostStageOptions?.call();
-              },
-            ),
-          )
-        else
-          Expanded(
-            child: _buildActionButton(
-              label: 'Leave Mic',
-              icon: Icons.arrow_downward_rounded,
-              gradient: const [Color(0xFF475569), Color(0xFF334155)],
-              shadowColor: const Color(0xFF334155),
-              onTap: () {
-                Navigator.of(context).pop();
-                widget.onLeaveSeat?.call();
-              },
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildActionButton({
-    required String label,
-    required IconData icon,
-    required List<Color> gradient,
-    required Color shadowColor,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 33.h,
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: gradient,
-          ),
-          borderRadius: BorderRadius.circular(11.r),
-          boxShadow: [
-            BoxShadow(
-              color: shadowColor.withValues(alpha: 0.30),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: Colors.white, size: 13.5.r),
-            SizedBox(width: 4.5.w),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  color: Colors.white,
-                  fontSize: 11.sp,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

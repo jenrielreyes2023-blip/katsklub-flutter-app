@@ -198,13 +198,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       isMuted: isMe ? controller.isMuted : seat.isMuted,
       canModerate: canModerate,
       onFlirt: isMe ? null : () => controller.sendFlirt(targetUser),
-      onSendGift: isMe
-          ? null
-          : () => VoiceRoomGiftSheet.show(
-                context,
-                room: room,
-                initialReceiver: targetUser,
-              ),
+      onSendGift: () => VoiceRoomGiftSheet.show(
+        context,
+        room: room,
+        initialReceiver: targetUser,
+      ),
       onToggleMute: isMe ? () => controller.toggleMute() : null,
       onLeaveSeat: isMe ? () => controller.leaveSeat() : null,
       onMoreOptions: canModerate ? () => _showManageSeatSheet(seat) : null,
