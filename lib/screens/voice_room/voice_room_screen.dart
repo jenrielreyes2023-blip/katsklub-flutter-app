@@ -4709,7 +4709,27 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     final guards = _selectedGuardPeriodIndex == 2
         ? liveRoom.guards
         : (_periodGuards ?? const <VoiceRoomGuard>[]);
-    final totalRoomGuard = guards.fold<int>(0, (sum, g) => sum + g.guardPoints);
+    final authMe = widget.controller.currentUser;
+    final myIdStr = authMe?.id?.toString();
+    final myGuardIdx = myIdStr == null
+        ? -1
+        : guards.indexWhere((g) => g.user.id.toString() == myIdStr);
+    final myRank = myGuardIdx >= 0 ? myGuardIdx + 1 : null;
+    final myGuardPoints = myGuardIdx >= 0 ? guards[myGuardIdx].guardPoints : 0;
+    final myRoomUser = authMe == null
+        ? null
+        : (myGuardIdx >= 0
+            ? guards[myGuardIdx].user
+            : VoiceRoomUser(
+                id: int.tryParse(authMe.id ?? '') ?? 0,
+                username: authMe.username ?? '',
+                fullName: authMe.fullName ?? authMe.username ?? 'You',
+                avatarUrl: authMe.avatarUrl ?? '',
+                avatarFrame: authMe.avatarFrame,
+                charmPoints: authMe.charmPoints,
+                explicitCharmLevel: authMe.charmLevel,
+                gender: authMe.gender,
+              ));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4902,60 +4922,111 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                       },
                     )),
         ),
-        SizedBox(height: 8.h),
-        Row(
-          children: [
-            Text(
-              widget.formatGuardPoints(totalRoomGuard),
-              style: TextStyle(
-                fontFamily: 'SF Pro Rounded',
-                color: Colors.white,
-                fontSize: 11.sp,
-                fontWeight: FontWeight.w700,
+        if (myRoomUser != null) ...[
+          SizedBox(height: 8.h),
+          Container(
+            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1A1A1E),
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.06),
+                width: 0.7,
               ),
             ),
-            SizedBox(width: 4.w),
-            Text(
-              _selectedGuardPeriodIndex == 0
-                  ? 'Daily Guard'
-                  : (_selectedGuardPeriodIndex == 1 ? 'Weekly Guard' : 'Total Guard'),
-              style: TextStyle(
-                fontFamily: 'SF Pro Rounded',
-                color: _secondaryText,
-                fontSize: 8.5.sp,
-                fontWeight: FontWeight.w400,
-              ),
-            ),
-            const Spacer(),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                Navigator.of(sheetCtx).pop();
-                VoiceRoomGiftSheet.show(widget.parentContext, room: liveRoom);
-              },
-              child: Container(
-                height: 23.h,
-                padding: EdgeInsets.symmetric(horizontal: 12.w),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFF8C42), Color(0xFFFF5E3A)],
-                  ),
-                  borderRadius: BorderRadius.circular(11.5.r),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  'Send Gift',
-                  style: TextStyle(
-                    fontFamily: 'SF Pro Rounded',
-                    color: Colors.white,
-                    fontSize: 10.sp,
-                    fontWeight: FontWeight.w500,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 20.w,
+                  child: Text(
+                    myRank != null ? '$myRank' : '-',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'SF Pro Rounded',
+                      color: myRank == 1
+                          ? const Color(0xFFFFD166)
+                          : (myRank == 2
+                              ? const Color(0xFFCBD5E1)
+                              : (myRank == 3
+                                  ? const Color(0xFFF59E0B)
+                                  : _secondaryText)),
+                      fontSize: 10.5.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
+                SizedBox(width: 6.w),
+                _buildFastAvatar(myRoomUser),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              myRoomUser.fullName.isNotEmpty
+                                  ? myRoomUser.fullName
+                                  : myRoomUser.username,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: Colors.white,
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          _buildGenderBadge(myRoomUser.gender),
+                        ],
+                      ),
+                      SizedBox(height: 3.h),
+                      Image.asset(
+                        myRoomUser.charmBadgeAsset,
+                        height: 12.h,
+                        cacheHeight: 36,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      widget.formatGuardPoints(myGuardPoints),
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: myGuardPoints > 0 ? const Color(0xFFFFD166) : Colors.white,
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
+                      ),
+                    ),
+                    SizedBox(height: 1.5.h),
+                    Text(
+                      'Guard',
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: _secondaryText,
+                        fontSize: 8.5.sp,
+                        fontWeight: FontWeight.w400,
+                        height: 1.0,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ],
     );
   }
