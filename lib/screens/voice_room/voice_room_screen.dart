@@ -5384,6 +5384,29 @@ class _HoverableFilterPillState extends State<_HoverableFilterPill> {
   }
 }
 
+class _RoomLevelPerkRow {
+  const _RoomLevelPerkRow({
+    required this.level,
+    required this.expLabel,
+    required this.admins,
+    required this.recCards,
+    required this.background,
+    required this.hasGuestSeat,
+  });
+
+  final int level;
+  final String expLabel;
+  final int admins;
+  final int recCards;
+  final String background;
+  final bool hasGuestSeat;
+
+  String get badgeUrl {
+    final padded = level.clamp(1, 10).toString().padLeft(2, '0');
+    return 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/level-badges/level-$padded.png';
+  }
+}
+
 /// Room Level & Daily EXP Contribution Bottom Sheet (follows Gift BottomSheet template).
 class _VoiceRoomLevelSheet extends StatefulWidget {
   const _VoiceRoomLevelSheet({required this.room});
@@ -5395,10 +5418,37 @@ class _VoiceRoomLevelSheet extends StatefulWidget {
 }
 
 class _VoiceRoomLevelSheetState extends State<_VoiceRoomLevelSheet> {
+  static const List<int> _kRoomLevelThresholds = [
+    0,
+    8000,
+    30000,
+    100000,
+    300000,
+    800000,
+    2000000,
+    4800000,
+    11000000,
+    24000000,
+  ];
+
+  static const List<_RoomLevelPerkRow> _kLevelPerks = [
+    _RoomLevelPerkRow(level: 1, expLabel: '-', admins: 3, recCards: 2, background: '-', hasGuestSeat: false),
+    _RoomLevelPerkRow(level: 2, expLabel: '8k', admins: 4, recCards: 2, background: 'Club', hasGuestSeat: false),
+    _RoomLevelPerkRow(level: 3, expLabel: '30k', admins: 5, recCards: 2, background: '-', hasGuestSeat: false),
+    _RoomLevelPerkRow(level: 4, expLabel: '100k', admins: 6, recCards: 2, background: 'Golden Party', hasGuestSeat: false),
+    _RoomLevelPerkRow(level: 5, expLabel: '300k', admins: 7, recCards: 3, background: '-', hasGuestSeat: false),
+    _RoomLevelPerkRow(level: 6, expLabel: '800k', admins: 8, recCards: 3, background: 'Stars of a different world', hasGuestSeat: false),
+    _RoomLevelPerkRow(level: 7, expLabel: '2000k', admins: 9, recCards: 4, background: '-', hasGuestSeat: false),
+    _RoomLevelPerkRow(level: 8, expLabel: '4800k', admins: 10, recCards: 4, background: 'Future City', hasGuestSeat: false),
+    _RoomLevelPerkRow(level: 9, expLabel: '11000k', admins: 12, recCards: 5, background: '-', hasGuestSeat: true),
+    _RoomLevelPerkRow(level: 10, expLabel: '24000k', admins: 15, recCards: 5, background: 'Custom background', hasGuestSeat: true),
+  ];
+
+  int _selectedTabIndex = 0; // 0: Tasks Today, 1: Level Explanation
   bool _loading = true;
   late int _level;
   late int _roomExp;
-  int _nextLevelExp = 4000;
+  late int _nextLevelExp;
   int _dailyPlayExp = 0;
   int _dailyPlayCap = 5000;
   int _myPlayContribution = 0;
@@ -5406,11 +5456,17 @@ class _VoiceRoomLevelSheetState extends State<_VoiceRoomLevelSheet> {
   int _dailyGiftCap = 50000;
   int _myGiftContribution = 0;
 
+  int _nextThresholdForLevel(int lvl) {
+    final clamped = lvl.clamp(1, 10);
+    return clamped < 10 ? _kRoomLevelThresholds[clamped] : _kRoomLevelThresholds[9];
+  }
+
   @override
   void initState() {
     super.initState();
-    _level = widget.room.level;
+    _level = widget.room.level.clamp(1, 10);
     _roomExp = widget.room.roomExp;
+    _nextLevelExp = _nextThresholdForLevel(_level);
     _fetchLevelStats();
   }
 
@@ -5430,7 +5486,9 @@ class _VoiceRoomLevelSheetState extends State<_VoiceRoomLevelSheet> {
           setState(() {
             _level = (data['level'] is int ? data['level'] as int : _level).clamp(1, 10);
             _roomExp = data['roomExp'] is int ? data['roomExp'] as int : _roomExp;
-            _nextLevelExp = data['nextLevelExp'] is int ? data['nextLevelExp'] as int : _nextLevelExp;
+            _nextLevelExp = data['nextLevelExp'] is int
+                ? data['nextLevelExp'] as int
+                : _nextThresholdForLevel(_level);
             _dailyPlayExp = data['dailyPlayExp'] is int ? data['dailyPlayExp'] as int : 0;
             _dailyPlayCap = data['dailyPlayCap'] is int ? data['dailyPlayCap'] as int : 5000;
             _myPlayContribution = data['myPlayContribution'] is int ? data['myPlayContribution'] as int : 0;
@@ -5453,15 +5511,70 @@ class _VoiceRoomLevelSheetState extends State<_VoiceRoomLevelSheet> {
     return 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/level-badges/level-$padded.png';
   }
 
+  Widget _buildHeaderTab(String label, int index) {
+    final isActive = _selectedTabIndex == index;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (_selectedTabIndex != index) {
+          setState(() => _selectedTabIndex = index);
+        }
+      },
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              Opacity(
+                opacity: 0,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.transparent,
+                    fontSize: 11.5.sp,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: isActive ? Colors.white : Colors.white.withValues(alpha: 0.52),
+                  fontSize: 11.5.sp,
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 2.5.h),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: isActive ? 16.w : 0,
+            height: 1.6.h,
+            decoration: BoxDecoration(
+              color: const Color(0xFFFF7A45),
+              borderRadius: BorderRadius.circular(2.r),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    final screenHeight = MediaQuery.of(context).size.height;
     final expProgress = _nextLevelExp > 0
         ? (_roomExp / _nextLevelExp).clamp(0.0, 1.0)
         : 1.0;
 
     return Container(
       width: double.infinity,
+      constraints: BoxConstraints(maxHeight: screenHeight * 0.64),
       padding: EdgeInsets.only(
         left: 16.w,
         right: 16.w,
@@ -5482,35 +5595,14 @@ class _VoiceRoomLevelSheetState extends State<_VoiceRoomLevelSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header tab row matching Gift BottomSheet template
+          // Header Tab Row: Tasks Today | Level Explanation  + Current Level Badge
           SizedBox(
-            height: 26.h,
+            height: 28.h,
             child: Row(
               children: [
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Room Level',
-                      style: TextStyle(
-                        fontFamily: 'SF Pro Rounded',
-                        color: Colors.white,
-                        fontSize: 11.sp,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    SizedBox(height: 2.h),
-                    Container(
-                      width: 14.w,
-                      height: 1.6.h,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFF7A45),
-                        borderRadius: BorderRadius.circular(2.r),
-                      ),
-                    ),
-                  ],
-                ),
+                _buildHeaderTab('Tasks Today', 0),
+                SizedBox(width: 18.w),
+                _buildHeaderTab('Level Explanation', 1),
                 const Spacer(),
                 CachedNetworkImage(
                   imageUrl: _badgeUrl,
@@ -5528,13 +5620,13 @@ class _VoiceRoomLevelSheetState extends State<_VoiceRoomLevelSheet> {
                     ),
                   ),
                 ),
-                SizedBox(width: 5.w),
+                SizedBox(width: 4.w),
                 Text(
                   'Lv.$_level',
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: Colors.white,
-                    fontSize: 11.sp,
+                    fontSize: 10.5.sp,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -5550,93 +5642,284 @@ class _VoiceRoomLevelSheetState extends State<_VoiceRoomLevelSheet> {
 
           SizedBox(height: 8.h),
 
-          // Overall Room EXP progress
-          Row(
-            children: [
-              Text(
-                'Room EXP',
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  color: Colors.white.withValues(alpha: 0.72),
-                  fontSize: 9.5.sp,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                _level >= 10 ? '$_roomExp (MAX)' : '$_roomExp / $_nextLevelExp',
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  color: const Color(0xFFFFD166),
-                  fontSize: 9.5.sp,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 4.h),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4.r),
-            child: LinearProgressIndicator(
-              value: expProgress,
-              minHeight: 4.5.h,
-              backgroundColor: Colors.white.withValues(alpha: 0.08),
-              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFF7A45)),
-            ),
-          ),
-
-          SizedBox(height: 10.h),
-
-          if (_loading)
-            SizedBox(
-              height: 90.h,
-              child: const Center(
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Color(0xFFFF7A45),
-                  ),
-                ),
-              ),
-            )
-          else ...[
-            _buildExpTaskCard(
-              title: 'Play Voice Room',
-              myContribution: _myPlayContribution,
-              rateText: '5 Minute / 5 EXP (Double for VIP)',
-              current: _dailyPlayExp,
-              cap: _dailyPlayCap,
-              barColor: const Color(0xFF38BDF8),
-            ),
-            SizedBox(height: 8.h),
-            _buildExpTaskCard(
-              title: 'Send Gifts',
-              myContribution: _myGiftContribution,
-              rateText: '10 Gold / 1 EXP',
-              current: _dailyGiftExp,
-              cap: _dailyGiftCap,
-              barColor: const Color(0xFFFF8C42),
-            ),
-          ],
-
-          SizedBox(height: 10.h),
-
-          Text(
-            '1. The system will only update your Voice Room Calculation once per hour.\n'
-            '2. Each room can receive 55k EXP maximum each day.\n'
-            '3. Each player can contribute 20k EXP maximum each day to all rooms.',
-            style: TextStyle(
-              fontFamily: 'SF Pro Rounded',
-              color: Colors.white.withValues(alpha: 0.45),
-              fontSize: 8.5.sp,
-              fontWeight: FontWeight.w400,
-              height: 1.45,
-            ),
-          ),
+          if (_selectedTabIndex == 0)
+            _buildTasksTodayTab(expProgress)
+          else
+            Flexible(child: _buildLevelExplanationTab()),
         ],
       ),
+    );
+  }
+
+  Widget _buildTasksTodayTab(double expProgress) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Overall Room EXP progress (cumulative roomExp / nextLevelExp)
+        Row(
+          children: [
+            Text(
+              'Room EXP',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: Colors.white.withValues(alpha: 0.72),
+                fontSize: 9.5.sp,
+                fontWeight: FontWeight.w400,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              _level >= 10 ? '$_roomExp (MAX)' : '$_roomExp/$_nextLevelExp',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: const Color(0xFFFFD166),
+                fontSize: 9.5.sp,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: 4.h),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4.r),
+          child: LinearProgressIndicator(
+            value: expProgress,
+            minHeight: 4.5.h,
+            backgroundColor: Colors.white.withValues(alpha: 0.08),
+            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFF7A45)),
+          ),
+        ),
+
+        SizedBox(height: 10.h),
+
+        if (_loading)
+          SizedBox(
+            height: 90.h,
+            child: const Center(
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Color(0xFFFF7A45),
+                ),
+              ),
+            ),
+          )
+        else ...[
+          _buildExpTaskCard(
+            title: 'Play Voice Room',
+            myContribution: _myPlayContribution,
+            rateText: '5 Minute / 5 EXP (Double for VIP)',
+            current: _dailyPlayExp,
+            cap: _dailyPlayCap,
+            barColor: const Color(0xFF38BDF8),
+          ),
+          SizedBox(height: 8.h),
+          _buildExpTaskCard(
+            title: 'Send Gifts',
+            myContribution: _myGiftContribution,
+            rateText: '10 Gold / 1 EXP',
+            current: _dailyGiftExp,
+            cap: _dailyGiftCap,
+            barColor: const Color(0xFFFF8C42),
+          ),
+        ],
+
+        SizedBox(height: 10.h),
+
+        Text(
+          '1. The system will only update your Voice Room Calculation once per hour.\n'
+          '2. Each room can receive 55k EXP maximum each day.\n'
+          '3. Each player can contribute 20k EXP maximum each day to all rooms.',
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            color: Colors.white.withValues(alpha: 0.45),
+            fontSize: 8.5.sp,
+            fontWeight: FontWeight.w400,
+            height: 1.45,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLevelExplanationTab() {
+    final headerStyle = TextStyle(
+      fontFamily: 'SF Pro Rounded',
+      color: Colors.white.withValues(alpha: 0.58),
+      fontSize: 8.sp,
+      fontWeight: FontWeight.w500,
+      height: 1.15,
+    );
+    final cellStyle = TextStyle(
+      fontFamily: 'SF Pro Rounded',
+      color: Colors.white.withValues(alpha: 0.88),
+      fontSize: 8.5.sp,
+      fontWeight: FontWeight.w400,
+      height: 1.15,
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Table Header
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 6.h),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1A1A1E),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(8.r)),
+          ),
+          child: Row(
+            children: [
+              Expanded(flex: 16, child: Text('Levels', textAlign: TextAlign.center, style: headerStyle)),
+              Expanded(flex: 14, child: Text('EXP', textAlign: TextAlign.center, style: headerStyle)),
+              Expanded(flex: 12, child: Text('Admins', textAlign: TextAlign.center, style: headerStyle)),
+              Expanded(flex: 15, child: Text('Recommendation\nCard', textAlign: TextAlign.center, style: headerStyle)),
+              Expanded(flex: 28, child: Text('Voice Room\nBackground', textAlign: TextAlign.center, style: headerStyle)),
+              Expanded(flex: 15, child: Text('Guest\nseat', textAlign: TextAlign.center, style: headerStyle)),
+            ],
+          ),
+        ),
+
+        // Scrollable 10-level rows
+        Flexible(
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (int i = 0; i < _kLevelPerks.length; i++) ...[
+                  Builder(
+                    builder: (_) {
+                      final row = _kLevelPerks[i];
+                      final isCurrent = row.level == _level;
+                      return Container(
+                        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 6.h),
+                        decoration: BoxDecoration(
+                          color: isCurrent
+                              ? const Color(0xFFFF7A45).withValues(alpha: 0.16)
+                              : (i.isOdd
+                                  ? Colors.white.withValues(alpha: 0.025)
+                                  : Colors.transparent),
+                          border: isCurrent
+                              ? Border.all(
+                                  color: const Color(0xFFFF7A45).withValues(alpha: 0.55),
+                                  width: 0.8,
+                                )
+                              : Border(
+                                  bottom: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.05),
+                                    width: 0.5,
+                                  ),
+                                ),
+                          borderRadius: isCurrent ? BorderRadius.circular(6.r) : null,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              flex: 16,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  CachedNetworkImage(
+                                    imageUrl: row.badgeUrl,
+                                    height: 14.h,
+                                    fit: BoxFit.contain,
+                                    fadeInDuration: Duration.zero,
+                                    fadeOutDuration: Duration.zero,
+                                    errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                                  ),
+                                  SizedBox(width: 2.5.w),
+                                  Text(
+                                    '${row.level}',
+                                    style: cellStyle.copyWith(
+                                      color: isCurrent ? const Color(0xFFFFD166) : Colors.white,
+                                      fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              flex: 14,
+                              child: Text(
+                                row.expLabel,
+                                textAlign: TextAlign.center,
+                                style: cellStyle.copyWith(
+                                  color: isCurrent ? const Color(0xFFFFD166) : cellStyle.color,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 12,
+                              child: Text(
+                                '${row.admins}',
+                                textAlign: TextAlign.center,
+                                style: cellStyle,
+                              ),
+                            ),
+                            Expanded(
+                              flex: 15,
+                              child: Text(
+                                '${row.recCards}',
+                                textAlign: TextAlign.center,
+                                style: cellStyle,
+                              ),
+                            ),
+                            Expanded(
+                              flex: 28,
+                              child: Text(
+                                row.background,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: cellStyle.copyWith(
+                                  fontSize: 7.8.sp,
+                                  color: row.background == '-'
+                                      ? Colors.white.withValues(alpha: 0.35)
+                                      : Colors.white.withValues(alpha: 0.90),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 15,
+                              child: Center(
+                                child: Icon(
+                                  row.hasGuestSeat ? Icons.check_rounded : Icons.close_rounded,
+                                  color: row.hasGuestSeat
+                                      ? const Color(0xFF22C55E)
+                                      : const Color(0xFFEF4444),
+                                  size: 13.r,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
+                Padding(
+                  padding: EdgeInsets.only(top: 10.h, bottom: 4.h),
+                  child: Text(
+                    'More Level Privileges to Come',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'SF Pro Rounded',
+                      color: Colors.white.withValues(alpha: 0.42),
+                      fontSize: 8.5.sp,
+                      fontWeight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
