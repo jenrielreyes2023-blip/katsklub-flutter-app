@@ -194,9 +194,12 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
     final avatarFrame = _resolveAvatarFrame();
     final location = _resolveLocation();
     final fullName = _resolveFullName();
+    final gender = (_hydratedProfile?.gender?.trim().isNotEmpty == true)
+        ? _hydratedProfile!.gender
+        : widget.user.gender;
 
-    final coverHeight = 86.h;
-    final avatarRadius = 28.r;
+    final coverHeight = 82.h;
+    final avatarRadius = 26.r;
 
     return Container(
       width: cardWidth,
@@ -262,48 +265,6 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                 ),
               ),
 
-              // Top-left Charm Level Badge
-              Positioned(
-                top: 8.h,
-                left: 8.w,
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(12.r),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      width: 0.7,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Image.asset(
-                        widget.user.charmBadgeAsset,
-                        height: 14.h,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Icon(
-                          Icons.auto_awesome_rounded,
-                          color: const Color(0xFFFFD166),
-                          size: 11.r,
-                        ),
-                      ),
-                      SizedBox(width: 3.w),
-                      Text(
-                        'Lv.${widget.user.charmLevel}',
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: Colors.white.withValues(alpha: 0.92),
-                          fontSize: 9.sp,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
               // Top-right Manage (optional) & Close buttons
               Positioned(
                 top: 8.h,
@@ -328,144 +289,132 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                   ],
                 ),
               ),
-
-              // Overlapping Avatar
-              Positioned(
-                top: coverHeight - avatarRadius - 3.h,
-                child: GestureDetector(
-                  onTap: _openFullProfile,
-                  child: Container(
-                    padding: EdgeInsets.all(2.5.r),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: const Color(0xFF141620),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.45),
-                          blurRadius: 10,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: UserAvatarWithFrame(
-                      avatarUrl: avatarUrl,
-                      avatarFrame: avatarFrame,
-                      radius: avatarRadius,
-                      preserveLayoutFootprint: true,
-                      border: Border.all(
-                        color: widget.isRoomOwner
-                            ? const Color(0xFFFFB800)
-                            : Colors.white.withValues(alpha: 0.25),
-                        width: widget.isRoomOwner ? 1.8 : 1.4,
-                      ),
-                      initials: fullName.isNotEmpty ? fullName[0].toUpperCase() : '?',
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
 
-          SizedBox(height: avatarRadius + 6.h),
-
-          // Name + Owner / Admin Badge
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14.w),
-            child: GestureDetector(
-              onTap: _openFullProfile,
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 5.w,
-                runSpacing: 3.h,
+          // Left-aligned Avatar + Right Info Column (Name + Gender + Owner/Admin tag -> Charm Level -> Place)
+          Transform.translate(
+            offset: Offset(0, -18.h),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12.w),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    fullName,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      color: Colors.white,
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.2,
+                  GestureDetector(
+                    onTap: _openFullProfile,
+                    child: Container(
+                      padding: EdgeInsets.all(2.2.r),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF141620),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: UserAvatarWithFrame(
+                        avatarUrl: avatarUrl,
+                        avatarFrame: avatarFrame,
+                        radius: avatarRadius,
+                        preserveLayoutFootprint: true,
+                        border: Border.all(
+                          color: widget.isRoomOwner
+                              ? const Color(0xFFFFB800)
+                              : Colors.white.withValues(alpha: 0.25),
+                          width: widget.isRoomOwner ? 1.6 : 1.2,
+                        ),
+                        initials: fullName.isNotEmpty ? fullName[0].toUpperCase() : '?',
+                      ),
                     ),
                   ),
-                  if (widget.isRoomOwner)
-                    _buildRoleBadge(
-                      label: 'Owner',
-                      icon: Icons.workspace_premium_rounded,
-                      gradient: const [Color(0xFFFFD166), Color(0xFFF59E0B)],
-                      textColor: const Color(0xFF2B1800),
-                    )
-                  else if (widget.isRoomAdmin)
-                    _buildRoleBadge(
-                      label: 'Admin',
-                      icon: Icons.shield_rounded,
-                      gradient: const [Color(0xFF38BDF8), Color(0xFF2563EB)],
-                      textColor: Colors.white,
+                  SizedBox(width: 10.w),
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _openFullProfile,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Row 1: Name + Gender + Owner/Admin pill (same style as chat bubble)
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  fullName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: Colors.white,
+                                    fontSize: 13.5.sp,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                              ),
+                              _buildGenderBadge(gender),
+                              if (widget.isRoomOwner) ...[
+                                SizedBox(width: 4.w),
+                                _buildRolePill('Owner', const Color(0xFFEAB308)),
+                              ] else if (widget.isRoomAdmin) ...[
+                                SizedBox(width: 4.w),
+                                _buildRolePill('Admin', const Color(0xFF38BDF8)),
+                              ],
+                            ],
+                          ),
+
+                          // Row 2: Charm Level badge directly below Name
+                          SizedBox(height: 4.h),
+                          Image.asset(
+                            widget.user.charmBadgeAsset,
+                            height: 13.h,
+                            cacheHeight: 39,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                          ),
+
+                          // Row 3: Place / Location directly below Charm Level
+                          SizedBox(height: 4.h),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.location_on_rounded,
+                                size: 11.r,
+                                color: location.isNotEmpty
+                                    ? const Color(0xFFFF6B9D)
+                                    : Colors.white.withValues(alpha: 0.4),
+                              ),
+                              SizedBox(width: 2.5.w),
+                              Flexible(
+                                child: Text(
+                                  location.isNotEmpty ? location : 'Region not set',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: location.isNotEmpty
+                                        ? Colors.white.withValues(alpha: 0.80)
+                                        : Colors.white.withValues(alpha: 0.42),
+                                    fontSize: 10.sp,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
+                  ),
                 ],
               ),
             ),
           ),
-
-          if (widget.user.username.isNotEmpty) ...[
-            SizedBox(height: 1.5.h),
-            Text(
-              '@${widget.user.username}',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.50),
-                fontSize: 10.5.sp,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-
-          // Region / Location Row
-          SizedBox(height: 6.h),
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.5.h),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(12.r),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.08),
-                width: 0.7,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.location_on_rounded,
-                  size: 11.r,
-                  color: location.isNotEmpty
-                      ? const Color(0xFFFF6B9D)
-                      : Colors.white.withValues(alpha: 0.4),
-                ),
-                SizedBox(width: 3.w),
-                Flexible(
-                  child: Text(
-                    location.isNotEmpty ? location : 'Region not set',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      color: location.isNotEmpty
-                          ? Colors.white.withValues(alpha: 0.86)
-                          : Colors.white.withValues(alpha: 0.42),
-                      fontSize: 10.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          SizedBox(height: 12.h),
 
           // Divider
           Divider(
@@ -526,41 +475,44 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
     );
   }
 
-  Widget _buildRoleBadge({
-    required String label,
-    required IconData icon,
-    required List<Color> gradient,
-    required Color textColor,
-  }) {
+  Widget _buildRolePill(String label, Color bgColor) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 5.5.w, vertical: 1.5.h),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: gradient),
-        borderRadius: BorderRadius.circular(8.r),
-        boxShadow: [
-          BoxShadow(
-            color: gradient.last.withValues(alpha: 0.35),
-            blurRadius: 5,
-            offset: const Offset(0, 1.5),
-          ),
-        ],
+        color: bgColor,
+        borderRadius: BorderRadius.circular(999.r),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 9.5.r, color: textColor),
-          SizedBox(width: 2.5.w),
-          Text(
-            label,
-            style: TextStyle(
-              fontFamily: 'SF Pro Rounded',
-              color: textColor,
-              fontSize: 8.5.sp,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.15,
-            ),
-          ),
-        ],
+      child: Text(
+        label,
+        style: TextStyle(
+          fontFamily: 'SF Pro Rounded',
+          color: Colors.white,
+          fontSize: 8.5.sp,
+          fontWeight: FontWeight.w400,
+          height: 1.0,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGenderBadge(String? gender) {
+    final g = (gender ?? '').trim().toLowerCase();
+    final isMale = g == 'male' || g == 'm' || g == 'boy' || g == 'lalaki';
+    final isFemale = g == 'female' || g == 'f' || g == 'girl' || g == 'babae';
+    if (!isMale && !isFemale) return const SizedBox.shrink();
+
+    final color = isMale ? const Color(0xFF60A5FA) : const Color(0xFFF472B6);
+    return Container(
+      margin: EdgeInsets.only(left: 4.w),
+      padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 1.5.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(6.r),
+      ),
+      child: Icon(
+        isMale ? Icons.male_rounded : Icons.female_rounded,
+        color: color,
+        size: 10.5.r,
       ),
     );
   }
