@@ -22,6 +22,7 @@ class VoiceRoomInfoSheet extends StatefulWidget {
     required this.onOpenOptions,
     required this.onOpenMembers,
     required this.onOpenFans,
+    required this.onOpenLevelPage,
   });
 
   final BuildContext parentContext;
@@ -30,6 +31,7 @@ class VoiceRoomInfoSheet extends StatefulWidget {
   final void Function(VoiceRoom liveRoom) onOpenOptions;
   final void Function(VoiceRoom liveRoom) onOpenMembers;
   final void Function(VoiceRoom liveRoom) onOpenFans;
+  final void Function(VoiceRoom liveRoom) onOpenLevelPage;
 
   static Future<void> show(
     BuildContext context, {
@@ -38,6 +40,7 @@ class VoiceRoomInfoSheet extends StatefulWidget {
     required void Function(VoiceRoom liveRoom) onOpenOptions,
     required void Function(VoiceRoom liveRoom) onOpenMembers,
     required void Function(VoiceRoom liveRoom) onOpenFans,
+    required void Function(VoiceRoom liveRoom) onOpenLevelPage,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -52,6 +55,7 @@ class VoiceRoomInfoSheet extends StatefulWidget {
         onOpenOptions: onOpenOptions,
         onOpenMembers: onOpenMembers,
         onOpenFans: onOpenFans,
+        onOpenLevelPage: onOpenLevelPage,
       ),
     );
   }
@@ -479,76 +483,94 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                   ),
                                 ),
                                 SizedBox(width: 10.w),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.center,
-                                      children: [
-                                        CachedNetworkImage(
-                                          imageUrl: badgeUrl,
-                                          width: 30.w,
-                                          height: 30.w,
-                                          fit: BoxFit.contain,
-                                          fadeInDuration: Duration.zero,
-                                          fadeOutDuration: Duration.zero,
-                                          placeholder: (_, __) =>
-                                              _buildFallbackLevelBadge(
-                                                  effectiveLevel),
-                                          errorWidget: (_, __, ___) =>
-                                              _buildFallbackLevelBadge(
-                                                  effectiveLevel),
-                                        ),
-                                        SizedBox(width: 5.w),
-                                        Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Text(
-                                              'Exp Today',
-                                              style: TextStyle(
-                                                color: const Color(0xFF9CA3AF),
-                                                fontSize: 9.sp,
-                                                fontWeight: FontWeight.w400,
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    HapticFeedback.lightImpact();
+                                    Navigator.of(sheetCtx).pop();
+                                    widget.onOpenLevelPage(liveRoom);
+                                  },
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          CachedNetworkImage(
+                                            imageUrl: badgeUrl,
+                                            width: 30.w,
+                                            height: 30.w,
+                                            fit: BoxFit.contain,
+                                            fadeInDuration: Duration.zero,
+                                            fadeOutDuration: Duration.zero,
+                                            placeholder: (_, __) =>
+                                                _buildFallbackLevelBadge(
+                                                    effectiveLevel),
+                                            errorWidget: (_, __, ___) =>
+                                                _buildFallbackLevelBadge(
+                                                    effectiveLevel),
+                                          ),
+                                          SizedBox(width: 5.w),
+                                          Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    'Exp Today',
+                                                    style: TextStyle(
+                                                      color: const Color(0xFF9CA3AF),
+                                                      fontSize: 9.sp,
+                                                      fontWeight: FontWeight.w400,
+                                                    ),
+                                                  ),
+                                                  Icon(
+                                                    Icons.chevron_right_rounded,
+                                                    size: 11.sp,
+                                                    color: const Color(0xFF9CA3AF),
+                                                  ),
+                                                ],
                                               ),
-                                            ),
-                                            Text(
-                                              _loadingLevel
-                                                  ? '...'
-                                                  : '$_dailyTotalExp',
-                                              style: TextStyle(
-                                                color: const Color(0xFF111827),
-                                                fontSize: 11.sp,
-                                                fontWeight: FontWeight.w500,
+                                              Text(
+                                                _loadingLevel
+                                                    ? '...'
+                                                    : '$_dailyTotalExp',
+                                                style: TextStyle(
+                                                  color: const Color(0xFF111827),
+                                                  fontSize: 11.sp,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
                                               ),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    SizedBox(height: 4.h),
-                                    // Thin daily EXP progress bar
-                                    SizedBox(
-                                      width: 92.w,
-                                      height: 3.h,
-                                      child: ClipRRect(
-                                        borderRadius:
-                                            BorderRadius.circular(1.5.r),
-                                        child: LinearProgressIndicator(
-                                          value: progress,
-                                          backgroundColor:
-                                              const Color(0xFFE5E7EB),
-                                          valueColor:
-                                              const AlwaysStoppedAnimation<
-                                                  Color>(Color(0xFFF59E0B)),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                      SizedBox(height: 4.h),
+                                      // Thin daily EXP progress bar
+                                      SizedBox(
+                                        width: 92.w,
+                                        height: 3.h,
+                                        child: ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(1.5.r),
+                                          child: LinearProgressIndicator(
+                                            value: progress,
+                                            backgroundColor:
+                                                const Color(0xFFE5E7EB),
+                                            valueColor:
+                                                const AlwaysStoppedAnimation<
+                                                    Color>(Color(0xFFF59E0B)),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
