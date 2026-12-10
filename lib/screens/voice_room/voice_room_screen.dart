@@ -748,7 +748,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   void _showChatInputSheet() {
     final controller = VoiceRoomController();
     final room = controller.currentRoom;
-    final myId = controller.currentUser?.id;
+    final myId = int.tryParse(controller.currentUser?.id ?? '');
     final isStaff = room != null &&
         (controller.isHost || room.isUserHostOrAdmin(myId));
 
@@ -3205,7 +3205,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                         child: Builder(
                           builder: (_) {
                             final isStaff = controller.isHost ||
-                                room.isUserHostOrAdmin(controller.currentUser?.id);
+                                room.isUserHostOrAdmin(
+                                  int.tryParse(controller.currentUser?.id ?? ''),
+                                );
                             final chatDisabled = room.banTextChat && !isStaff;
                             return GestureDetector(
                               onTap: () {
