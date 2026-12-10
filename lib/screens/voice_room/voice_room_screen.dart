@@ -28,6 +28,7 @@ import '../../widgets/smooth_bottom_sheet.dart';
 import '../../widgets/smooth_top_sheet.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
+import '../../widgets/voice_room_info_sheet.dart';
 import '../../widgets/voice_room_music_sheet.dart';
 import '../../widgets/voice_room_profile_card.dart';
 import '../../widgets/voice_seat_widget.dart';
@@ -845,6 +846,23 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
           ),
         ],
       ),
+    );
+  }
+
+  void _showRoomInfoSheet(
+    BuildContext context,
+    VoiceRoom room,
+    VoiceRoomController controller,
+  ) {
+    VoiceRoomInfoSheet.show(
+      context,
+      room: room,
+      controller: controller,
+      onOpenOptions: (liveRoom) => _showRoomOptions(context, liveRoom, controller),
+      onOpenMembers: (liveRoom) =>
+          _showAudienceListSheet(context, liveRoom, controller, initialTabIndex: 0),
+      onOpenFans: (liveRoom) =>
+          _showAudienceListSheet(context, liveRoom, controller, initialTabIndex: 2),
     );
   }
 
@@ -2054,14 +2072,21 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Text(
-                                          room.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 9.sp,
-                                            fontWeight: FontWeight.w700,
+                                        GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () {
+                                            HapticFeedback.lightImpact();
+                                            _showRoomInfoSheet(context, room, controller);
+                                          },
+                                          child: Text(
+                                            room.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9.sp,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
                                         ),
                                         GestureDetector(
