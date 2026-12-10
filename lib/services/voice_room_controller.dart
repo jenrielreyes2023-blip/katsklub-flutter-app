@@ -2048,11 +2048,9 @@ class VoiceRoomController extends ChangeNotifier {
     // Play immediately on sender's screen for zero-latency instant feedback
     _playGiftAnimation(gift, sender, receiver);
 
-    // Optimistically update sender's Room Guard points ONLY for Gold gifts (100+ coins per unit)
-    if (gift.coins >= 100) {
-      final optimisticCharm = (totalCost / 5).floor().clamp(1, 999999);
-      _applyOptimisticGuard(sender, optimisticCharm);
-    }
+    // Optimistically update sender's Room Guard points immediately for any gift
+    final optimisticCharm = (totalCost / 5).floor().clamp(1, 999999);
+    _applyOptimisticGuard(sender, optimisticCharm);
 
     // Add gift bubble to public room chat unless sent privately
     if (!isPrivate) {

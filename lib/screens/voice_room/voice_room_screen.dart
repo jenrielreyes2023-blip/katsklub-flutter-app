@@ -4236,7 +4236,6 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                       SizedBox(width: 16.w),
                       _buildTabItem(
                         label: 'Guard',
-                        count: liveRoom.guards.isNotEmpty ? liveRoom.guards.length : null,
                         index: 1,
                         accentColor: accentColor,
                       ),
@@ -4744,7 +4743,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
               : (guards.isEmpty
                   ? Center(
                       child: Text(
-                        'No Room Guards yet. Send a Gold gift (100+ coins) to join!',
+                        'No Room Guards yet. Send a gift to be #1!',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
