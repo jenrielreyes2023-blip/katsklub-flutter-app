@@ -142,8 +142,7 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
       onSendGift: () => VoiceRoomGiftSheet.show(
         context,
         room: liveRoom,
-        controller: widget.controller,
-        initialRecipient: admin,
+        initialReceiver: admin,
       ),
     );
   }
