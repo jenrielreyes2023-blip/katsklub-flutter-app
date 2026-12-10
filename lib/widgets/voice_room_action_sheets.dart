@@ -1,0 +1,524 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:zego_express_engine/zego_express_engine.dart';
+import '../models/voice_room.dart';
+import '../services/voice_room_controller.dart';
+import '../services/zego_voice_service.dart';
+import 'custom_icons.dart';
+import 'smooth_bottom_sheet.dart';
+
+/// Isolated bottom sheets for Voice Room chat input, quick reactions, voice effects, and exit menu.
+class VoiceRoomActionSheets {
+  static void showChatInput(
+    BuildContext context, {
+    required TextEditingController textController,
+    required VoidCallback onPickImage,
+    required VoidCallback onPickGif,
+  }) {
+    final controller = VoiceRoomController();
+    final room = controller.currentRoom;
+    final myId = int.tryParse(controller.currentUser?.id ?? '');
+    final isStaff = room != null &&
+        (controller.isHost || room.isUserHostOrAdmin(myId));
+
+    if (room != null && room.banTextChat && !isStaff) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Text chatting is currently disabled in this room'),
+          duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final hideImages = room != null && room.noImages && !isStaff;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF101012),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+      ),
+      builder: (ctx) {
+        bool hasText = textController.text.trim().isNotEmpty;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 10.w,
+                right: 10.w,
+                top: 10.h,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 10.h,
+              ),
+              child: Row(
+                children: [
+                  if (!hideImages) ...[
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.pop(ctx);
+                        onPickImage();
+                      },
+                      child: Container(
+                        width: 32.r,
+                        height: 32.r,
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.image_outlined,
+                          color: Colors.white70,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 4.w),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.pop(ctx);
+                        onPickGif();
+                      },
+                      child: Container(
+                        width: 32.r,
+                        height: 32.r,
+                        alignment: Alignment.center,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 4.w,
+                            vertical: 2.h,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.white54, width: 1.2),
+                            borderRadius: BorderRadius.circular(4.r),
+                          ),
+                          child: Text(
+                            'GIF',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.sp,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 6.w),
+                  ],
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E1E20),
+                        borderRadius: BorderRadius.circular(20.r),
+                        border: Border.all(
+                          color: const Color(0xFF2C2C2E),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: TextField(
+                        controller: textController,
+                        autofocus: true,
+                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                        onChanged: (val) {
+                          final currentHasText = val.trim().isNotEmpty;
+                          if (currentHasText != hasText) {
+                            setSheetState(() {
+                              hasText = currentHasText;
+                            });
+                          }
+                        },
+                        decoration: InputDecoration(
+                          hintText: 'Type message...',
+                          hintStyle: const TextStyle(
+                            color: Colors.white38,
+                            fontSize: 13,
+                          ),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 14.w,
+                            vertical: 8.h,
+                          ),
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
+                        onSubmitted: (val) {
+                          if (val.trim().isNotEmpty) {
+                            VoiceRoomController().sendChatMessage(val);
+                            textController.clear();
+                            Navigator.pop(ctx);
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                  if (hasText) ...[
+                    SizedBox(width: 8.w),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        final val = textController.text;
+                        if (val.trim().isNotEmpty) {
+                          VoiceRoomController().sendChatMessage(val);
+                          textController.clear();
+                          Navigator.pop(ctx);
+                        }
+                      },
+                      child: Container(
+                        width: 32.r,
+                        height: 32.r,
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFFFF8A50), Color(0xFFFF5722)],
+                          ),
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.arrow_upward_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  static void showQuickEmoji(BuildContext context) {
+    const emojis = [
+      '❤️', '🔥', '👏', '😂', '🎉', '✨',
+      '💯', '👍', '😍', '🤩', '🌸', '🍕',
+    ];
+    KatsBottomSheet.showCustom(
+      context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(left: 4.w, bottom: 10.h),
+            child: Text(
+              'Quick Reactions',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: Colors.white,
+                fontSize: 14.sp,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
+              ),
+            ),
+          ),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14.r),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                color: Color(0xFF1E1E20),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
+                child: Center(
+                  child: Wrap(
+                    spacing: 12.w,
+                    runSpacing: 12.h,
+                    children: emojis.map((e) {
+                      return GestureDetector(
+                        onTap: () {
+                          Navigator.pop(context);
+                          VoiceRoomController().sendChatMessage(e);
+                        },
+                        child: Container(
+                          width: 44.r,
+                          height: 44.r,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(22.r),
+                            border: Border.all(
+                              color: const Color(0xFF2C2C2E),
+                              width: 0.5,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            e,
+                            style: TextStyle(fontSize: 22.sp),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static void showVoiceEffects(BuildContext context) {
+    Widget effectChip(String label, VoidCallback onTap) {
+      return GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12.r),
+            border: Border.all(
+              color: const Color(0xFF2C2C2E),
+              width: 0.8,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'SF Pro Rounded',
+              color: Colors.white,
+              fontSize: 12.5.sp,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      );
+    }
+
+    KatsBottomSheet.showCustom(
+      context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(left: 4.w, bottom: 10.h),
+            child: Row(
+              children: [
+                CustomIcons.sparkles(color: const Color(0xFFA78BFA), size: 18),
+                SizedBox(width: 8.w),
+                Text(
+                  'Voice Effects & Audio Filter',
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.white,
+                    fontSize: 14.sp,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(14.r),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                color: Color(0xFF1E1E20),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
+                child: Wrap(
+                  spacing: 8.w,
+                  runSpacing: 8.h,
+                  children: [
+                    effectChip('Normal Voice', () {
+                      ZegoVoiceService()
+                          .setVoiceChanger(ZegoVoiceChangerPreset.None);
+                      ZegoVoiceService().setReverb(ZegoReverbPreset.None);
+                      Navigator.pop(context);
+                    }),
+                    effectChip('Chipmunk', () {
+                      ZegoVoiceService()
+                          .setVoiceChanger(ZegoVoiceChangerPreset.MenToChild);
+                      Navigator.pop(context);
+                    }),
+                    effectChip('Robot', () {
+                      ZegoVoiceService()
+                          .setVoiceChanger(ZegoVoiceChangerPreset.OptimusPrime);
+                      Navigator.pop(context);
+                    }),
+                    effectChip('Concert Hall', () {
+                      ZegoVoiceService()
+                          .setReverb(ZegoReverbPreset.ConcertHall);
+                      Navigator.pop(context);
+                    }),
+                    effectChip('KTV Karaoke', () {
+                      ZegoVoiceService().setReverb(ZegoReverbPreset.KTV);
+                      Navigator.pop(context);
+                    }),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static void showExitMenu(
+    BuildContext context, {
+    required VoiceRoom room,
+    required VoiceRoomController controller,
+  }) {
+    final isHost = controller.isHost;
+
+    if (!isHost) {
+      KatsBottomSheet.showMenu(
+        context,
+        title: 'Exit Voice Room',
+        items: [
+          KatsSheetItem(
+            title: 'Minimize Room',
+            subtitle: 'Keep listening in background',
+            icon: Icons.picture_in_picture_alt_rounded,
+            iconColor: const Color(0xFFFF7A45),
+            onTap: () {
+              Navigator.pop(context);
+              controller.minimize();
+              Navigator.of(context).pop();
+            },
+          ),
+          KatsSheetItem(
+            title: 'Leave Room',
+            subtitle: 'Disconnect and exit voice room',
+            icon: Icons.exit_to_app_rounded,
+            isDestructive: true,
+            onTap: () async {
+              Navigator.pop(context);
+              await controller.leaveRoom();
+              if (context.mounted) {
+                Navigator.of(context).pop();
+              }
+            },
+          ),
+        ],
+      );
+      return;
+    }
+
+    final groups = <KatsSheetGroup>[
+      KatsSheetGroup(
+        title: 'ROOM OPTIONS',
+        items: [
+          KatsSheetItem(
+            title: 'Minimize Room',
+            subtitle: 'Keep room playing in background',
+            icon: Icons.picture_in_picture_alt_rounded,
+            iconColor: const Color(0xFFFF7A45),
+            onTap: () {
+              Navigator.pop(context);
+              controller.minimize();
+              Navigator.of(context).pop();
+            },
+          ),
+          KatsSheetItem(
+            title: 'Leave Room',
+            subtitle: 'Leave without closing room for others',
+            icon: Icons.exit_to_app_rounded,
+            isDestructive: true,
+            onTap: () async {
+              Navigator.pop(context);
+              await controller.leaveRoom();
+              if (context.mounted) {
+                Navigator.of(context).pop();
+              }
+            },
+          ),
+        ],
+      ),
+      if (!room.isPermanent)
+        KatsSheetGroup(
+          title: 'HOST DISSOLVE',
+          items: [
+            KatsSheetItem(
+              title: 'Dissolve Room',
+              subtitle: 'End party and disconnect all members',
+              icon: Icons.delete_sweep_rounded,
+              isDestructive: true,
+              onTap: () async {
+                Navigator.pop(context);
+                final confirm = await showDialog<bool>(
+                  context: context,
+                  builder: (dCtx) => AlertDialog(
+                    backgroundColor: const Color(0xFF101012),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16.r),
+                      side: const BorderSide(color: Color(0xFF2C2C2E)),
+                    ),
+                    title: Row(
+                      children: [
+                        const Icon(
+                          Icons.delete_sweep_rounded,
+                          color: Color(0xFFED4956),
+                          size: 20,
+                        ),
+                        SizedBox(width: 8.w),
+                        const Text(
+                          'Dissolve Room?',
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    content: Text(
+                      'Are you sure you want to dissolve "${room.title}"?\n\nAll participants will be disconnected and the room will be closed permanently.',
+                      style: const TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: Color(0xFF8E8E93),
+                        height: 1.3,
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dCtx, false),
+                        child: const Text(
+                          'Cancel',
+                          style: TextStyle(color: Color(0xFF8E8E93)),
+                        ),
+                      ),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(dCtx, true),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFED4956),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8.r),
+                          ),
+                        ),
+                        child: const Text('Dissolve'),
+                      ),
+                    ],
+                  ),
+                );
+
+                if (confirm == true) {
+                  await controller.dissolveRoom(room.id);
+                  if (context.mounted) {
+                    Navigator.of(context).pop();
+                  }
+                }
+              },
+            ),
+          ],
+        ),
+    ];
+
+    KatsBottomSheet.showGroupedMenu(
+      context,
+      title: 'Exit Voice Room',
+      groups: groups,
+    );
+  }
+}
