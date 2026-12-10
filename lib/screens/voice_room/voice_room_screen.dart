@@ -2138,6 +2138,18 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             isHost: true,
                             isAway: controller.isHostInRoom != true,
                             onTap: () {
+                              // When the owner is out/away, tapping their seat opens their full profile directly
+                              if (controller.isHostInRoom != true) {
+                                final hostUsername = room.host.username.trim();
+                                if (hostUsername.isNotEmpty) {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => UserProfileScreen(username: hostUsername),
+                                    ),
+                                  );
+                                }
+                                return;
+                              }
                               VoiceRoomProfileCard.show(
                                 context,
                                 user: room.host,
