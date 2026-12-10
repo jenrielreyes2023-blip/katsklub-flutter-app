@@ -4801,6 +4801,63 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     );
   }
 
+  static const String _kCrownGoldUrl =
+      'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/icons/crown-gold-flat.webp';
+  static const String _kCrownSilverUrl =
+      'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/icons/crown-silver-flat.webp';
+  static const String _kCrownBronzeUrl =
+      'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/icons/crown-bronze-flat.webp';
+
+  Widget _buildGuardRankBadge(int? rank) {
+    if (rank != null && rank >= 1 && rank <= 3) {
+      final url = rank == 1
+          ? _kCrownGoldUrl
+          : (rank == 2 ? _kCrownSilverUrl : _kCrownBronzeUrl);
+      final fallbackColor = rank == 1
+          ? const Color(0xFFFFD166)
+          : (rank == 2 ? const Color(0xFFCBD5E1) : const Color(0xFFF59E0B));
+      return SizedBox(
+        width: 20.w,
+        child: Center(
+          child: CachedNetworkImage(
+            imageUrl: url,
+            width: 18.r,
+            height: 18.r,
+            memCacheWidth: 54,
+            memCacheHeight: 54,
+            fadeInDuration: Duration.zero,
+            fadeOutDuration: Duration.zero,
+            fit: BoxFit.contain,
+            errorWidget: (_, __, ___) => Text(
+              '$rank',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: fallbackColor,
+                fontSize: 10.5.sp,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: 20.w,
+      child: Text(
+        rank != null ? '$rank' : '-',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontFamily: 'SF Pro Rounded',
+          color: _secondaryText,
+          fontSize: 10.5.sp,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
   Widget _buildGuardTab(
     BuildContext sheetCtx,
     VoiceRoom liveRoom,
@@ -4930,19 +4987,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                               padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
                               child: Row(
                                 children: [
-                                  SizedBox(
-                                    width: 20.w,
-                                    child: Text(
-                                      '$rank',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontFamily: 'SF Pro Rounded',
-                                        color: rankColor,
-                                        fontSize: 10.5.sp,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
+                                  _buildGuardRankBadge(rank),
                                   SizedBox(width: 6.w),
                                   _buildFastAvatar(u),
                                   SizedBox(width: 10.w),
@@ -5036,25 +5081,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
             ),
             child: Row(
               children: [
-                SizedBox(
-                  width: 20.w,
-                  child: Text(
-                    myRank != null ? '$myRank' : '-',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      color: myRank == 1
-                          ? const Color(0xFFFFD166)
-                          : (myRank == 2
-                              ? const Color(0xFFCBD5E1)
-                              : (myRank == 3
-                                  ? const Color(0xFFF59E0B)
-                                  : _secondaryText)),
-                      fontSize: 10.5.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+                _buildGuardRankBadge(myRank),
                 SizedBox(width: 6.w),
                 _buildFastAvatar(myRoomUser),
                 SizedBox(width: 10.w),
