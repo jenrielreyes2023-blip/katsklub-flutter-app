@@ -4473,10 +4473,14 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                     ),
                   ),
                 )
-              : ListView.separated(
+              : ListView.builder(
                   padding: EdgeInsets.zero,
+                  itemExtent: 52.h,
+                  cacheExtent: 260.h,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
                   itemCount: visibleMembers.length,
-                  separatorBuilder: (_, __) => SizedBox(height: 5.h),
                   itemBuilder: (_, index) {
                 final entry = visibleMembers[index];
                 final u = entry.user;
@@ -4576,6 +4580,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                     Image.asset(
                                       u.charmBadgeAsset,
                                       height: 12.h,
+                                      cacheHeight: 36,
                                       fit: BoxFit.contain,
                                       errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                                     ),
@@ -4753,10 +4758,14 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                         ),
                       ),
                     )
-                  : ListView.separated(
+                  : ListView.builder(
                       padding: EdgeInsets.zero,
+                      itemExtent: 52.h,
+                      cacheExtent: 260.h,
+                      physics: const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
                       itemCount: guards.length,
-                      separatorBuilder: (_, __) => SizedBox(height: 5.h),
                       itemBuilder: (_, index) {
                         final guard = guards[index];
                         final u = guard.user;
@@ -4957,85 +4966,134 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
       );
     }
 
-    return ListView.separated(
+    final avatarSize = 36.r;
+    return ListView.builder(
       padding: EdgeInsets.zero,
+      itemExtent: 52.h,
+      cacheExtent: 300.h,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       itemCount: fans.length,
-      separatorBuilder: (_, __) => SizedBox(height: 5.h),
       itemBuilder: (_, index) {
         final u = fans[index];
         final showCharmBadge =
             u.charmPoints > 0 || (u.explicitCharmLevel != null && u.explicitCharmLevel! > 0);
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => _openUserProfile(sheetCtx, u),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
-            child: Row(
-              children: [
-                UserAvatarWithFrame(
-                  avatarUrl: u.avatarUrl,
-                  avatarFrame: u.avatarFrame,
-                  radius: 18.r,
-                  preserveLayoutFootprint: true,
-                  initials: u.fullName.isNotEmpty
-                      ? u.fullName[0].toUpperCase()
-                      : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
-                ),
-                SizedBox(width: 10.w),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
+        final initial = u.fullName.isNotEmpty
+            ? u.fullName[0].toUpperCase()
+            : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?');
+        return RepaintBoundary(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openUserProfile(sheetCtx, u),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
+              child: Row(
+                children: [
+                  ClipOval(
+                    child: u.avatarUrl.trim().isNotEmpty
+                        ? CachedNetworkImage(
+                            imageUrl: ApiConfig.assetUrl(u.avatarUrl.trim()),
+                            width: avatarSize,
+                            height: avatarSize,
+                            memCacheWidth: 108,
+                            memCacheHeight: 108,
+                            fadeInDuration: Duration.zero,
+                            fadeOutDuration: Duration.zero,
+                            fit: BoxFit.cover,
+                            placeholder: (_, __) => Container(
+                              width: avatarSize,
+                              height: avatarSize,
+                              color: const Color(0xFF222226),
+                            ),
+                            errorWidget: (_, __, ___) => Container(
+                              width: avatarSize,
+                              height: avatarSize,
+                              color: const Color(0xFF2C2C32),
+                              alignment: Alignment.center,
+                              child: Text(
+                                initial,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          )
+                        : Container(
+                            width: avatarSize,
+                            height: avatarSize,
+                            color: const Color(0xFF2C2C32),
+                            alignment: Alignment.center,
                             child: Text(
-                              u.fullName.isNotEmpty ? u.fullName : u.username,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              initial,
                               style: TextStyle(
-                                fontFamily: 'SF Pro Rounded',
                                 color: Colors.white,
                                 fontSize: 12.sp,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                          _buildGenderBadge(u.gender),
-                        ],
-                      ),
-                      SizedBox(height: 2.5.h),
-                      Row(
-                        children: [
-                          if (showCharmBadge) ...[
-                            Image.asset(
-                              u.charmBadgeAsset,
-                              height: 12.h,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                            ),
-                            SizedBox(width: 4.w),
-                          ],
-                          Flexible(
-                            child: Text(
-                              '@${u.username}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: 'SF Pro Rounded',
-                                color: _secondaryText,
-                                fontSize: 9.5.sp,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
                   ),
-                ),
-              ],
+                  SizedBox(width: 10.w),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                u.fullName.isNotEmpty ? u.fullName : u.username,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: Colors.white,
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            _buildGenderBadge(u.gender),
+                          ],
+                        ),
+                        SizedBox(height: 2.5.h),
+                        Row(
+                          children: [
+                            if (showCharmBadge) ...[
+                              Image.asset(
+                                u.charmBadgeAsset,
+                                height: 12.h,
+                                cacheHeight: 36,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                              ),
+                              SizedBox(width: 4.w),
+                            ],
+                            Flexible(
+                              child: Text(
+                                '@${u.username}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: _secondaryText,
+                                  fontSize: 9.5.sp,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
