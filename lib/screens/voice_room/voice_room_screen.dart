@@ -4487,23 +4487,16 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                 final showCharmBadge =
                     u.charmPoints > 0 || (u.explicitCharmLevel != null && u.explicitCharmLevel! > 0);
 
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _openUserProfile(sheetCtx, u),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
-                    child: Row(
-                      children: [
-                        UserAvatarWithFrame(
-                          avatarUrl: u.avatarUrl,
-                          avatarFrame: u.avatarFrame,
-                          radius: 18.r,
-                          preserveLayoutFootprint: true,
-                          initials: u.fullName.isNotEmpty
-                              ? u.fullName[0].toUpperCase()
-                              : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
-                        ),
-                        SizedBox(width: 10.w),
+                return RepaintBoundary(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _openUserProfile(sheetCtx, u),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
+                      child: Row(
+                        children: [
+                          _buildFastAvatar(u),
+                          SizedBox(width: 10.w),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4607,11 +4600,65 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                       ],
                     ),
                   ),
+                ),
                 );
               },
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildFastAvatar(VoiceRoomUser u) {
+    final avatarSize = 36.r;
+    final initial = u.fullName.isNotEmpty
+        ? u.fullName[0].toUpperCase()
+        : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?');
+    return ClipOval(
+      child: u.avatarUrl.trim().isNotEmpty
+          ? CachedNetworkImage(
+              imageUrl: ApiConfig.assetUrl(u.avatarUrl.trim()),
+              width: avatarSize,
+              height: avatarSize,
+              memCacheWidth: 108,
+              memCacheHeight: 108,
+              fadeInDuration: Duration.zero,
+              fadeOutDuration: Duration.zero,
+              fit: BoxFit.cover,
+              placeholder: (_, __) => Container(
+                width: avatarSize,
+                height: avatarSize,
+                color: const Color(0xFF222226),
+              ),
+              errorWidget: (_, __, ___) => Container(
+                width: avatarSize,
+                height: avatarSize,
+                color: const Color(0xFF2C2C32),
+                alignment: Alignment.center,
+                child: Text(
+                  initial,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.sp,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            )
+          : Container(
+              width: avatarSize,
+              height: avatarSize,
+              color: const Color(0xFF2C2C32),
+              alignment: Alignment.center,
+              child: Text(
+                initial,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
     );
   }
 
@@ -4776,37 +4823,30 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                 ? const Color(0xFFCBD5E1)
                                 : (rank == 3 ? const Color(0xFFF59E0B) : _secondaryText));
 
-                        return GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _openUserProfile(sheetCtx, u),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 20.w,
-                                  child: Text(
-                                    '$rank',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontFamily: 'SF Pro Rounded',
-                                      color: rankColor,
-                                      fontSize: 10.5.sp,
-                                      fontWeight: FontWeight.w600,
+                        return RepaintBoundary(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _openUserProfile(sheetCtx, u),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: 20.w,
+                                    child: Text(
+                                      '$rank',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontFamily: 'SF Pro Rounded',
+                                        color: rankColor,
+                                        fontSize: 10.5.sp,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                SizedBox(width: 6.w),
-                                UserAvatarWithFrame(
-                                  avatarUrl: u.avatarUrl,
-                                  avatarFrame: u.avatarFrame,
-                                  radius: 18.r,
-                                  preserveLayoutFootprint: true,
-                                  initials: u.fullName.isNotEmpty
-                                      ? u.fullName[0].toUpperCase()
-                                      : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?'),
-                                ),
-                                SizedBox(width: 10.w),
+                                  SizedBox(width: 6.w),
+                                  _buildFastAvatar(u),
+                                  SizedBox(width: 10.w),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -4869,7 +4909,8 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                               ],
                             ),
                           ),
-                        );
+                        ),
+                      );
                       },
                     )),
         ),
@@ -4966,7 +5007,6 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
       );
     }
 
-    final avatarSize = 36.r;
     return ListView.builder(
       padding: EdgeInsets.zero,
       itemExtent: 52.h,
@@ -4979,9 +5019,6 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
         final u = fans[index];
         final showCharmBadge =
             u.charmPoints > 0 || (u.explicitCharmLevel != null && u.explicitCharmLevel! > 0);
-        final initial = u.fullName.isNotEmpty
-            ? u.fullName[0].toUpperCase()
-            : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?');
         return RepaintBoundary(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -4990,52 +5027,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
               padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
               child: Row(
                 children: [
-                  ClipOval(
-                    child: u.avatarUrl.trim().isNotEmpty
-                        ? CachedNetworkImage(
-                            imageUrl: ApiConfig.assetUrl(u.avatarUrl.trim()),
-                            width: avatarSize,
-                            height: avatarSize,
-                            memCacheWidth: 108,
-                            memCacheHeight: 108,
-                            fadeInDuration: Duration.zero,
-                            fadeOutDuration: Duration.zero,
-                            fit: BoxFit.cover,
-                            placeholder: (_, __) => Container(
-                              width: avatarSize,
-                              height: avatarSize,
-                              color: const Color(0xFF222226),
-                            ),
-                            errorWidget: (_, __, ___) => Container(
-                              width: avatarSize,
-                              height: avatarSize,
-                              color: const Color(0xFF2C2C32),
-                              alignment: Alignment.center,
-                              child: Text(
-                                initial,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.sp,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          )
-                        : Container(
-                            width: avatarSize,
-                            height: avatarSize,
-                            color: const Color(0xFF2C2C32),
-                            alignment: Alignment.center,
-                            child: Text(
-                              initial,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.sp,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                  ),
+                  _buildFastAvatar(u),
                   SizedBox(width: 10.w),
                   Expanded(
                     child: Column(
