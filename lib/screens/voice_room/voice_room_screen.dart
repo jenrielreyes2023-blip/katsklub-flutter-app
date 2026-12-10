@@ -668,7 +668,39 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     VoiceRoomController controller,
   ) {
     final topGuards = room.guards.take(3).toList();
-    if (topGuards.isEmpty) return const SizedBox.shrink();
+    if (topGuards.isEmpty) {
+      // No Daily guard yet -> show compact gray [-] mini rectangle matching online count pill
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.lightImpact();
+          _showRoomGuardsSheet(context, room, controller);
+        },
+        child: Padding(
+          padding: EdgeInsets.only(right: 4.w),
+          child: Container(
+            height: 15.r,
+            constraints: BoxConstraints(minWidth: 18.w),
+            padding: EdgeInsets.symmetric(horizontal: 5.w),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(3.5.r),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '-',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: Colors.white.withValues(alpha: 0.85),
+                fontSize: 8.5.sp,
+                fontWeight: FontWeight.w600,
+                height: 1.0,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -4108,12 +4140,12 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     super.initState();
     _selectedTabIndex = widget.initialTabIndex.clamp(0, 2);
     _loadFans();
-    _loadGuardsForPeriod(0);
   }
 
   Future<void> _loadGuardsForPeriod(int periodIndex) async {
     final roomId = (widget.controller.currentRoom ?? widget.initialRoom).id;
-    if (periodIndex == 2) {
+    // Period 0 (Daily) is synced live via liveRoom.guards
+    if (periodIndex == 0) {
       if (mounted) {
         setState(() {
           _periodGuards = null;
@@ -4122,7 +4154,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
       }
       return;
     }
-    final period = periodIndex == 0 ? 'daily' : 'weekly';
+    final period = periodIndex == 1 ? 'weekly' : 'total';
     if (mounted) {
       setState(() => _isLoadingGuards = true);
     }
@@ -4772,7 +4804,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     VoiceRoom liveRoom,
     Color accentColor,
   ) {
-    final guards = _selectedGuardPeriodIndex == 2
+    final guards = _selectedGuardPeriodIndex == 0
         ? liveRoom.guards
         : (_periodGuards ?? const <VoiceRoomGuard>[]);
     final authMe = widget.controller.currentUser;
