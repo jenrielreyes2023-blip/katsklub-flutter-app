@@ -2721,6 +2721,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                           final isFlirt = msg.message.contains('flirted with');
                           final isGift = !isFlirt && msg.message.contains('sent');
                           final isNotice = msg.message.startsWith('Notice:') || msg.sender.username == 'Notice';
+                          final isSettings = msg.message.startsWith('Settings:') || msg.sender.username == 'Settings';
                           final isRegulations = msg.message.contains('strictly forbidden') || msg.message.contains('Regulations');
                           final isHq = msg.message.contains('high quality mode');
                           final isMusic = msg.message.contains('🎵') || msg.message.toLowerCase().contains('queued');
@@ -2741,6 +2742,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             accentColor = const Color(0xFFFFD166);
                             badgePrefix = 'Notice: ';
                             contentText = msg.message.replaceFirst(RegExp(r'^Notice:\s*'), '');
+                          } else if (isSettings) {
+                            accentColor = const Color(0xFFFFD166);
+                            badgePrefix = 'Settings: ';
+                            contentText = msg.message.replaceFirst(RegExp(r'^Settings:\s*'), '');
                           } else if (isRegulations) {
                             accentColor = const Color(0xFFFFD166);
                             badgePrefix = 'System: ';
