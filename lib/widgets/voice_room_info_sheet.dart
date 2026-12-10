@@ -120,6 +120,8 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
     return 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/level-badges/level-$padded.png';
   }
 
+  String _formattedRoomId(VoiceRoom room) => '${10000 + room.id}';
+
   String _firstLetterOf(String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return 'R';
@@ -134,12 +136,12 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
     return '?';
   }
 
-  void _copyRoomCode(String code) {
+  void _copyRoomId(String displayId) {
     HapticFeedback.lightImpact();
-    Clipboard.setData(ClipboardData(text: code));
+    Clipboard.setData(ClipboardData(text: displayId));
     ScaffoldMessenger.of(widget.parentContext).showSnackBar(
       SnackBar(
-        content: Text('Room ID $code copied!'),
+        content: Text('Room ID $displayId copied!'),
         duration: const Duration(seconds: 1),
         behavior: SnackBarBehavior.floating,
       ),
@@ -148,10 +150,9 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
 
   void _shareRoom(VoiceRoom liveRoom) {
     HapticFeedback.lightImpact();
-    final roomCode =
-        liveRoom.roomCode.isNotEmpty ? liveRoom.roomCode : liveRoom.id.toString();
+    final displayId = _formattedRoomId(liveRoom);
     Share.share(
-      'Join "${liveRoom.title}" on KatsKlub Voice Room! Room ID: $roomCode',
+      'Join "${liveRoom.title}" on KatsKlub Voice Room! Room ID: $displayId',
     );
   }
 
@@ -187,8 +188,8 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
         _firstLetterOf(title),
         style: TextStyle(
           color: Colors.white,
-          fontSize: 36.sp,
-          fontWeight: FontWeight.w800,
+          fontSize: 26.sp,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );
@@ -196,23 +197,23 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
 
   Widget _buildFallbackLevelBadge(int level) {
     return Container(
-      width: 38.w,
-      height: 38.w,
+      width: 30.w,
+      height: 30.w,
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(10.r),
+        borderRadius: BorderRadius.circular(8.r),
       ),
       alignment: Alignment.center,
       child: Text(
         'Lv.$level',
         style: TextStyle(
           color: Colors.white,
-          fontSize: 10.sp,
-          fontWeight: FontWeight.w800,
+          fontSize: 8.5.sp,
+          fontWeight: FontWeight.w500,
         ),
       ),
     );
@@ -226,8 +227,8 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        width: 36.w,
-        height: 36.w,
+        width: 32.w,
+        height: 32.w,
         decoration: const BoxDecoration(
           color: Color(0xFFF3F4F6),
           shape: BoxShape.circle,
@@ -235,7 +236,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
         alignment: Alignment.center,
         child: Icon(
           icon,
-          size: 19.sp,
+          size: 16.sp,
           color: const Color(0xFF374151),
         ),
       ),
@@ -258,18 +259,18 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
         isAdmin: !isOwner,
       ),
       child: SizedBox(
-        width: 68.w,
+        width: 56.w,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             UserAvatarWithFrame(
               avatarUrl: user.avatarUrl,
               avatarFrame: user.avatarFrame,
-              radius: 28.r,
+              radius: 22.r,
               preserveLayoutFootprint: true,
               initials: _initialsForUser(user),
             ),
-            SizedBox(height: 6.h),
+            SizedBox(height: 5.h),
             Text(
               displayName,
               maxLines: 1,
@@ -277,13 +278,13 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: const Color(0xFF1F2937),
-                fontSize: 11.5.sp,
-                fontWeight: FontWeight.w600,
+                fontSize: 10.sp,
+                fontWeight: FontWeight.w400,
               ),
             ),
-            SizedBox(height: 4.h),
+            SizedBox(height: 3.h),
             Container(
-              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
+              padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.5.h),
               decoration: BoxDecoration(
                 gradient: isOwner
                     ? const LinearGradient(
@@ -293,14 +294,14 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                       )
                     : null,
                 color: isOwner ? null : const Color(0xFF3B82F6),
-                borderRadius: BorderRadius.circular(10.r),
+                borderRadius: BorderRadius.circular(8.r),
               ),
               child: Text(
                 isOwner ? 'Owner' : 'Admin',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 9.5.sp,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 8.5.sp,
+                  fontWeight: FontWeight.w500,
                   height: 1.15,
                 ),
               ),
@@ -320,15 +321,15 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 14.h),
+        padding: EdgeInsets.symmetric(vertical: 10.h),
         child: Row(
           children: [
             Text(
               label,
               style: TextStyle(
                 color: const Color(0xFF6B7280),
-                fontSize: 14.sp,
-                fontWeight: FontWeight.w500,
+                fontSize: 12.sp,
+                fontWeight: FontWeight.w400,
               ),
             ),
             const Spacer(),
@@ -336,15 +337,15 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
               value,
               style: TextStyle(
                 color: const Color(0xFF111827),
-                fontSize: 14.sp,
-                fontWeight: FontWeight.w600,
+                fontSize: 12.sp,
+                fontWeight: FontWeight.w400,
               ),
             ),
-            SizedBox(width: 4.w),
+            SizedBox(width: 2.w),
             Icon(
               Icons.chevron_right_rounded,
               color: const Color(0xFF9CA3AF),
-              size: 20.sp,
+              size: 17.sp,
             ),
           ],
         ),
@@ -355,9 +356,9 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
-    final double avatarSize = 96.w;
-    final double avatarOverlap = 44.w;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.80;
+    final double avatarSize = 76.w;
+    final double avatarOverlap = 34.w;
 
     return AnimatedBuilder(
       animation: widget.controller,
@@ -365,9 +366,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
         final liveRoom = widget.controller.currentRoom ?? widget.initialRoom;
         final effectiveLevel = _loadingLevel ? liveRoom.level.clamp(1, 10) : _level;
         final badgeUrl = _badgeUrlFor(effectiveLevel);
-        final displayCode = liveRoom.roomCode.isNotEmpty
-            ? liveRoom.roomCode
-            : liveRoom.id.toString();
+        final displayId = _formattedRoomId(liveRoom);
         final categoryText = liveRoom.category.trim().isNotEmpty
             ? liveRoom.category.trim()
             : 'Voice';
@@ -402,7 +401,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(24.r),
+                    top: Radius.circular(20.r),
                   ),
                 ),
                 child: Column(
@@ -412,9 +411,9 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                     // Drag handle
                     Center(
                       child: Container(
-                        width: 36.w,
-                        height: 4.h,
-                        margin: EdgeInsets.only(top: 10.h),
+                        width: 32.w,
+                        height: 3.5.h,
+                        margin: EdgeInsets.only(top: 8.h),
                         decoration: BoxDecoration(
                           color: const Color(0xFFD1D5DB),
                           borderRadius: BorderRadius.circular(2.r),
@@ -426,7 +425,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                       padding: EdgeInsets.only(
                         top: 2.h,
                         right: 16.w,
-                        left: 20.w + avatarSize + 12.w,
+                        left: 16.w + avatarSize + 10.w,
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.end,
@@ -439,7 +438,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                               widget.onOpenOptions(liveRoom);
                             },
                           ),
-                          SizedBox(width: 10.w),
+                          SizedBox(width: 8.w),
                           _buildTopCircleButton(
                             icon: Icons.share_outlined,
                             onTap: () => _shareRoom(liveRoom),
@@ -447,16 +446,16 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                         ],
                       ),
                     ),
-                    SizedBox(height: 14.h),
+                    SizedBox(height: 8.h),
                     // Scrollable body
                     Flexible(
                       child: SingleChildScrollView(
                         physics: const BouncingScrollPhysics(),
                         padding: EdgeInsets.fromLTRB(
-                          20.w,
-                          4.h,
-                          20.w,
-                          20.h + bottomSafe,
+                          16.w,
+                          2.h,
+                          16.w,
+                          14.h + bottomSafe,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -473,13 +472,13 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: const Color(0xFF111827),
-                                      fontSize: 22.sp,
-                                      fontWeight: FontWeight.w800,
+                                      fontSize: 16.sp,
+                                      fontWeight: FontWeight.w500,
                                       height: 1.2,
                                     ),
                                   ),
                                 ),
-                                SizedBox(width: 12.w),
+                                SizedBox(width: 10.w),
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   mainAxisSize: MainAxisSize.min,
@@ -491,8 +490,8 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                       children: [
                                         CachedNetworkImage(
                                           imageUrl: badgeUrl,
-                                          width: 40.w,
-                                          height: 40.w,
+                                          width: 30.w,
+                                          height: 30.w,
                                           fit: BoxFit.contain,
                                           fadeInDuration: Duration.zero,
                                           fadeOutDuration: Duration.zero,
@@ -503,7 +502,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                               _buildFallbackLevelBadge(
                                                   effectiveLevel),
                                         ),
-                                        SizedBox(width: 6.w),
+                                        SizedBox(width: 5.w),
                                         Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
@@ -513,33 +512,32 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                               'Exp Today',
                                               style: TextStyle(
                                                 color: const Color(0xFF9CA3AF),
-                                                fontSize: 10.sp,
-                                                fontWeight: FontWeight.w500,
+                                                fontSize: 9.sp,
+                                                fontWeight: FontWeight.w400,
                                               ),
                                             ),
-                                            SizedBox(height: 1.h),
                                             Text(
                                               _loadingLevel
                                                   ? '...'
                                                   : '$_dailyTotalExp',
                                               style: TextStyle(
                                                 color: const Color(0xFF111827),
-                                                fontSize: 13.sp,
-                                                fontWeight: FontWeight.w700,
+                                                fontSize: 11.sp,
+                                                fontWeight: FontWeight.w500,
                                               ),
                                             ),
                                           ],
                                         ),
                                       ],
                                     ),
-                                    SizedBox(height: 5.h),
+                                    SizedBox(height: 4.h),
                                     // Thin daily EXP progress bar
                                     SizedBox(
-                                      width: 112.w,
-                                      height: 4.h,
+                                      width: 92.w,
+                                      height: 3.h,
                                       child: ClipRRect(
                                         borderRadius:
-                                            BorderRadius.circular(2.r),
+                                            BorderRadius.circular(1.5.r),
                                         child: LinearProgressIndicator(
                                           value: progress,
                                           backgroundColor:
@@ -554,28 +552,28 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                 ),
                               ],
                             ),
-                            SizedBox(height: 10.h),
+                            SizedBox(height: 6.h),
                             // Category pill + "Advanced Voice Room" + ID with copy
                             Wrap(
                               crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8.w,
-                              runSpacing: 6.h,
+                              spacing: 6.w,
+                              runSpacing: 4.h,
                               children: [
                                 Container(
                                   padding: EdgeInsets.symmetric(
-                                    horizontal: 8.w,
-                                    vertical: 3.h,
+                                    horizontal: 6.w,
+                                    vertical: 2.h,
                                   ),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFFFF3E0),
-                                    borderRadius: BorderRadius.circular(10.r),
+                                    borderRadius: BorderRadius.circular(8.r),
                                   ),
                                   child: Text(
                                     categoryText,
                                     style: TextStyle(
                                       color: const Color(0xFFF97316),
-                                      fontSize: 11.sp,
-                                      fontWeight: FontWeight.w600,
+                                      fontSize: 9.5.sp,
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
                                 ),
@@ -583,28 +581,28 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                   'Advanced Voice Room',
                                   style: TextStyle(
                                     color: const Color(0xFF6B7280),
-                                    fontSize: 12.sp,
-                                    fontWeight: FontWeight.w500,
+                                    fontSize: 10.sp,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
                                 GestureDetector(
                                   behavior: HitTestBehavior.opaque,
-                                  onTap: () => _copyRoomCode(displayCode),
+                                  onTap: () => _copyRoomId(displayId),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        'ID: $displayCode',
+                                        'ID:$displayId',
                                         style: TextStyle(
                                           color: const Color(0xFF6B7280),
-                                          fontSize: 12.sp,
-                                          fontWeight: FontWeight.w500,
+                                          fontSize: 10.sp,
+                                          fontWeight: FontWeight.w400,
                                         ),
                                       ),
-                                      SizedBox(width: 4.w),
+                                      SizedBox(width: 3.w),
                                       Icon(
                                         Icons.copy_rounded,
-                                        size: 13.sp,
+                                        size: 11.sp,
                                         color: const Color(0xFF9CA3AF),
                                       ),
                                     ],
@@ -612,31 +610,31 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                 ),
                               ],
                             ),
-                            SizedBox(height: 16.h),
+                            SizedBox(height: 10.h),
                             const Divider(
                               height: 1,
                               thickness: 1,
                               color: Color(0xFFF3F4F6),
                             ),
-                            SizedBox(height: 12.h),
+                            SizedBox(height: 8.h),
                             // Members row (Host + Admins horizontal scroll + ">" chevron)
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 Expanded(
                                   child: SizedBox(
-                                    height: 112.h,
+                                    height: 86.h,
                                     child: ListView.separated(
                                       scrollDirection: Axis.horizontal,
                                       physics: const BouncingScrollPhysics(),
                                       padding: EdgeInsets.only(
-                                        top: 8.h,
-                                        left: 4.w,
-                                        right: 8.w,
+                                        top: 6.h,
+                                        left: 2.w,
+                                        right: 6.w,
                                       ),
                                       itemCount: staff.length,
                                       separatorBuilder: (_, __) =>
-                                          SizedBox(width: 12.w),
+                                          SizedBox(width: 10.w),
                                       itemBuilder: (_, idx) {
                                         final entry = staff[idx];
                                         return _buildMemberCard(
@@ -657,20 +655,20 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                   },
                                   child: Padding(
                                     padding: EdgeInsets.only(
-                                      left: 6.w,
-                                      top: 10.h,
-                                      bottom: 10.h,
+                                      left: 4.w,
+                                      top: 8.h,
+                                      bottom: 8.h,
                                     ),
                                     child: Icon(
                                       Icons.chevron_right_rounded,
                                       color: const Color(0xFF9CA3AF),
-                                      size: 22.sp,
+                                      size: 18.sp,
                                     ),
                                   ),
                                 ),
                               ],
                             ),
-                            SizedBox(height: 8.h),
+                            SizedBox(height: 6.h),
                             const Divider(
                               height: 1,
                               thickness: 1,
@@ -706,24 +704,24 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                               thickness: 1,
                               color: Color(0xFFF3F4F6),
                             ),
-                            SizedBox(height: 14.h),
+                            SizedBox(height: 10.h),
                             // Notice section
                             Text(
                               'Notice',
                               style: TextStyle(
                                 color: const Color(0xFF6B7280),
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w500,
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
-                            SizedBox(height: 8.h),
+                            SizedBox(height: 4.h),
                             Text(
                               noticeText,
                               style: TextStyle(
                                 color: const Color(0xFF111827),
-                                fontSize: 14.sp,
+                                fontSize: 11.5.sp,
                                 fontWeight: FontWeight.w400,
-                                height: 1.45,
+                                height: 1.35,
                               ),
                             ),
                           ],
@@ -736,27 +734,27 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
               // Overlapping Room Avatar at top-left
               Positioned(
                 top: 0,
-                left: 20.w,
+                left: 16.w,
                 child: Container(
                   width: avatarSize,
                   height: avatarSize,
                   decoration: BoxDecoration(
                     color: const Color(0xFF1F2937),
-                    borderRadius: BorderRadius.circular(20.r),
+                    borderRadius: BorderRadius.circular(16.r),
                     border: Border.all(
                       color: Colors.white,
-                      width: 3,
+                      width: 2.5,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.14),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
+                        color: Colors.black.withValues(alpha: 0.12),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
                       ),
                     ],
                   ),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(17.r),
+                    borderRadius: BorderRadius.circular(13.5.r),
                     child: liveRoom.coverUrl.trim().isNotEmpty
                         ? CachedNetworkImage(
                             imageUrl: liveRoom.coverUrl.trim(),
