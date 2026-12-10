@@ -71,15 +71,16 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
           'Demote Admin',
           style: TextStyle(
             color: const Color(0xFF111827),
-            fontSize: 15.sp,
-            fontWeight: FontWeight.w600,
+            fontSize: 13.sp,
+            fontWeight: FontWeight.w400,
           ),
         ),
         content: Text(
           'Remove $displayName as a room admin?',
           style: TextStyle(
             color: const Color(0xFF4B5563),
-            fontSize: 13.sp,
+            fontSize: 11.5.sp,
+            fontWeight: FontWeight.w400,
           ),
         ),
         actions: [
@@ -89,7 +90,8 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
               'Cancel',
               style: TextStyle(
                 color: const Color(0xFF6B7280),
-                fontSize: 13.sp,
+                fontSize: 11.5.sp,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -99,8 +101,8 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
               'Demote',
               style: TextStyle(
                 color: const Color(0xFFEF4444),
-                fontSize: 13.sp,
-                fontWeight: FontWeight.w600,
+                fontSize: 11.5.sp,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -148,7 +150,7 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
   }
 
   Widget _buildAdminAvatar(VoiceRoomUser admin) {
-    final size = 44.w;
+    final size = 34.w;
     final url = admin.avatarUrl.trim();
     return ClipOval(
       child: SizedBox(
@@ -178,8 +180,8 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
         _initialsFor(admin),
         style: TextStyle(
           color: const Color(0xFF4B5563),
-          fontSize: 15.sp,
-          fontWeight: FontWeight.w600,
+          fontSize: 12.sp,
+          fontWeight: FontWeight.w400,
         ),
       ),
     );
@@ -187,19 +189,19 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
 
   Widget _buildCharmFallbackBadge(int charmLevel) {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.5.h),
+      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.h),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFFF472B6), Color(0xFFEC4899)],
         ),
-        borderRadius: BorderRadius.circular(8.r),
+        borderRadius: BorderRadius.circular(6.r),
       ),
       child: Text(
         'Lv.$charmLevel',
         style: TextStyle(
           color: Colors.white,
-          fontSize: 9.sp,
-          fontWeight: FontWeight.w600,
+          fontSize: 7.5.sp,
+          fontWeight: FontWeight.w400,
           height: 1.1,
         ),
       ),
@@ -227,12 +229,13 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
             backgroundColor: Colors.white,
             elevation: 0,
             scrolledUnderElevation: 0,
+            toolbarHeight: 46.h,
             centerTitle: true,
             leading: IconButton(
               icon: Icon(
                 Icons.arrow_back_ios_new_rounded,
                 color: const Color(0xFF111827),
-                size: 18.sp,
+                size: 16.sp,
               ),
               onPressed: () {
                 HapticFeedback.lightImpact();
@@ -243,8 +246,8 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
               'Room Admins',
               style: TextStyle(
                 color: const Color(0xFF111827),
-                fontSize: 16.sp,
-                fontWeight: FontWeight.w600,
+                fontSize: 13.5.sp,
+                fontWeight: FontWeight.w400,
               ),
             ),
             bottom: PreferredSize(
@@ -260,24 +263,24 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
             children: [
               // Admin count header (e.g. Admins 3/3)
               Padding(
-                padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 8.h),
+                padding: EdgeInsets.fromLTRB(14.w, 10.h, 14.w, 6.h),
                 child: Row(
                   children: [
                     Text(
                       'Admins',
                       style: TextStyle(
                         color: const Color(0xFF6B7280),
-                        fontSize: 12.5.sp,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
-                    SizedBox(width: 6.w),
+                    SizedBox(width: 5.w),
                     Text(
                       '${admins.length}/$maxAdmins',
                       style: TextStyle(
                         color: const Color(0xFF111827),
-                        fontSize: 12.5.sp,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                     const Spacer(),
@@ -285,7 +288,7 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                       'Lv.${liveRoom.level} Room',
                       style: TextStyle(
                         color: const Color(0xFF9CA3AF),
-                        fontSize: 11.5.sp,
+                        fontSize: 10.5.sp,
                         fontWeight: FontWeight.w400,
                       ),
                     ),
@@ -308,24 +311,25 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                               children: [
                                 Icon(
                                   Icons.admin_panel_settings_outlined,
-                                  size: 40.sp,
+                                  size: 32.sp,
                                   color: const Color(0xFFD1D5DB),
                                 ),
-                                SizedBox(height: 8.h),
+                                SizedBox(height: 6.h),
                                 Text(
                                   'No room admins yet',
                                   style: TextStyle(
                                     color: const Color(0xFF6B7280),
-                                    fontSize: 13.sp,
-                                    fontWeight: FontWeight.w500,
+                                    fontSize: 11.5.sp,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
-                                SizedBox(height: 3.h),
+                                SizedBox(height: 2.h),
                                 Text(
                                   'Up to $maxAdmins admins for Lv.${liveRoom.level} rooms',
                                   style: TextStyle(
                                     color: const Color(0xFF9CA3AF),
-                                    fontSize: 11.sp,
+                                    fontSize: 10.sp,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
                               ],
@@ -338,8 +342,8 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                 parent: BouncingScrollPhysics(),
                               ),
                               padding: EdgeInsets.symmetric(
-                                horizontal: 16.w,
-                                vertical: 6.h,
+                                horizontal: 14.w,
+                                vertical: 2.h,
                               ),
                               itemCount: admins.length,
                               separatorBuilder: (_, __) => const Divider(
@@ -357,7 +361,7 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                     _demotingUserIds.contains(admin.id);
 
                                 return Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 11.h),
+                                  padding: EdgeInsets.symmetric(vertical: 7.5.h),
                                   child: Row(
                                     children: [
                                       GestureDetector(
@@ -366,7 +370,7 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                             _openAdminProfile(liveRoom, admin),
                                         child: _buildAdminAvatar(admin),
                                       ),
-                                      SizedBox(width: 12.w),
+                                      SizedBox(width: 9.w),
                                       Expanded(
                                         child: GestureDetector(
                                           behavior: HitTestBehavior.opaque,
@@ -384,15 +388,15 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                                 style: TextStyle(
                                                   color:
                                                       const Color(0xFF111827),
-                                                  fontSize: 13.5.sp,
-                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 11.5.sp,
+                                                  fontWeight: FontWeight.w400,
                                                 ),
                                               ),
-                                              SizedBox(height: 4.h),
+                                              SizedBox(height: 2.5.h),
                                               Image.asset(
                                                 admin.charmBadgeAsset,
-                                                height: 15.h,
-                                                cacheHeight: 45,
+                                                height: 11.h,
+                                                cacheHeight: 33,
                                                 fit: BoxFit.contain,
                                                 errorBuilder: (_, __, ___) =>
                                                     _buildCharmFallbackBadge(
@@ -403,7 +407,7 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                         ),
                                       ),
                                       if (isOwner) ...[
-                                        SizedBox(width: 10.w),
+                                        SizedBox(width: 8.w),
                                         GestureDetector(
                                           behavior: HitTestBehavior.opaque,
                                           onTap: isDemoting
@@ -412,25 +416,25 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                                   liveRoom, admin),
                                           child: Container(
                                             padding: EdgeInsets.symmetric(
-                                              horizontal: 14.w,
-                                              vertical: 6.h,
+                                              horizontal: 10.w,
+                                              vertical: 4.h,
                                             ),
                                             decoration: BoxDecoration(
                                               color: const Color(0xFFFFF1F2),
                                               borderRadius:
-                                                  BorderRadius.circular(20.r),
+                                                  BorderRadius.circular(14.r),
                                               border: Border.all(
                                                 color: const Color(0xFFFECACA),
-                                                width: 1,
+                                                width: 0.8,
                                               ),
                                             ),
                                             child: isDemoting
                                                 ? SizedBox(
-                                                    width: 12.w,
-                                                    height: 12.w,
+                                                    width: 10.w,
+                                                    height: 10.w,
                                                     child:
                                                         const CircularProgressIndicator(
-                                                      strokeWidth: 1.8,
+                                                      strokeWidth: 1.6,
                                                       color: Color(0xFFEF4444),
                                                     ),
                                                   )
@@ -439,9 +443,9 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                                     style: TextStyle(
                                                       color: const Color(
                                                           0xFFEF4444),
-                                                      fontSize: 11.5.sp,
+                                                      fontSize: 10.sp,
                                                       fontWeight:
-                                                          FontWeight.w600,
+                                                          FontWeight.w400,
                                                       height: 1.1,
                                                     ),
                                                   ),
