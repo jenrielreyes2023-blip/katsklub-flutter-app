@@ -2458,10 +2458,57 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                       ),
                                     ),
                                   ),
+                                  if (room.host.id.toString() == msg.sender.id.toString()) ...[
+                                    SizedBox(width: 4.w),
+                                    Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 5.5.w,
+                                        vertical: 1.5.h,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFEAB308),
+                                        borderRadius: BorderRadius.circular(999.r),
+                                      ),
+                                      child: Text(
+                                        'Owner',
+                                        style: TextStyle(
+                                          fontFamily: 'SF Pro Rounded',
+                                          color: Colors.white,
+                                          fontSize: 8.5.sp,
+                                          fontWeight: FontWeight.w400,
+                                          height: 1.0,
+                                        ),
+                                      ),
+                                    ),
+                                  ] else if (room.admins.any(
+                                      (a) => a.id.toString() == msg.sender.id.toString())) ...[
+                                    SizedBox(width: 4.w),
+                                    Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 5.5.w,
+                                        vertical: 1.5.h,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF38BDF8),
+                                        borderRadius: BorderRadius.circular(999.r),
+                                      ),
+                                      child: Text(
+                                        'Admin',
+                                        style: TextStyle(
+                                          fontFamily: 'SF Pro Rounded',
+                                          color: Colors.white,
+                                          fontSize: 8.5.sp,
+                                          fontWeight: FontWeight.w400,
+                                          height: 1.0,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                   SizedBox(width: 4.w),
                                   Image.asset(
                                     msg.sender.charmBadgeAsset,
                                     height: 11.5.h,
+                                    cacheHeight: 36,
                                     fit: BoxFit.contain,
                                     errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
                                   ),
