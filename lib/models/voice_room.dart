@@ -139,7 +139,7 @@ class VoiceSeat {
       user: clearUser ? null : (user ?? this.user),
       isMuted: isMuted ?? this.isMuted,
       isLocked: isLocked ?? this.isLocked,
-      soundLevel: soundLevel ?? this.soundLevel,
+      soundLevel: clearUser ? 0.0 : (soundLevel ?? this.soundLevel),
     );
   }
 }

@@ -1149,8 +1149,13 @@ class VoiceRoomController extends ChangeNotifier {
         _mySeatIndex! >= 0 &&
         _mySeatIndex! < _currentRoom!.seats.length) {
       final seat = _currentRoom!.seats[_mySeatIndex!];
-      if ((seat.soundLevel - lvl).abs() > 2.0) {
-        seat.soundLevel = lvl;
+      if (seat.user != null) {
+        if ((seat.soundLevel - lvl).abs() > 2.0) {
+          seat.soundLevel = lvl;
+          soundLevelTick.value++;
+        }
+      } else if (seat.soundLevel != 0.0) {
+        seat.soundLevel = 0.0;
         soundLevelTick.value++;
       }
     }
@@ -1432,6 +1437,7 @@ class VoiceRoomController extends ChangeNotifier {
             _currentRoom!.seats[i] = _currentRoom!.seats[i].copyWith(
               clearUser: true,
               user: null,
+              soundLevel: 0.0,
             );
           }
         }
@@ -1442,12 +1448,20 @@ class VoiceRoomController extends ChangeNotifier {
         clearUser: newUser == null,
         isMuted: isMuted,
         isLocked: isLocked,
+        soundLevel: (newUser == null || isMuted) ? 0.0 : null,
       );
 
       // Check if it relates to me (guests only, host stays on stage)
       if (!isHost) {
         final meId = currentUser?.id?.toString();
         if (newUser != null && meId != null && newUser.id.toString() == meId) {
+          // Clear old seat's soundLevel before switching _mySeatIndex
+          if (_mySeatIndex != null &&
+              _mySeatIndex != seatIndex &&
+              _mySeatIndex! >= 0 &&
+              _mySeatIndex! < _currentRoom!.seats.length) {
+            _currentRoom!.seats[_mySeatIndex!].soundLevel = 0.0;
+          }
           _mySeatIndex = seatIndex;
           _isMuted = isMuted;
           ZegoVoiceService().startSpeaking(
@@ -1460,6 +1474,7 @@ class VoiceRoomController extends ChangeNotifier {
         }
       }
 
+      soundLevelTick.value++;
       notifyListeners();
     });
 
@@ -1473,11 +1488,13 @@ class VoiceRoomController extends ChangeNotifier {
       if (seatIndex != null && seatIndex >= 0 && seatIndex < _currentRoom!.seats.length) {
         _currentRoom!.seats[seatIndex] = _currentRoom!.seats[seatIndex].copyWith(
           isMuted: isMuted,
+          soundLevel: isMuted ? 0.0 : null,
         );
         if (_mySeatIndex == seatIndex) {
           _isMuted = isMuted;
           ZegoVoiceService().setMuted(isMuted);
         }
+        soundLevelTick.value++;
         notifyListeners();
       }
     });
@@ -1633,8 +1650,14 @@ class VoiceRoomController extends ChangeNotifier {
     socket.on('voice_room:kicked_from_seat', (data) {
       if (_currentRoom == null) return;
       if (data is Map && data['roomId'] != null && data['roomId'].toString() != _currentRoom!.id.toString()) return;
+      if (_mySeatIndex != null &&
+          _mySeatIndex! >= 0 &&
+          _mySeatIndex! < _currentRoom!.seats.length) {
+        _currentRoom!.seats[_mySeatIndex!].soundLevel = 0.0;
+      }
       _mySeatIndex = null;
       ZegoVoiceService().stopSpeaking();
+      soundLevelTick.value++;
       notifyListeners();
     });
 
@@ -1808,6 +1831,14 @@ class VoiceRoomController extends ChangeNotifier {
       debugPrint('[VoiceRoomController] Host is already on the main stage mic');
       return;
     }
+    // Clear old seat's speaking glow immediately before switching seats
+    if (_mySeatIndex != null &&
+        _mySeatIndex != seatIndex &&
+        _mySeatIndex! >= 0 &&
+        _mySeatIndex! < _currentRoom!.seats.length) {
+      _currentRoom!.seats[_mySeatIndex!].soundLevel = 0.0;
+      soundLevelTick.value++;
+    }
     final socket = FeedService.getSocket();
     if (socket != null && socket.connected) {
       socket.emit('voice_room:take_seat', {
@@ -1835,6 +1866,10 @@ class VoiceRoomController extends ChangeNotifier {
     }
     final socket = FeedService.getSocket();
     final seatIdx = _mySeatIndex!;
+    if (seatIdx >= 0 && seatIdx < _currentRoom!.seats.length) {
+      _currentRoom!.seats[seatIdx].soundLevel = 0.0;
+      soundLevelTick.value++;
+    }
 
     if (socket != null && socket.connected) {
       socket.emit('voice_room:leave_seat', {
@@ -2219,6 +2254,14 @@ class VoiceRoomController extends ChangeNotifier {
       clearCombo();
       final room = _currentRoom;
       final user = currentUser;
+      // Clear all seats' soundLevel immediately so no empty seat keeps a stale speaking glow
+      if (room != null) {
+        for (final s in room.seats) {
+          s.soundLevel = 0.0;
+        }
+      }
+      _hostSoundLevel = 0.0;
+      soundLevelTick.value++;
       // Clear _currentRoom up front so incoming events during async cleanup cannot mutate stale state
       _currentRoom = null;
 

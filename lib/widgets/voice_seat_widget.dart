@@ -31,7 +31,7 @@ class VoiceSeatWidget extends StatelessWidget {
         : (isMe ? currentUser.avatarFrame : null);
     final hasFrame = effectiveAvatarFrame != null && effectiveAvatarFrame.isNotEmpty;
 
-    final isSpeaking = (!effectiveAway) && !seat.isMuted && seat.soundLevel > 6.0;
+    final isSpeaking = user != null && (!effectiveAway) && !seat.isMuted && seat.soundLevel > 6.0;
 
     final avatarSize = isHost ? 58.w : 46.w;
     final rippleSize = isHost
