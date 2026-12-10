@@ -283,14 +283,14 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         onTap: onTap,
         child: Container(
           width: double.infinity,
-          height: 48.h,
+          height: 38.h,
           alignment: Alignment.center,
           child: Text(
             label,
             textAlign: TextAlign.center,
             style: TextStyle(
               color: textColor,
-              fontSize: 13.sp,
+              fontSize: 11.5.sp,
               fontWeight: FontWeight.w400,
             ),
           ),
@@ -299,8 +299,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     }
 
     const optionDivider = Divider(
-      height: 1,
-      thickness: 1,
+      height: 0.8,
+      thickness: 0.8,
       color: Color(0xFFEEEEEE),
     );
 
