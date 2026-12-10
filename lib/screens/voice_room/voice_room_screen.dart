@@ -4849,38 +4849,47 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                                           _buildGenderBadge(u.gender),
                                         ],
                                       ),
-                                      SizedBox(height: 2.h),
-                                      Text(
-                                        '@${u.username}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontFamily: 'SF Pro Rounded',
-                                          color: _secondaryText,
-                                          fontSize: 9.5.sp,
-                                          fontWeight: FontWeight.w400,
-                                        ),
+                                      SizedBox(height: 3.h),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Image.asset(
+                                            u.charmBadgeAsset,
+                                            height: 12.h,
+                                            cacheHeight: 36,
+                                            fit: BoxFit.contain,
+                                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
                                 ),
-                                SizedBox(width: 6.w),
-                                Row(
+                                SizedBox(width: 8.w),
+                                Column(
                                   mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Icon(
-                                      Icons.shield_rounded,
-                                      color: rankColor,
-                                      size: 11.r,
-                                    ),
-                                    SizedBox(width: 3.w),
                                     Text(
                                       widget.formatGuardPoints(guard.guardPoints),
                                       style: TextStyle(
                                         fontFamily: 'SF Pro Rounded',
-                                        color: rank <= 3 ? rankColor : Colors.white70,
-                                        fontSize: 10.sp,
-                                        fontWeight: FontWeight.w500,
+                                        color: rank <= 3 ? rankColor : Colors.white,
+                                        fontSize: 12.sp,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.1,
+                                      ),
+                                    ),
+                                    SizedBox(height: 1.5.h),
+                                    Text(
+                                      'Guard',
+                                      style: TextStyle(
+                                        fontFamily: 'SF Pro Rounded',
+                                        color: _secondaryText,
+                                        fontSize: 8.5.sp,
+                                        fontWeight: FontWeight.w400,
+                                        height: 1.0,
                                       ),
                                     ),
                                   ],
@@ -4896,19 +4905,13 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
         SizedBox(height: 8.h),
         Row(
           children: [
-            Icon(
-              Icons.shield_rounded,
-              color: const Color(0xFFFFD166),
-              size: 12.r,
-            ),
-            SizedBox(width: 4.w),
             Text(
               widget.formatGuardPoints(totalRoomGuard),
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: Colors.white,
                 fontSize: 11.sp,
-                fontWeight: FontWeight.w400,
+                fontWeight: FontWeight.w700,
               ),
             ),
             SizedBox(width: 4.w),
