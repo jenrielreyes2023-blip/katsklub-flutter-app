@@ -368,6 +368,10 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                                   imageUrl: item.user.avatarUrl.trim(),
                                                   width: avatarSize,
                                                   height: avatarSize,
+                                                  memCacheWidth: 96,
+                                                  memCacheHeight: 96,
+                                                  fadeInDuration: Duration.zero,
+                                                  fadeOutDuration: Duration.zero,
                                                   fit: BoxFit.cover,
                                                   placeholder: (_, __) => Container(
                                                     color: const Color(0xFF222228),
@@ -643,6 +647,10 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                                               imageUrl: _kRedRose3dGiftUrl,
                                                               width: 26.r,
                                                               height: 26.r,
+                                                              memCacheWidth: 80,
+                                                              memCacheHeight: 80,
+                                                              fadeInDuration: Duration.zero,
+                                                              fadeOutDuration: Duration.zero,
                                                               fit: BoxFit.contain,
                                                               errorWidget: (_, __, ___) => Text(
                                                                 gift.emoji,

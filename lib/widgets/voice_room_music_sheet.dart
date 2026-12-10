@@ -246,6 +246,11 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                     ? _buildEmptyQueueView()
                     : ListView.separated(
                         padding: EdgeInsets.symmetric(vertical: 2.h),
+                        cacheExtent: 400.h,
+                        addAutomaticKeepAlives: false,
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
                         itemCount: queue.length,
                         separatorBuilder: (_, __) => SizedBox(height: 6.h),
                         itemBuilder: (context, index) {
@@ -295,6 +300,10 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                         imageUrl: widget.controller.roomMusicArtwork,
                         width: 40.r,
                         height: 40.r,
+                        memCacheWidth: 112,
+                        memCacheHeight: 112,
+                        fadeInDuration: Duration.zero,
+                        fadeOutDuration: Duration.zero,
                         fit: BoxFit.cover,
                         errorWidget: (_, __, ___) => Container(
                           width: 40.r,
@@ -611,6 +620,10 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                     imageUrl: track.artworkUrl,
                     width: 32.r,
                     height: 32.r,
+                    memCacheWidth: 96,
+                    memCacheHeight: 96,
+                    fadeInDuration: Duration.zero,
+                    fadeOutDuration: Duration.zero,
                     fit: BoxFit.cover,
                     errorWidget: (_, __, ___) => Container(
                       width: 32.r,

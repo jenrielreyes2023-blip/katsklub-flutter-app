@@ -271,6 +271,11 @@ class VoiceRoomSeatSheets {
                   Flexible(
                     child: ListView.separated(
                       shrinkWrap: true,
+                      cacheExtent: 400.h,
+                      addAutomaticKeepAlives: false,
+                      physics: const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
                       padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
                       itemCount: candidates.length,
                       separatorBuilder: (_, __) => const Divider(
@@ -287,22 +292,46 @@ class VoiceRoomSeatSheets {
                           padding: EdgeInsets.symmetric(vertical: 8.h),
                           child: Row(
                             children: [
-                              CircleAvatar(
-                                radius: 17.w,
-                                backgroundColor: const Color(0xFFE5E7EB),
-                                backgroundImage: user.avatarUrl.trim().isNotEmpty
-                                    ? CachedNetworkImageProvider(user.avatarUrl.trim())
-                                    : null,
-                                child: user.avatarUrl.trim().isEmpty
-                                    ? Text(
-                                        name.isNotEmpty ? name[0].toUpperCase() : '?',
-                                        style: TextStyle(
-                                          color: const Color(0xFF4B5563),
-                                          fontSize: 12.sp,
-                                          fontWeight: FontWeight.w400,
+                              ClipOval(
+                                child: SizedBox(
+                                  width: 34.w,
+                                  height: 34.w,
+                                  child: user.avatarUrl.trim().isNotEmpty
+                                      ? CachedNetworkImage(
+                                          imageUrl: user.avatarUrl.trim(),
+                                          width: 34.w,
+                                          height: 34.w,
+                                          memCacheWidth: 96,
+                                          memCacheHeight: 96,
+                                          fadeInDuration: Duration.zero,
+                                          fadeOutDuration: Duration.zero,
+                                          fit: BoxFit.cover,
+                                          errorWidget: (_, __, ___) => Container(
+                                            color: const Color(0xFFE5E7EB),
+                                            alignment: Alignment.center,
+                                            child: Text(
+                                              name.isNotEmpty ? name[0].toUpperCase() : '?',
+                                              style: TextStyle(
+                                                color: const Color(0xFF4B5563),
+                                                fontSize: 12.sp,
+                                                fontWeight: FontWeight.w400,
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      : Container(
+                                          color: const Color(0xFFE5E7EB),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            name.isNotEmpty ? name[0].toUpperCase() : '?',
+                                            style: TextStyle(
+                                              color: const Color(0xFF4B5563),
+                                              fontSize: 12.sp,
+                                              fontWeight: FontWeight.w400,
+                                            ),
+                                          ),
                                         ),
-                                      )
-                                    : null,
+                                ),
                               ),
                               SizedBox(width: 10.w),
                               Expanded(

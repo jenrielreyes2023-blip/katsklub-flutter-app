@@ -8,7 +8,6 @@ import '../providers/theme_provider.dart';
 import '../screens/user_profile_screen.dart';
 import '../services/voice_room_controller.dart';
 import 'smooth_bottom_sheet.dart';
-import 'user_avatar_with_frame.dart';
 
 class _OnlineMemberEntry {
   const _OnlineMemberEntry({
@@ -352,19 +351,27 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
             Expanded(
               child: _selectedTabIndex == 2
                   ? _buildFansTab(context)
-                  : AnimatedBuilder(
-                      animation: widget.controller,
-                      builder: (sheetCtx, _) {
-                        final liveRoom =
-                            widget.controller.currentRoom ?? widget.initialRoom;
-                        if (_selectedTabIndex == 0) {
-                          final allMembers = _buildOnlineMembers(liveRoom);
-                          return _buildOnlineTab(
-                              sheetCtx, liveRoom, allMembers, accentColor);
-                        }
-                        return _buildGuardTab(sheetCtx, liveRoom, accentColor);
-                      },
-                    ),
+                  : (_selectedTabIndex == 1 && _selectedGuardPeriodIndex != 0)
+                      ? _buildGuardTab(
+                          context,
+                          widget.controller.currentRoom ?? widget.initialRoom,
+                          accentColor,
+                        )
+                      : AnimatedBuilder(
+                          animation: widget.controller,
+                          builder: (sheetCtx, _) {
+                            final liveRoom =
+                                widget.controller.currentRoom ??
+                                    widget.initialRoom;
+                            if (_selectedTabIndex == 0) {
+                              final allMembers = _buildOnlineMembers(liveRoom);
+                              return _buildOnlineTab(
+                                  sheetCtx, liveRoom, allMembers, accentColor);
+                            }
+                            return _buildGuardTab(
+                                sheetCtx, liveRoom, accentColor);
+                          },
+                        ),
             ),
           ],
         ),
@@ -569,8 +576,12 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
               : ListView.builder(
                   padding: EdgeInsets.zero,
                   itemExtent: 52.h,
-                  cacheExtent: 260.h,
-                  physics: const ClampingScrollPhysics(),
+                  cacheExtent: 500.h,
+                  addAutomaticKeepAlives: false,
+                  addRepaintBoundaries: false,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
                   itemCount: visibleMembers.length,
                   itemBuilder: (_, index) {
                 final entry = visibleMembers[index];
@@ -701,16 +712,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
   }
 
   Widget _buildFastAvatar(VoiceRoomUser u) {
-    final initial = u.fullName.isNotEmpty
-        ? u.fullName[0].toUpperCase()
-        : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?');
-    return UserAvatarWithFrame(
-      avatarUrl: u.avatarUrl,
-      avatarFrame: u.avatarFrame,
-      radius: 18.r,
-      preserveLayoutFootprint: true,
-      initials: initial,
-    );
+    return _buildLiteFanAvatar(u);
   }
 
   Widget _buildFilterPill(String label, int index, Color accentColor) {
@@ -936,8 +938,12 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                   : ListView.builder(
                       padding: EdgeInsets.zero,
                       itemExtent: 52.h,
-                      cacheExtent: 260.h,
-                      physics: const ClampingScrollPhysics(),
+                      cacheExtent: 500.h,
+                      addAutomaticKeepAlives: false,
+                      addRepaintBoundaries: false,
+                      physics: const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
                       itemCount: guards.length,
                       itemBuilder: (_, index) {
                         final guard = guards[index];

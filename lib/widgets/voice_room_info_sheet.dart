@@ -275,6 +275,8 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                 child: user.avatarUrl.trim().isNotEmpty
                     ? CachedNetworkImage(
                         imageUrl: user.avatarUrl.trim(),
+                        memCacheWidth: 96,
+                        memCacheHeight: 96,
                         fit: BoxFit.cover,
                         fadeInDuration: Duration.zero,
                         fadeOutDuration: Duration.zero,
@@ -850,6 +852,8 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                     child: liveRoom.coverUrl.trim().isNotEmpty
                         ? CachedNetworkImage(
                             imageUrl: liveRoom.coverUrl.trim(),
+                            memCacheWidth: 200,
+                            memCacheHeight: 200,
                             fit: BoxFit.cover,
                             fadeInDuration: Duration.zero,
                             fadeOutDuration: Duration.zero,
