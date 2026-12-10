@@ -192,6 +192,8 @@ class VoiceRoom {
   final int id;
   final String roomCode;
   final String title;
+  final int level;
+  final int roomExp;
   final String description;
   final String category;
   final String theme;
@@ -219,6 +221,8 @@ class VoiceRoom {
     required this.id,
     required this.roomCode,
     required this.title,
+    int level = 3,
+    this.roomExp = 0,
     required this.description,
     required this.category,
     required this.theme,
@@ -238,9 +242,15 @@ class VoiceRoom {
     this.fansCount = 0,
     required this.seats,
     this.audienceCount = 0,
-  })  : _isHostInRoom = isHostInRoom ?? true,
+  })  : level = level.clamp(1, 10),
+        _isHostInRoom = isHostInRoom ?? true,
         _admins = admins ?? const [],
         _guards = guards ?? const [];
+
+  String get levelBadgeUrl {
+    final padded = level.clamp(1, 10).toString().padLeft(2, '0');
+    return 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/level-badges/level-$padded.png';
+  }
 
   bool get isPermanent => roomType.toLowerCase() == 'permanent';
   bool get isExpired => expiresAt != null && expiresAt!.isBefore(DateTime.now());
@@ -286,6 +296,8 @@ class VoiceRoom {
     int? id,
     String? roomCode,
     String? title,
+    int? level,
+    int? roomExp,
     String? description,
     String? category,
     String? theme,
@@ -310,6 +322,8 @@ class VoiceRoom {
       id: id ?? this.id,
       roomCode: roomCode ?? this.roomCode,
       title: title ?? this.title,
+      level: level ?? this.level,
+      roomExp: roomExp ?? this.roomExp,
       description: description ?? this.description,
       category: category ?? this.category,
       theme: theme ?? this.theme,
@@ -394,10 +408,20 @@ class VoiceRoom {
       }
     }
 
+    final parsedLevel = (json['level'] is int
+            ? json['level'] as int
+            : int.tryParse(json['level']?.toString() ?? '') ?? 3)
+        .clamp(1, 10);
+    final parsedRoomExp = json['roomExp'] is int
+        ? json['roomExp'] as int
+        : int.tryParse((json['roomExp'] ?? json['room_exp'] ?? '0').toString()) ?? 0;
+
     return VoiceRoom(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id']?.toString() ?? '') ?? 0,
       roomCode: json['roomCode']?.toString() ?? json['room_code']?.toString() ?? '',
       title: json['title']?.toString() ?? 'Voice Room',
+      level: parsedLevel,
+      roomExp: parsedRoomExp,
       description: json['description']?.toString() ?? '',
       category: json['category']?.toString() ?? 'Chat',
       theme: json['theme']?.toString() ?? 'cosmic_night',

@@ -821,6 +821,51 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     );
   }
 
+  Widget _buildFallbackRoomLevelPill(int level) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 1.h),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF38BDF8), Color(0xFF0284C7)],
+        ),
+        borderRadius: BorderRadius.circular(3.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.hexagon_rounded, size: 6.5, color: Colors.white),
+          SizedBox(width: 1.5.w),
+          Text(
+            '$level',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 6.5.sp,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showRoomLevelSheet(BuildContext context, VoiceRoom room) {
+    showGeneralDialog<void>(
+      context: context,
+      useRootNavigator: false,
+      barrierDismissible: true,
+      barrierLabel: 'VoiceRoomLevelSheet',
+      barrierColor: Colors.transparent,
+      transitionDuration: Duration.zero,
+      pageBuilder: (sheetCtx, _, __) => Align(
+        alignment: Alignment.bottomCenter,
+        child: Material(
+          color: Colors.transparent,
+          child: _VoiceRoomLevelSheet(room: room),
+        ),
+      ),
+    );
+  }
+
   void _showRoomGuardsSheet(
     BuildContext context,
     VoiceRoom room,
@@ -1986,29 +2031,21 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  // Cyan Diamond Level Badge
-                                  Container(
-                                    padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 1.h),
-                                    decoration: BoxDecoration(
-                                      gradient: const LinearGradient(
-                                        colors: [Color(0xFF38BDF8), Color(0xFF0284C7)],
-                                      ),
-                                      borderRadius: BorderRadius.circular(3.r),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(Icons.hexagon_rounded, size: 6.5, color: Colors.white),
-                                        SizedBox(width: 1.5.w),
-                                        Text(
-                                          '3',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 6.5.sp,
-                                            fontWeight: FontWeight.w900,
-                                          ),
-                                        ),
-                                      ],
+                                  // Room Level Badge Image (transparent PNG from R2, fallback to cyan pill)
+                                  GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      _showRoomLevelSheet(context, room);
+                                    },
+                                    child: CachedNetworkImage(
+                                      imageUrl: room.levelBadgeUrl,
+                                      height: 17.h,
+                                      fit: BoxFit.contain,
+                                      fadeInDuration: Duration.zero,
+                                      fadeOutDuration: Duration.zero,
+                                      placeholder: (_, __) => _buildFallbackRoomLevelPill(room.level),
+                                      errorWidget: (_, __, ___) => _buildFallbackRoomLevelPill(room.level),
                                     ),
                                   ),
                                   SizedBox(width: 4.w),
@@ -5342,6 +5379,345 @@ class _HoverableFilterPillState extends State<_HoverableFilterPill> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Room Level & Daily EXP Contribution Bottom Sheet (follows Gift BottomSheet template).
+class _VoiceRoomLevelSheet extends StatefulWidget {
+  const _VoiceRoomLevelSheet({required this.room});
+
+  final VoiceRoom room;
+
+  @override
+  State<_VoiceRoomLevelSheet> createState() => _VoiceRoomLevelSheetState();
+}
+
+class _VoiceRoomLevelSheetState extends State<_VoiceRoomLevelSheet> {
+  bool _loading = true;
+  late int _level;
+  late int _roomExp;
+  int _nextLevelExp = 4000;
+  int _dailyPlayExp = 0;
+  int _dailyPlayCap = 5000;
+  int _myPlayContribution = 0;
+  int _dailyGiftExp = 0;
+  int _dailyGiftCap = 50000;
+  int _myGiftContribution = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _level = widget.room.level;
+    _roomExp = widget.room.roomExp;
+    _fetchLevelStats();
+  }
+
+  Future<void> _fetchLevelStats() async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.get(
+        ApiConfig.uri('/api/voice-rooms/${widget.room.id}/level'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+      if (res.statusCode == 200 && mounted) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['ok'] == true) {
+          setState(() {
+            _level = (data['level'] is int ? data['level'] as int : _level).clamp(1, 10);
+            _roomExp = data['roomExp'] is int ? data['roomExp'] as int : _roomExp;
+            _nextLevelExp = data['nextLevelExp'] is int ? data['nextLevelExp'] as int : _nextLevelExp;
+            _dailyPlayExp = data['dailyPlayExp'] is int ? data['dailyPlayExp'] as int : 0;
+            _dailyPlayCap = data['dailyPlayCap'] is int ? data['dailyPlayCap'] as int : 5000;
+            _myPlayContribution = data['myPlayContribution'] is int ? data['myPlayContribution'] as int : 0;
+            _dailyGiftExp = data['dailyGiftExp'] is int ? data['dailyGiftExp'] as int : 0;
+            _dailyGiftCap = data['dailyGiftCap'] is int ? data['dailyGiftCap'] as int : 50000;
+            _myGiftContribution = data['myGiftContribution'] is int ? data['myGiftContribution'] as int : 0;
+            _loading = false;
+          });
+          return;
+        }
+      }
+    } catch (_) {}
+    if (mounted) {
+      setState(() => _loading = false);
+    }
+  }
+
+  String get _badgeUrl {
+    final padded = _level.clamp(1, 10).toString().padLeft(2, '0');
+    return 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/level-badges/level-$padded.png';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomSafe = MediaQuery.paddingOf(context).bottom;
+    final expProgress = _nextLevelExp > 0
+        ? (_roomExp / _nextLevelExp).clamp(0.0, 1.0)
+        : 1.0;
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.only(
+        left: 16.w,
+        right: 16.w,
+        top: 8.h,
+        bottom: 12.h + bottomSafe,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFF121216),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+        border: Border(
+          top: BorderSide(
+            color: Colors.white.withValues(alpha: 0.08),
+            width: 0.7,
+          ),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header tab row matching Gift BottomSheet template
+          SizedBox(
+            height: 26.h,
+            child: Row(
+              children: [
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Room Level',
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: Colors.white,
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Container(
+                      width: 14.w,
+                      height: 1.6.h,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF7A45),
+                        borderRadius: BorderRadius.circular(2.r),
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                CachedNetworkImage(
+                  imageUrl: _badgeUrl,
+                  height: 18.h,
+                  fit: BoxFit.contain,
+                  fadeInDuration: Duration.zero,
+                  fadeOutDuration: Duration.zero,
+                  errorWidget: (_, __, ___) => Text(
+                    'Lv.$_level',
+                    style: TextStyle(
+                      fontFamily: 'SF Pro Rounded',
+                      color: const Color(0xFF38BDF8),
+                      fontSize: 10.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                SizedBox(width: 5.w),
+                Text(
+                  'Lv.$_level',
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.white,
+                    fontSize: 11.sp,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          Divider(
+            height: 1,
+            thickness: 0.5,
+            color: Colors.white.withValues(alpha: 0.08),
+          ),
+
+          SizedBox(height: 8.h),
+
+          // Overall Room EXP progress
+          Row(
+            children: [
+              Text(
+                'Room EXP',
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: Colors.white.withValues(alpha: 0.72),
+                  fontSize: 9.5.sp,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                _level >= 10 ? '$_roomExp (MAX)' : '$_roomExp / $_nextLevelExp',
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: const Color(0xFFFFD166),
+                  fontSize: 9.5.sp,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 4.h),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4.r),
+            child: LinearProgressIndicator(
+              value: expProgress,
+              minHeight: 4.5.h,
+              backgroundColor: Colors.white.withValues(alpha: 0.08),
+              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFF7A45)),
+            ),
+          ),
+
+          SizedBox(height: 10.h),
+
+          if (_loading)
+            SizedBox(
+              height: 90.h,
+              child: const Center(
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Color(0xFFFF7A45),
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            _buildExpTaskCard(
+              title: 'Play Voice Room',
+              myContribution: _myPlayContribution,
+              rateText: '5 Minute / 5 EXP (Double for VIP)',
+              current: _dailyPlayExp,
+              cap: _dailyPlayCap,
+              barColor: const Color(0xFF38BDF8),
+            ),
+            SizedBox(height: 8.h),
+            _buildExpTaskCard(
+              title: 'Send Gifts',
+              myContribution: _myGiftContribution,
+              rateText: '10 Gold / 1 EXP',
+              current: _dailyGiftExp,
+              cap: _dailyGiftCap,
+              barColor: const Color(0xFFFF8C42),
+            ),
+          ],
+
+          SizedBox(height: 10.h),
+
+          Text(
+            '1. The system will only update your Voice Room Calculation once per hour.\n'
+            '2. Each room can receive 55k EXP maximum each day.\n'
+            '3. Each player can contribute 20k EXP maximum each day to all rooms.',
+            style: TextStyle(
+              fontFamily: 'SF Pro Rounded',
+              color: Colors.white.withValues(alpha: 0.45),
+              fontSize: 8.5.sp,
+              fontWeight: FontWeight.w400,
+              height: 1.45,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExpTaskCard({
+    required String title,
+    required int myContribution,
+    required String rateText,
+    required int current,
+    required int cap,
+    required Color barColor,
+  }) {
+    final progress = cap > 0 ? (current / cap).clamp(0.0, 1.0) : 0.0;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1A1E),
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: Colors.white,
+                  fontSize: 10.5.sp,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                'My Contribution: $myContribution',
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: Colors.white.withValues(alpha: 0.72),
+                  fontSize: 9.sp,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 3.h),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  rateText,
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.white.withValues(alpha: 0.50),
+                    fontSize: 8.5.sp,
+                    fontWeight: FontWeight.w400,
+                  ),
+                ),
+              ),
+              Text(
+                '$current/$cap',
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  color: Colors.white.withValues(alpha: 0.80),
+                  fontSize: 8.5.sp,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 5.h),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3.r),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 3.5.h,
+              backgroundColor: Colors.white.withValues(alpha: 0.08),
+              valueColor: AlwaysStoppedAnimation<Color>(barColor),
+            ),
+          ),
+        ],
       ),
     );
   }
