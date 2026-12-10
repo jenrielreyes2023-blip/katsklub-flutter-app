@@ -206,12 +206,6 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
       decoration: BoxDecoration(
         color: const Color(0xFF141620),
         borderRadius: BorderRadius.circular(18.r),
-        border: Border.all(
-          color: widget.isRoomOwner
-              ? const Color(0xFFFFB800).withValues(alpha: 0.35)
-              : Colors.white.withValues(alpha: 0.14),
-          width: 1.0,
-        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.58),
@@ -219,6 +213,15 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
             offset: const Offset(0, 10),
           ),
         ],
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18.r),
+        border: Border.all(
+          color: widget.isRoomOwner
+              ? const Color(0xFFFFB800).withValues(alpha: 0.42)
+              : Colors.white.withValues(alpha: 0.16),
+          width: 1.0,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -350,9 +353,9 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                                   style: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     color: Colors.white,
-                                    fontSize: 13.5.sp,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.2,
+                                    fontSize: 11.5.sp,
+                                    fontWeight: FontWeight.w400,
+                                    letterSpacing: -0.1,
                                   ),
                                 ),
                               ),
