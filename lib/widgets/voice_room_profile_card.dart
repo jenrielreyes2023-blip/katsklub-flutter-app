@@ -36,6 +36,7 @@ class VoiceRoomProfileCard extends StatefulWidget {
     this.onModerateMute,
     this.onModerateLiftUp,
     this.onModerateKick,
+    this.onModerateBlock,
   });
 
   final VoiceRoomUser user;
@@ -53,6 +54,7 @@ class VoiceRoomProfileCard extends StatefulWidget {
   final VoidCallback? onModerateMute;
   final VoidCallback? onModerateLiftUp;
   final VoidCallback? onModerateKick;
+  final VoidCallback? onModerateBlock;
 
   static Future<void> show(
     BuildContext context, {
@@ -71,6 +73,7 @@ class VoiceRoomProfileCard extends StatefulWidget {
     VoidCallback? onModerateMute,
     VoidCallback? onModerateLiftUp,
     VoidCallback? onModerateKick,
+    VoidCallback? onModerateBlock,
   }) {
     return showGeneralDialog<void>(
       context: context,
@@ -98,6 +101,7 @@ class VoiceRoomProfileCard extends StatefulWidget {
               onModerateMute: onModerateMute,
               onModerateLiftUp: onModerateLiftUp,
               onModerateKick: onModerateKick,
+              onModerateBlock: onModerateBlock,
             ),
           ),
         );
@@ -648,6 +652,23 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
               },
             ),
           ),
+          if (widget.onModerateBlock != null) ...[
+            Container(
+              width: 0.7,
+              height: 16.h,
+              color: Colors.white.withValues(alpha: 0.12),
+            ),
+            Expanded(
+              child: _buildModerationTextButton(
+                label: 'Block',
+                color: const Color(0xFFFF6B6B),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  widget.onModerateBlock?.call();
+                },
+              ),
+            ),
+          ],
         ],
       ),
     );

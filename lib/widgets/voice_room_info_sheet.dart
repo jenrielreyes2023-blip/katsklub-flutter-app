@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../config/api_config.dart';
 import '../models/voice_room.dart';
 import '../screens/voice_room/voice_room_admins_screen.dart';
+import '../screens/voice_room/voice_room_settings_screen.dart';
 import '../services/auth_service.dart';
 import '../services/voice_room_controller.dart';
 import 'voice_room_gift_sheet.dart';
@@ -436,9 +437,14 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
           }
         }
 
-        final noticeText = liveRoom.description.trim().isNotEmpty
-            ? liveRoom.description.trim()
-            : '-';
+        final noticeText = liveRoom.announcement.trim().isNotEmpty
+            ? liveRoom.announcement.trim()
+            : (liveRoom.description.trim().isNotEmpty
+                ? liveRoom.description.trim()
+                : '-');
+        final myId = widget.controller.currentUser?.id?.toString();
+        final isHost = widget.controller.isHost ||
+            (myId != null && liveRoom.host.id.toString() == myId);
 
         return ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxHeight),
@@ -482,15 +488,21 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
-                          _buildTopCircleButton(
-                            icon: Icons.settings_outlined,
-                            onTap: () {
-                              HapticFeedback.lightImpact();
-                              Navigator.of(sheetCtx).pop();
-                              widget.onOpenOptions(liveRoom);
-                            },
-                          ),
-                          SizedBox(width: 8.w),
+                          if (isHost) ...[
+                            _buildTopCircleButton(
+                              icon: Icons.settings_outlined,
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                Navigator.of(sheetCtx).pop();
+                                VoiceRoomSettingsScreen.open(
+                                  widget.parentContext,
+                                  liveRoom,
+                                  widget.controller,
+                                );
+                              },
+                            ),
+                            SizedBox(width: 8.w),
+                          ],
                           _buildTopCircleButton(
                             icon: Icons.share_outlined,
                             onTap: () => _shareRoom(liveRoom),

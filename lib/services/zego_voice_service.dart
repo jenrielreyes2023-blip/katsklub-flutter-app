@@ -623,4 +623,24 @@ class ZegoVoiceService {
       debugPrint('[ZegoVoiceService] setReverb error: $e');
     }
   }
+
+  /// Apply High Quality audio mode (192kbps Stereo) vs Standard Quality
+  Future<void> setHighQualityMode(bool enabled) async {
+    try {
+      await ZegoExpressEngine.instance.setAudioConfig(
+        ZegoAudioConfig.preset(
+          enabled
+              ? ZegoAudioConfigPreset.HighQualityStereo
+              : ZegoAudioConfigPreset.StandardQuality,
+        ),
+      );
+      await ZegoExpressEngine.instance.setAudioCaptureStereoMode(
+        enabled
+            ? ZegoAudioCaptureStereoMode.Always
+            : ZegoAudioCaptureStereoMode.None,
+      );
+    } catch (e) {
+      debugPrint('[ZegoVoiceService] setHighQualityMode error: $e');
+    }
+  }
 }

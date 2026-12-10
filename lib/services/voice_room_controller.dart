@@ -672,39 +672,168 @@ class VoiceRoomController extends ChangeNotifier {
     return updateRoomInfo(title: newTitle);
   }
 
-  /// Update room info (title, coverUrl/iconUrl, description)
-  Future<bool> updateRoomInfo({String? title, String? coverUrl, String? description}) async {
+  /// Update room info & settings (Host only)
+  Future<bool> updateRoomInfo({
+    String? title,
+    String? coverUrl,
+    String? description,
+    String? announcement,
+    String? roomMode,
+    String? category,
+    String? theme,
+    String? partnerSeatMode,
+    bool? highQualityMode,
+    bool? banTextChat,
+    bool? noImages,
+    bool? isLocked,
+    String? pin,
+  }) async {
     if (_currentRoom == null) return false;
 
     try {
       final token = await AuthService().getToken();
+      final body = <String, dynamic>{};
+      if (title != null && title.trim().isNotEmpty) body['title'] = title.trim();
+      if (coverUrl != null) body['coverUrl'] = coverUrl.trim();
+      if (description != null) body['description'] = description.trim();
+      if (announcement != null) body['announcement'] = announcement.trim();
+      if (roomMode != null) body['roomMode'] = roomMode.trim();
+      if (category != null && category.trim().isNotEmpty) body['category'] = category.trim();
+      if (theme != null && theme.trim().isNotEmpty) body['theme'] = theme.trim();
+      if (partnerSeatMode != null) body['partnerSeatMode'] = partnerSeatMode.trim();
+      if (highQualityMode != null) body['highQualityMode'] = highQualityMode;
+      if (banTextChat != null) body['banTextChat'] = banTextChat;
+      if (noImages != null) body['noImages'] = noImages;
+      if (isLocked != null) body['isLocked'] = isLocked;
+      if (pin != null) body['pin'] = pin.trim();
+
       final res = await http.patch(
         ApiConfig.uri('/api/voice-rooms/${_currentRoom!.id}'),
         headers: {
           'Content-Type': 'application/json',
           if (token != null) 'Authorization': 'Bearer $token',
         },
-        body: jsonEncode({
-          if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
-          if (coverUrl != null) 'coverUrl': coverUrl.trim(),
-          if (description != null) 'description': description.trim(),
-        }),
+        body: jsonEncode(body),
       );
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         if (data['ok'] == true) {
+          final r = data['room'] is Map ? Map<String, dynamic>.from(data['room']) : null;
           _currentRoom = _currentRoom!.copyWith(
-            title: title != null && title.trim().isNotEmpty ? title.trim() : _currentRoom!.title,
-            coverUrl: coverUrl != null ? coverUrl.trim() : _currentRoom!.coverUrl,
-            description: description != null ? description.trim() : _currentRoom!.description,
+            title: r?['title']?.toString() ??
+                (title != null && title.trim().isNotEmpty ? title.trim() : _currentRoom!.title),
+            coverUrl: r?['coverUrl']?.toString() ?? (coverUrl != null ? coverUrl.trim() : _currentRoom!.coverUrl),
+            description: r?['description']?.toString() ??
+                (description != null ? description.trim() : _currentRoom!.description),
+            announcement: r?['announcement']?.toString() ??
+                (announcement != null ? announcement.trim() : _currentRoom!.announcement),
+            roomMode: r?['roomMode']?.toString() ?? (roomMode ?? _currentRoom!.roomMode),
+            category: r?['category']?.toString() ?? (category ?? _currentRoom!.category),
+            theme: r?['theme']?.toString() ?? (theme ?? _currentRoom!.theme),
+            partnerSeatMode:
+                r?['partnerSeatMode']?.toString() ?? (partnerSeatMode ?? _currentRoom!.partnerSeatMode),
+            highQualityMode: r?['highQualityMode'] != null
+                ? r!['highQualityMode'] == true
+                : (highQualityMode ?? _currentRoom!.highQualityMode),
+            banTextChat: r?['banTextChat'] != null
+                ? r!['banTextChat'] == true
+                : (banTextChat ?? _currentRoom!.banTextChat),
+            noImages: r?['noImages'] != null
+                ? r!['noImages'] == true
+                : (noImages ?? _currentRoom!.noImages),
+            isLocked: r?['isLocked'] != null
+                ? r!['isLocked'] == true
+                : (isLocked ?? _currentRoom!.isLocked),
+            hasPin: r?['hasPin'] != null
+                ? r!['hasPin'] == true
+                : (isLocked == false
+                    ? false
+                    : (pin != null ? pin.trim().isNotEmpty : _currentRoom!.hasPin)),
           );
+          if (highQualityMode != null) {
+            unawaited(ZegoVoiceService().setHighQualityMode(highQualityMode));
+          }
           notifyListeners();
           return true;
         }
       }
     } catch (e) {
       debugPrint('[VoiceRoomController] Update room info error: $e');
+    }
+    return false;
+  }
+
+  /// Fetch blocked users for a room (host/admin only)
+  Future<List<VoiceRoomUser>> fetchBlockedUsers(int roomId) async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.get(
+        ApiConfig.uri('/api/voice-rooms/$roomId/blocks'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true && data['blocks'] is List) {
+          return (data['blocks'] as List)
+              .map((b) => VoiceRoomUser.fromJson(Map<String, dynamic>.from(b)))
+              .toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('[VoiceRoomController] fetchBlockedUsers error: $e');
+    }
+    return <VoiceRoomUser>[];
+  }
+
+  /// Block a user from this room (Host only)
+  Future<bool> blockUser(int roomId, int targetUserId) async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.post(
+        ApiConfig.uri('/api/voice-rooms/$roomId/blocks'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({'userId': targetUserId}),
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true) {
+          if (_currentRoom != null && _currentRoom!.id == roomId) {
+            _audienceMembers.removeWhere((u) => u.id == targetUserId);
+            notifyListeners();
+          }
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[VoiceRoomController] blockUser error: $e');
+    }
+    return false;
+  }
+
+  /// Unblock a user from this room (Host only)
+  Future<bool> unblockUser(int roomId, int targetUserId) async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.delete(
+        ApiConfig.uri('/api/voice-rooms/$roomId/blocks/$targetUserId'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        return data['ok'] == true;
+      }
+    } catch (e) {
+      debugPrint('[VoiceRoomController] unblockUser error: $e');
     }
     return false;
   }
@@ -1197,6 +1326,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:user_joined');
     socket.off('voice_room:user_left');
     socket.off('voice_room:info_updated');
+    socket.off('voice_room:user_blocked');
     socket.off('voice_room:admins_updated');
     socket.off('voice_room:music_updated');
     socket.off('voice_room:music_volume');
@@ -1351,17 +1481,56 @@ class VoiceRoomController extends ChangeNotifier {
       final newTitle = data['title']?.toString();
       final coverUrl = data['coverUrl']?.toString();
       final description = data['description']?.toString();
+      final announcement = data['announcement']?.toString();
+      final roomMode = data['roomMode']?.toString();
+      final category = data['category']?.toString();
+      final theme = data['theme']?.toString();
+      final partnerSeatMode = data['partnerSeatMode']?.toString();
       final isLocked = data['isLocked'] == true;
       final hasPin = data['hasPin'] == true;
+      final highQualityMode = data['highQualityMode'] != null
+          ? data['highQualityMode'] == true
+          : null;
+      final banTextChat = data['banTextChat'] != null
+          ? data['banTextChat'] == true
+          : null;
+      final noImages = data['noImages'] != null
+          ? data['noImages'] == true
+          : null;
 
       _currentRoom = _currentRoom!.copyWith(
         title: newTitle ?? _currentRoom!.title,
         coverUrl: coverUrl ?? _currentRoom!.coverUrl,
         description: description ?? _currentRoom!.description,
+        announcement: announcement ?? _currentRoom!.announcement,
+        roomMode: roomMode ?? _currentRoom!.roomMode,
+        category: category ?? _currentRoom!.category,
+        theme: theme ?? _currentRoom!.theme,
+        partnerSeatMode: partnerSeatMode ?? _currentRoom!.partnerSeatMode,
+        highQualityMode: highQualityMode ?? _currentRoom!.highQualityMode,
+        banTextChat: banTextChat ?? _currentRoom!.banTextChat,
+        noImages: noImages ?? _currentRoom!.noImages,
         isLocked: data['isLocked'] != null ? isLocked : _currentRoom!.isLocked,
         hasPin: data['hasPin'] != null ? hasPin : _currentRoom!.hasPin,
       );
+      if (highQualityMode != null) {
+        unawaited(ZegoVoiceService().setHighQualityMode(highQualityMode));
+      }
       notifyListeners();
+    });
+
+    socket.on('voice_room:user_blocked', (data) {
+      if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
+      final blockedUserId = data['userId']?.toString();
+      if (blockedUserId == null) return;
+      _audienceMembers.removeWhere((u) => u.id.toString() == blockedUserId);
+      if (_currentUser != null && _currentUser!.id.toString() == blockedUserId) {
+        unawaited(leaveRoom());
+      } else {
+        notifyListeners();
+      }
     });
 
     // Real-time shared room music updates (play, pause, queue add/remove, track advance, stop)

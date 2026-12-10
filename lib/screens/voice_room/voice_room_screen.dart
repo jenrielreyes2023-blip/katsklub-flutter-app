@@ -11,10 +11,11 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
-import 'edit_voice_room_screen.dart';
 import 'voice_room_level_screen.dart';
+import 'voice_room_settings_screen.dart';
 import '../user_profile_screen.dart';
 import '../../config/api_config.dart';
+import '../../config/voice_room_backgrounds.dart';
 import '../../models/remote_theme_config.dart';
 import '../../models/user.dart';
 import '../../models/voice_room.dart';
@@ -178,6 +179,23 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         );
         return;
       }
+      if (seat.seatIndex == 0) {
+        final isViewerAdmin =
+            room.admins.any((a) => a.id.toString() == myId?.toString());
+        if (room.partnerSeatMode == 'off') {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Partner Seat is currently turned off')),
+          );
+          return;
+        }
+        if (room.partnerSeatMode == 'host_only' && !isViewerAdmin) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Partner Seat is restricted to host/admins only')),
+          );
+          return;
+        }
+      }
       controller.takeSeat(seat.seatIndex);
       return;
     }
@@ -217,6 +235,57 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       onModerateKick: canModerate
           ? () => controller.kickSeat(seat.seatIndex)
           : null,
+      onModerateBlock: (!isMe && isHost)
+          ? () => _confirmAndBlockUser(room, targetUser)
+          : null,
+    );
+  }
+
+  Future<void> _confirmAndBlockUser(VoiceRoom room, VoiceRoomUser targetUser) async {
+    final displayName = targetUser.fullName.trim().isNotEmpty
+        ? targetUser.fullName.trim()
+        : targetUser.username;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
+        title: Text(
+          'Block User',
+          style: TextStyle(
+            color: const Color(0xFF111827),
+            fontSize: 15.sp,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        content: Text(
+          'Block $displayName from this room? They will be removed and unable to re-enter or take a seat.',
+          style: TextStyle(
+            color: const Color(0xFF4B5563),
+            fontSize: 13.sp,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(false),
+            child: const Text('Cancel', style: TextStyle(color: Color(0xFF6B7280))),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(true),
+            child: const Text('Block', style: TextStyle(color: Color(0xFFEF4444))),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok = await VoiceRoomController().blockUser(room.id, targetUser.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? 'Blocked $displayName from room' : 'Failed to block $displayName'),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 
@@ -265,6 +334,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             controller.kickSeat(seat.seatIndex);
           },
         ),
+        if (controller.isHost)
+          KatsSheetItem(
+            title: 'Block from Room',
+            subtitle: 'Remove user and prevent re-entering',
+            icon: Icons.block_rounded,
+            isDestructive: true,
+            onTap: () {
+              Navigator.pop(context);
+              _confirmAndBlockUser(room, targetUser);
+            },
+          ),
       ],
     );
   }
@@ -593,7 +673,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             iconColor: const Color(0xFF06B6D4),
             onTap: () {
               Navigator.pop(context);
-              EditVoiceRoomScreen.open(context, controller.currentRoom!, controller);
+              VoiceRoomSettingsScreen.open(context, controller.currentRoom!, controller);
             },
           ),
       ],
@@ -666,6 +746,25 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   }
 
   void _showChatInputSheet() {
+    final controller = VoiceRoomController();
+    final room = controller.currentRoom;
+    final myId = controller.currentUser?.id;
+    final isStaff = room != null &&
+        (controller.isHost || room.isUserHostOrAdmin(myId));
+
+    if (room != null && room.banTextChat && !isStaff) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Text chatting is currently disabled in this room'),
+          duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final hideImages = room != null && room.noImages && !isStaff;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -686,58 +785,60 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
               child: Row(
                 children: [
-                  // Left 1: Picture attachment icon
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      Navigator.pop(ctx);
-                      _pickAndSendImage();
-                    },
-                    child: Container(
-                      width: 32.r,
-                      height: 32.r,
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.image_outlined,
-                        color: Colors.white70,
-                        size: 22,
+                  if (!hideImages) ...[
+                    // Left 1: Picture attachment icon
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.pop(ctx);
+                        _pickAndSendImage();
+                      },
+                      child: Container(
+                        width: 32.r,
+                        height: 32.r,
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.image_outlined,
+                          color: Colors.white70,
+                          size: 22,
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 4.w),
+                    SizedBox(width: 4.w),
 
-                  // Left 2: GIF icon
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      Navigator.pop(ctx);
-                      _pickAndSendGif();
-                    },
-                    child: Container(
-                      width: 32.r,
-                      height: 32.r,
-                      alignment: Alignment.center,
+                    // Left 2: GIF icon
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.pop(ctx);
+                        _pickAndSendGif();
+                      },
                       child: Container(
-                        padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.white54, width: 1.2),
-                          borderRadius: BorderRadius.circular(4.r),
-                        ),
-                        child: Text(
-                          'GIF',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 9.sp,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.5,
+                        width: 32.r,
+                        height: 32.r,
+                        alignment: Alignment.center,
+                        child: Container(
+                          padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: Colors.white54, width: 1.2),
+                            borderRadius: BorderRadius.circular(4.r),
+                          ),
+                          child: Text(
+                            'GIF',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.sp,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 6.w),
+                    SizedBox(width: 6.w),
+                  ],
 
                   // Center: Input TextField
                   Expanded(
@@ -2163,18 +2264,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildTopSheetFunctionTile(
-                    icon: Icons.settings_rounded,
-                    label: 'Settings',
-                    onTap: () {
-                      Navigator.pop(sheetCtx);
-                      if (isHost) {
-                        EditVoiceRoomScreen.open(context, room, controller);
-                      } else {
-                        _showRoomToolsSheet(context, room, controller);
-                      }
-                    },
-                  ),
+                  if (isHost)
+                    _buildTopSheetFunctionTile(
+                      icon: Icons.settings_rounded,
+                      label: 'Settings',
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        VoiceRoomSettingsScreen.open(context, room, controller);
+                      },
+                    ),
                   _buildTopSheetFunctionTile(
                     icon: Icons.auto_awesome_rounded,
                     label: 'Recommendation Card',
@@ -2238,9 +2336,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         backgroundColor: const Color(0xFF2A2B30),
         body: Stack(
           children: [
-            // Unified solid #2A2B30 Voice Room Background
-            const Positioned.fill(
-              child: ColoredBox(color: Color(0xFF2A2B30)),
+            // Dynamic Voice Room Background (defaults to Brief #2A2B30)
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: VoiceRoomBackgrounds.byKey(room.theme).toDecoration(),
+              ),
             ),
 
             SafeArea(
@@ -3102,32 +3202,41 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
                       // 3. Type message... Pill Input (Takes flex)
                       Expanded(
-                        child: GestureDetector(
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            _showChatInputSheet();
-                          },
-                          child: Container(
-                            height: 30.r,
-                            padding: EdgeInsets.symmetric(horizontal: 11.w),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF212227),
-                              borderRadius: BorderRadius.circular(15.r),
-                            ),
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              children: [
-                                Text(
-                                  'Type...',
-                                  style: TextStyle(
-                                    color: Colors.white38,
-                                    fontSize: 10.5.sp,
-                                    fontWeight: FontWeight.w400,
-                                  ),
+                        child: Builder(
+                          builder: (_) {
+                            final isStaff = controller.isHost ||
+                                room.isUserHostOrAdmin(controller.currentUser?.id);
+                            final chatDisabled = room.banTextChat && !isStaff;
+                            return GestureDetector(
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                _showChatInputSheet();
+                              },
+                              child: Container(
+                                height: 30.r,
+                                padding: EdgeInsets.symmetric(horizontal: 11.w),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF212227),
+                                  borderRadius: BorderRadius.circular(15.r),
                                 ),
-                              ],
-                            ),
-                          ),
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      chatDisabled ? 'Chat disabled' : 'Type...',
+                                      style: TextStyle(
+                                        color: chatDisabled
+                                            ? Colors.white24
+                                            : Colors.white38,
+                                        fontSize: 10.5.sp,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                       SizedBox(width: 5.w),

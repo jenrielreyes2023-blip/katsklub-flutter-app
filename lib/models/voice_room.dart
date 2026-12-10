@@ -195,8 +195,14 @@ class VoiceRoom {
   final int level;
   final int roomExp;
   final String description;
+  final String announcement;
+  final String roomMode;
   final String category;
   final String theme;
+  final String partnerSeatMode;
+  final bool highQualityMode;
+  final bool banTextChat;
+  final bool noImages;
   final String coverUrl;
   final String roomType;
   final DateTime? expiresAt;
@@ -224,8 +230,14 @@ class VoiceRoom {
     int level = 3,
     this.roomExp = 0,
     required this.description,
+    this.announcement = '',
+    this.roomMode = 'Normal',
     required this.category,
     required this.theme,
+    this.partnerSeatMode = 'enable_all',
+    this.highQualityMode = true,
+    this.banTextChat = false,
+    this.noImages = false,
     required this.coverUrl,
     this.roomType = 'temporary',
     this.expiresAt,
@@ -299,8 +311,14 @@ class VoiceRoom {
     int? level,
     int? roomExp,
     String? description,
+    String? announcement,
+    String? roomMode,
     String? category,
     String? theme,
+    String? partnerSeatMode,
+    bool? highQualityMode,
+    bool? banTextChat,
+    bool? noImages,
     String? coverUrl,
     String? roomType,
     DateTime? expiresAt,
@@ -325,8 +343,14 @@ class VoiceRoom {
       level: level ?? this.level,
       roomExp: roomExp ?? this.roomExp,
       description: description ?? this.description,
+      announcement: announcement ?? this.announcement,
+      roomMode: roomMode ?? this.roomMode,
       category: category ?? this.category,
       theme: theme ?? this.theme,
+      partnerSeatMode: partnerSeatMode ?? this.partnerSeatMode,
+      highQualityMode: highQualityMode ?? this.highQualityMode,
+      banTextChat: banTextChat ?? this.banTextChat,
+      noImages: noImages ?? this.noImages,
       coverUrl: coverUrl ?? this.coverUrl,
       roomType: roomType ?? this.roomType,
       expiresAt: expiresAt ?? this.expiresAt,
@@ -423,8 +447,23 @@ class VoiceRoom {
       level: parsedLevel,
       roomExp: parsedRoomExp,
       description: json['description']?.toString() ?? '',
+      announcement: (json['announcement']?.toString() ?? '').isNotEmpty
+          ? json['announcement'].toString()
+          : (json['description']?.toString() ?? ''),
+      roomMode: (json['roomMode'] ?? json['room_mode'] ?? 'Normal').toString(),
       category: json['category']?.toString() ?? 'Chat',
       theme: json['theme']?.toString() ?? 'cosmic_night',
+      partnerSeatMode:
+          (json['partnerSeatMode'] ?? json['partner_seat_mode'] ?? 'enable_all')
+              .toString(),
+      highQualityMode: json['highQualityMode'] != null
+          ? json['highQualityMode'] == true
+          : (json['high_quality_mode'] != null
+              ? json['high_quality_mode'] == true
+              : true),
+      banTextChat:
+          json['banTextChat'] == true || json['ban_text_chat'] == true,
+      noImages: json['noImages'] == true || json['no_images'] == true,
       coverUrl: json['coverUrl']?.toString() ?? json['cover_url']?.toString() ?? '',
       roomType: json['roomType']?.toString() ?? json['room_type']?.toString() ?? 'temporary',
       expiresAt: parsedExpiresAt,
