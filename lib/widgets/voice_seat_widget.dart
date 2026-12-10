@@ -58,8 +58,8 @@ class VoiceSeatWidget extends StatelessWidget {
               alignment: Alignment.center,
               clipBehavior: Clip.none,
               children: [
-                // Dual glass-white expanding soundwave ripples (works cleanly on any VR theme color)
-                if (isSpeaking)
+                // Dual glass-white expanding soundwave ripples (always finishes full wave unless mic is muted/off)
+                if (user != null)
                   Positioned(
                     left: (avatarSize - rippleSize) / 2,
                     top: (avatarSize - rippleSize) / 2,
@@ -68,6 +68,8 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: IgnorePointer(
                       child: RepaintBoundary(
                         child: _GlassSoundWaveRipple(
+                          isSpeaking: isSpeaking,
+                          forceStop: seat.isMuted || effectiveAway,
                           avatarRadius: avatarSize / 2,
                           maxRadius: rippleSize / 2,
                         ),
@@ -271,12 +273,17 @@ class VoiceSeatWidget extends StatelessWidget {
 }
 
 /// Smooth dual-ring glass-white expanding soundwave ripple for active speakers.
+/// Always completes its full wave animation once triggered; only interrupts immediately if mic is muted/off.
 class _GlassSoundWaveRipple extends StatefulWidget {
   const _GlassSoundWaveRipple({
+    required this.isSpeaking,
+    required this.forceStop,
     required this.avatarRadius,
     required this.maxRadius,
   });
 
+  final bool isSpeaking;
+  final bool forceStop;
   final double avatarRadius;
   final double maxRadius;
 
@@ -287,24 +294,80 @@ class _GlassSoundWaveRipple extends StatefulWidget {
 class _GlassSoundWaveRippleState extends State<_GlassSoundWaveRipple>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  bool _isAnimating = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat();
+      duration: const Duration(milliseconds: 1200),
+    );
+    _controller.addStatusListener(_handleStatus);
+    if (widget.isSpeaking && !widget.forceStop) {
+      _startWave();
+    }
+  }
+
+  void _startWave() {
+    if (!_isAnimating) {
+      _isAnimating = true;
+    }
+    _controller.forward(from: 0.0);
+  }
+
+  void _stopImmediately() {
+    _controller.stop();
+    _controller.reset();
+    if (_isAnimating) {
+      _isAnimating = false;
+    }
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.completed) {
+      if (widget.isSpeaking && !widget.forceStop) {
+        // Still detecting sound -> smoothly launch next full wave cycle
+        _controller.forward(from: 0.0);
+      } else {
+        // Sound ended -> hide cleanly now that the wave finished naturally
+        setState(() {
+          _isAnimating = false;
+        });
+        _controller.reset();
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _GlassSoundWaveRipple oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.forceStop) {
+      // Mic turned off / muted -> interrupt immediately
+      if (_isAnimating || _controller.isAnimating) {
+        _stopImmediately();
+      }
+      return;
+    }
+    if (widget.isSpeaking && !_controller.isAnimating) {
+      // Any new sound detected -> start a full wave cycle
+      _startWave();
+    }
   }
 
   @override
   void dispose() {
+    _controller.removeStatusListener(_handleStatus);
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_isAnimating || widget.forceStop) {
+      return const SizedBox.shrink();
+    }
     return CustomPaint(
       painter: _GlassWavePainter(
         animation: _controller,
@@ -331,10 +394,14 @@ class _GlassWavePainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final t = animation.value;
 
-    // Two staggered concentric glass-white waves (phase 0.0 and 0.5)
-    for (int i = 0; i < 2; i++) {
-      final rawPhase = (t + i * 0.5) % 1.0;
-      final eased = Curves.easeOut.transform(rawPhase);
+    // Wave 1 runs from t=0.0..0.75, Wave 2 runs staggered from t=0.25..1.0 so both waves
+    // start from the avatar edge and fully fade out to 0 by t=1.0 with zero snap!
+    const starts = [0.0, 0.25];
+    const span = 0.75;
+    for (final start in starts) {
+      if (t < start || t > start + span) continue;
+      final local = ((t - start) / span).clamp(0.0, 1.0);
+      final eased = Curves.easeOut.transform(local);
       final radius = baseRadius + (maxRadius - baseRadius) * eased;
       final fade = (1.0 - eased).clamp(0.0, 1.0);
 
