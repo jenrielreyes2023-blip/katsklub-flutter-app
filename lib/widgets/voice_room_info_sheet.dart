@@ -402,9 +402,14 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.80;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxHeight = screenHeight * 0.85;
     final double avatarSize = 76.w;
     final double avatarOverlap = 34.w;
+    final double minSheetHeight = (screenHeight * 0.62).clamp(
+      0.0,
+      (maxHeight - avatarOverlap).clamp(0.0, double.infinity),
+    );
 
     return AnimatedBuilder(
       animation: widget.controller,
@@ -443,6 +448,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
               // White sheet container shifted down so the room avatar overlaps its top edge
               Container(
                 margin: EdgeInsets.only(top: avatarOverlap),
+                constraints: BoxConstraints(minHeight: minSheetHeight),
                 width: double.infinity,
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -501,7 +507,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                           16.w,
                           2.h,
                           16.w,
-                          14.h + bottomSafe,
+                          24.h + bottomSafe,
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -785,14 +791,17 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                 fontWeight: FontWeight.w400,
                               ),
                             ),
-                            SizedBox(height: 4.h),
-                            Text(
-                              noticeText,
-                              style: TextStyle(
-                                color: const Color(0xFF111827),
-                                fontSize: 11.5.sp,
-                                fontWeight: FontWeight.w400,
-                                height: 1.35,
+                            SizedBox(height: 6.h),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: 120.h),
+                              child: Text(
+                                noticeText,
+                                style: TextStyle(
+                                  color: const Color(0xFF111827),
+                                  fontSize: 11.5.sp,
+                                  fontWeight: FontWeight.w400,
+                                  height: 1.4,
+                                ),
                               ),
                             ),
                           ],
