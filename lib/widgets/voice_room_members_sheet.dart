@@ -236,60 +236,59 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
-      child: AnimatedBuilder(
-        animation: widget.controller,
-        builder: (sheetCtx, _) {
-          final liveRoom = widget.controller.currentRoom ?? widget.initialRoom;
-          final allMembers = _buildOnlineMembers(liveRoom);
-
-          return Container(
-            width: double.infinity,
-            height: sheetHeight,
-            padding: EdgeInsets.only(
-              left: 16.w,
-              right: 16.w,
-              top: 6.h,
-              bottom: 10.h + bottomSafe,
+      child: Container(
+        width: double.infinity,
+        height: sheetHeight,
+        padding: EdgeInsets.only(
+          left: 16.w,
+          right: 16.w,
+          top: 6.h,
+          bottom: 10.h + bottomSafe,
+        ),
+        decoration: BoxDecoration(
+          color: _sheetBg,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+          border: Border(
+            top: BorderSide(
+              color: Colors.white.withValues(alpha: 0.08),
+              width: 0.7,
             ),
-            decoration: BoxDecoration(
-              color: _sheetBg,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
-              border: Border(
-                top: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  width: 0.7,
-                ),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Drag-to-dismiss ONLY on top handle + header so ListView scroll has zero gesture-arena fight
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onVerticalDragEnd: (details) {
-                    if ((details.primaryVelocity ?? 0) > 250) {
-                      Navigator.of(sheetCtx).pop();
-                    }
-                  },
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Centered drag handle
-                      Center(
-                        child: Container(
-                          width: 32.w,
-                          height: 3.h,
-                          margin: EdgeInsets.only(bottom: 8.h),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF38383A),
-                            borderRadius: BorderRadius.circular(999.r),
-                          ),
-                        ),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Drag-to-dismiss ONLY on top handle + header so ListView scroll has zero gesture-arena fight
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragEnd: (details) {
+                if ((details.primaryVelocity ?? 0) > 250) {
+                  Navigator.of(context).pop();
+                }
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Centered drag handle
+                  Center(
+                    child: Container(
+                      width: 32.w,
+                      height: 3.h,
+                      margin: EdgeInsets.only(bottom: 8.h),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF38383A),
+                        borderRadius: BorderRadius.circular(999.r),
                       ),
+                    ),
+                  ),
 
-                      // Header Tab Row: Online N | Guard | Fans  + Manage icon
-                      SizedBox(
+                  // Header Tab Row: Online N | Guard | Fans + Manage icon
+                  AnimatedBuilder(
+                    animation: widget.controller,
+                    builder: (_, __) {
+                      final liveRoom =
+                          widget.controller.currentRoom ?? widget.initialRoom;
+                      return SizedBox(
                         height: 30.h,
                         child: Row(
                           children: [
@@ -310,7 +309,9 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                               label: 'Fans',
                               count: _fans != null
                                   ? _fans!.length
-                                  : (liveRoom.fansCount > 0 ? liveRoom.fansCount : null),
+                                  : (liveRoom.fansCount > 0
+                                      ? liveRoom.fansCount
+                                      : null),
                               index: 2,
                               accentColor: accentColor,
                             ),
@@ -322,7 +323,8 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                                 widget.onOpenManage(liveRoom);
                               },
                               child: Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 4.w, vertical: 2.h),
                                 child: Icon(
                                   Icons.manage_accounts_rounded,
                                   color: _secondaryText,
@@ -332,30 +334,40 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                             ),
                           ],
                         ),
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                ),
-
-                const Divider(
-                  height: 1,
-                  thickness: 0.5,
-                  color: _dividerColor,
-                ),
-
-                SizedBox(height: 8.h),
-
-                Expanded(
-                  child: _selectedTabIndex == 0
-                      ? _buildOnlineTab(sheetCtx, liveRoom, allMembers, accentColor)
-                      : (_selectedTabIndex == 1
-                          ? _buildGuardTab(sheetCtx, liveRoom, accentColor)
-                          : _buildFansTab(sheetCtx, liveRoom)),
-                ),
-              ],
+                ],
+              ),
             ),
-          );
-        },
+
+            const Divider(
+              height: 1,
+              thickness: 0.5,
+              color: _dividerColor,
+            ),
+
+            SizedBox(height: 8.h),
+
+            Expanded(
+              child: _selectedTabIndex == 2
+                  ? _buildFansTab(context)
+                  : AnimatedBuilder(
+                      animation: widget.controller,
+                      builder: (sheetCtx, _) {
+                        final liveRoom =
+                            widget.controller.currentRoom ?? widget.initialRoom;
+                        if (_selectedTabIndex == 0) {
+                          final allMembers = _buildOnlineMembers(liveRoom);
+                          return _buildOnlineTab(
+                              sheetCtx, liveRoom, allMembers, accentColor);
+                        }
+                        return _buildGuardTab(sheetCtx, liveRoom, accentColor);
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1116,7 +1128,51 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
     );
   }
 
-  Widget _buildFansTab(BuildContext sheetCtx, VoiceRoom liveRoom) {
+  Widget _buildLiteFanAvatar(VoiceRoomUser u) {
+    final size = 36.r;
+    final cleanUrl = u.avatarUrl.trim();
+    final initial = u.fullName.isNotEmpty
+        ? u.fullName[0].toUpperCase()
+        : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?');
+
+    Widget fallback() => Container(
+          width: size,
+          height: size,
+          color: const Color(0xFF2C2C2E),
+          alignment: Alignment.center,
+          child: Text(
+            initial,
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 13.sp,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        );
+
+    return ClipOval(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: cleanUrl.isNotEmpty && cleanUrl.startsWith('http')
+            ? CachedNetworkImage(
+                imageUrl: cleanUrl,
+                width: size,
+                height: size,
+                memCacheWidth: 96,
+                memCacheHeight: 96,
+                fit: BoxFit.cover,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                placeholder: (_, __) => fallback(),
+                errorWidget: (_, __, ___) => fallback(),
+              )
+            : fallback(),
+      ),
+    );
+  }
+
+  Widget _buildFansTab(BuildContext sheetCtx) {
     if (_isLoadingFans && _fans == null) {
       return const Center(
         child: SizedBox(
@@ -1148,8 +1204,12 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
     return ListView.builder(
       padding: EdgeInsets.zero,
       itemExtent: 52.h,
-      cacheExtent: 300.h,
-      physics: const ClampingScrollPhysics(),
+      cacheExtent: 500.h,
+      addAutomaticKeepAlives: false,
+      addRepaintBoundaries: false,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
       itemCount: fans.length,
       itemBuilder: (_, index) {
         final u = fans[index];
@@ -1163,7 +1223,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
               padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
               child: Row(
                 children: [
-                  _buildFastAvatar(u),
+                  _buildLiteFanAvatar(u),
                   SizedBox(width: 10.w),
                   Expanded(
                     child: Column(
