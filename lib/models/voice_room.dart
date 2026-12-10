@@ -200,6 +200,8 @@ class VoiceRoom {
   final String category;
   final String theme;
   final String partnerSeatMode;
+  final bool partnerSeatForOwner;
+  final bool normalPartnerSeat;
   final bool highQualityMode;
   final bool banTextChat;
   final bool noImages;
@@ -235,6 +237,8 @@ class VoiceRoom {
     required this.category,
     required this.theme,
     this.partnerSeatMode = 'enable_all',
+    this.partnerSeatForOwner = false,
+    this.normalPartnerSeat = false,
     this.highQualityMode = true,
     this.banTextChat = false,
     this.noImages = false,
@@ -316,6 +320,8 @@ class VoiceRoom {
     String? category,
     String? theme,
     String? partnerSeatMode,
+    bool? partnerSeatForOwner,
+    bool? normalPartnerSeat,
     bool? highQualityMode,
     bool? banTextChat,
     bool? noImages,
@@ -348,6 +354,8 @@ class VoiceRoom {
       category: category ?? this.category,
       theme: theme ?? this.theme,
       partnerSeatMode: partnerSeatMode ?? this.partnerSeatMode,
+      partnerSeatForOwner: partnerSeatForOwner ?? this.partnerSeatForOwner,
+      normalPartnerSeat: normalPartnerSeat ?? this.normalPartnerSeat,
       highQualityMode: highQualityMode ?? this.highQualityMode,
       banTextChat: banTextChat ?? this.banTextChat,
       noImages: noImages ?? this.noImages,
@@ -377,8 +385,8 @@ class VoiceRoom {
           .map((s) => VoiceSeat.fromJson(Map<String, dynamic>.from(s)))
           .toList();
     } else {
-      // default 8 empty seats
-      parsedSeats = List.generate(8, (i) => VoiceSeat(seatIndex: i));
+      // default 9 empty seats (0..7 guest seats + 8 owner's partner seat)
+      parsedSeats = List.generate(9, (i) => VoiceSeat(seatIndex: i));
     }
 
     List<VoiceRoomUser> parsedAdmins = [];
@@ -456,6 +464,10 @@ class VoiceRoom {
       partnerSeatMode:
           (json['partnerSeatMode'] ?? json['partner_seat_mode'] ?? 'enable_all')
               .toString(),
+      partnerSeatForOwner: json['partnerSeatForOwner'] == true ||
+          json['partner_seat_for_owner'] == true,
+      normalPartnerSeat: json['normalPartnerSeat'] == true ||
+          json['normal_partner_seat'] == true,
       highQualityMode: json['highQualityMode'] != null
           ? json['highQualityMode'] == true
           : (json['high_quality_mode'] != null

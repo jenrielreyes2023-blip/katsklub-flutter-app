@@ -179,22 +179,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         );
         return;
       }
-      if (seat.seatIndex == 0) {
-        final isViewerAdmin =
-            room.admins.any((a) => a.id.toString() == myId?.toString());
-        if (room.partnerSeatMode == 'off') {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Partner Seat is currently turned off')),
-          );
-          return;
-        }
-        if (room.partnerSeatMode == 'host_only' && !isViewerAdmin) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content: Text('Partner Seat is restricted to host/admins only')),
-          );
-          return;
-        }
+      if (seat.seatIndex == 8 && !room.partnerSeatForOwner) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Partner Seat For Owner is turned off')),
+        );
+        return;
       }
       controller.takeSeat(seat.seatIndex);
       return;
@@ -1263,36 +1252,41 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     );
   }
 
-  Widget _buildSeatCluster(VoiceSeat seatA, VoiceSeat seatB) {
+  Widget _buildSeatCluster(
+    VoiceSeat seatA,
+    VoiceSeat seatB, {
+    bool showHeartbeat = false,
+  }) {
     return SizedBox(
       width: 146.w,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned(
-            top: 0,
-            left: 44.w,
-            right: 44.w,
-            height: 46.w,
-            child: IgnorePointer(
-              child: Center(
-                child: Container(
-                  height: 30.h,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.0),
-                        Colors.black.withValues(alpha: 0.15),
-                        Colors.black.withValues(alpha: 0.0),
-                      ],
+          if (showHeartbeat)
+            Positioned(
+              top: 0,
+              left: 44.w,
+              right: 44.w,
+              height: 46.w,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    height: 30.h,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.0),
+                          Colors.black.withValues(alpha: 0.15),
+                          Colors.black.withValues(alpha: 0.0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
           Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1306,17 +1300,19 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               SizedBox(
                 width: 38.w,
                 height: 46.w,
-                child: Center(
-                  child: SizedBox(
-                    width: 28.w,
-                    height: 18.h,
-                    child: CustomPaint(
-                      painter: SoundWavePainter(
-                        color: Colors.white.withValues(alpha: 0.35),
-                      ),
-                    ),
-                  ),
-                ),
+                child: showHeartbeat
+                    ? Center(
+                        child: SizedBox(
+                          width: 28.w,
+                          height: 18.h,
+                          child: CustomPaint(
+                            painter: SoundWavePainter(
+                              color: Colors.white.withValues(alpha: 0.35),
+                            ),
+                          ),
+                        ),
+                      )
+                    : null,
               ),
               VoiceSeatWidget(
                 key: ValueKey('voice_seat_${seatB.seatIndex}'),
@@ -2544,63 +2540,103 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       isMuted: controller.isHostMuted,
                       soundLevel: controller.hostSoundLevel,
                     );
+                    final ownerPartnerSeat = seats.firstWhere(
+                      (s) => s.seatIndex == 8,
+                      orElse: () => VoiceSeat(seatIndex: 8),
+                    );
+                    final hostSeatWidget = VoiceSeatWidget(
+                      key: const ValueKey('voice_seat_host'),
+                      seat: liveHostSeat,
+                      isHost: true,
+                      isAway: controller.isHostInRoom != true,
+                      onTap: () {
+                        // When the owner is out/away, tapping their seat opens their full profile directly
+                        if (controller.isHostInRoom != true) {
+                          final hostUsername = room.host.username.trim();
+                          if (hostUsername.isNotEmpty) {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    UserProfileScreen(username: hostUsername),
+                              ),
+                            );
+                          }
+                          return;
+                        }
+                        VoiceRoomProfileCard.show(
+                          context,
+                          user: room.host,
+                          isRoomOwner: true,
+                          isRoomAdmin: false,
+                          isMe: controller.isHost,
+                          isMuted: controller.isHostMuted,
+                          onFlirt: controller.isHost
+                              ? null
+                              : () => controller.sendFlirt(room.host),
+                          onSendGift: (controller.isHostInRoom != true)
+                              ? null
+                              : () => VoiceRoomGiftSheet.show(
+                                    context,
+                                    room: room,
+                                    initialReceiver: room.host,
+                                  ),
+                          onToggleMute: controller.isHost
+                              ? () => controller.toggleMute()
+                              : null,
+                          onHostStageOptions: controller.isHost
+                              ? () => _showHostStageOptions(context, controller)
+                              : null,
+                          onMoreOptions: controller.isHost
+                              ? () => _showHostStageOptions(context, controller)
+                              : null,
+                        );
+                      },
+                    );
                     return Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Host Stage Area (Center Top)
+                        // Host Stage Area (Center Top) + Optional Owner's Partner Seat beside it
                         Center(
-                          child: VoiceSeatWidget(
-                            key: const ValueKey('voice_seat_host'),
-                            seat: liveHostSeat,
-                            isHost: true,
-                            isAway: controller.isHostInRoom != true,
-                            onTap: () {
-                              // When the owner is out/away, tapping their seat opens their full profile directly
-                              if (controller.isHostInRoom != true) {
-                                final hostUsername = room.host.username.trim();
-                                if (hostUsername.isNotEmpty) {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => UserProfileScreen(username: hostUsername),
+                          child: room.partnerSeatForOwner
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    hostSeatWidget,
+                                    SizedBox(
+                                      width: 34.w,
+                                      height: 58.w,
+                                      child: room.normalPartnerSeat
+                                          ? Center(
+                                              child: SizedBox(
+                                                width: 28.w,
+                                                height: 18.h,
+                                                child: CustomPaint(
+                                                  painter: SoundWavePainter(
+                                                    color: Colors.white
+                                                        .withValues(alpha: 0.4),
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          : null,
                                     ),
-                                  );
-                                }
-                                return;
-                              }
-                              VoiceRoomProfileCard.show(
-                                context,
-                                user: room.host,
-                                isRoomOwner: true,
-                                isRoomAdmin: false,
-                                isMe: controller.isHost,
-                                isMuted: controller.isHostMuted,
-                                onFlirt: controller.isHost
-                                    ? null
-                                    : () => controller.sendFlirt(room.host),
-                                onSendGift: (controller.isHostInRoom != true)
-                                    ? null
-                                    : () => VoiceRoomGiftSheet.show(
-                                          context,
-                                          room: room,
-                                          initialReceiver: room.host,
-                                        ),
-                                onToggleMute: controller.isHost
-                                    ? () => controller.toggleMute()
-                                    : null,
-                                onHostStageOptions: controller.isHost
-                                    ? () => _showHostStageOptions(context, controller)
-                                    : null,
-                                onMoreOptions: controller.isHost
-                                    ? () => _showHostStageOptions(context, controller)
-                                    : null,
-                              );
-                            },
-                          ),
+                                    VoiceSeatWidget(
+                                      key: const ValueKey('voice_seat_8'),
+                                      seat: ownerPartnerSeat,
+                                      isHost: true,
+                                      isAway: false,
+                                      onTap: () =>
+                                          _handleSeatTap(ownerPartnerSeat),
+                                    ),
+                                  ],
+                                )
+                              : hostSeatWidget,
                         ),
 
                         SizedBox(height: 14.h),
 
-                        // WePlay 8 Guest Seats in Two 2x2 Clusters with Wave Connectors
+                        // WePlay 8 Guest Seats in Two 2x2 Clusters with Optional Heartbeat Connectors
                         RepaintBoundary(
                           child: Padding(
                             padding: EdgeInsets.symmetric(horizontal: 10.w),
@@ -2613,11 +2649,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                     _buildSeatCluster(
                                       seats.isNotEmpty ? seats[0] : VoiceSeat(seatIndex: 0),
                                       seats.length > 1 ? seats[1] : VoiceSeat(seatIndex: 1),
+                                      showHeartbeat: room.normalPartnerSeat,
                                     ),
                                     SizedBox(width: 26.w),
                                     _buildSeatCluster(
                                       seats.length > 2 ? seats[2] : VoiceSeat(seatIndex: 2),
                                       seats.length > 3 ? seats[3] : VoiceSeat(seatIndex: 3),
+                                      showHeartbeat: room.normalPartnerSeat,
                                     ),
                                   ],
                                 ),
@@ -2629,11 +2667,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                     _buildSeatCluster(
                                       seats.length > 4 ? seats[4] : VoiceSeat(seatIndex: 4),
                                       seats.length > 5 ? seats[5] : VoiceSeat(seatIndex: 5),
+                                      showHeartbeat: room.normalPartnerSeat,
                                     ),
                                     SizedBox(width: 26.w),
                                     _buildSeatCluster(
                                       seats.length > 6 ? seats[6] : VoiceSeat(seatIndex: 6),
                                       seats.length > 7 ? seats[7] : VoiceSeat(seatIndex: 7),
+                                      showHeartbeat: room.normalPartnerSeat,
                                     ),
                                   ],
                                 ),

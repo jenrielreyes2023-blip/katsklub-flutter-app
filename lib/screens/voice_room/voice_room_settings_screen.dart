@@ -13,6 +13,7 @@ import '../../services/auth_service.dart';
 import '../../services/voice_room_controller.dart';
 import 'voice_room_admins_screen.dart';
 import 'voice_room_block_list_screen.dart';
+import 'voice_room_partner_seat_screen.dart';
 
 class VoiceRoomSettingsScreen extends StatefulWidget {
   const VoiceRoomSettingsScreen({
@@ -111,16 +112,14 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
     );
   }
 
-  String _partnerSeatLabel(String mode) {
-    switch (mode) {
-      case 'host_only':
-        return 'Host Only';
-      case 'off':
-        return 'Off';
-      case 'enable_all':
-      default:
-        return 'Enable All';
+  String _partnerSeatLabel(VoiceRoom room) {
+    if (room.partnerSeatForOwner && room.normalPartnerSeat) {
+      return 'Enable All';
     }
+    if (!room.partnerSeatForOwner && !room.normalPartnerSeat) {
+      return 'Disable';
+    }
+    return room.partnerSeatForOwner ? 'Owner' : 'Normal';
   }
 
   String _displayRoomCode(VoiceRoom room) {
@@ -594,86 +593,16 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
     }
   }
 
-  Future<void> _pickPartnerSeatMode() async {
-    final current = _liveRoom.partnerSeatMode;
-    const options = <(String, String)>[
-      ('enable_all', 'Enable All'),
-      ('host_only', 'Host Only'),
-      ('off', 'Off'),
-    ];
-
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+  Future<void> _openPartnerSeatScreen() async {
+    HapticFeedback.lightImpact();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => VoiceRoomPartnerSeatScreen(
+          room: _liveRoom,
+          controller: widget.controller,
+        ),
       ),
-      builder: (sheetCtx) {
-        return SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: 12.h),
-                child: Text(
-                  'Partner Seat',
-                  style: TextStyle(
-                    color: _textSecondary,
-                    fontSize: 12.sp,
-                  ),
-                ),
-              ),
-              const Divider(height: 1, thickness: 1, color: _hairline),
-              ...options.map((opt) {
-                final isSelected = opt.$1 == current;
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    InkWell(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        Navigator.of(sheetCtx).pop(opt.$1);
-                      },
-                      child: Container(
-                        width: double.infinity,
-                        height: 44.h,
-                        alignment: Alignment.center,
-                        child: Text(
-                          opt.$2,
-                          style: TextStyle(
-                            color: isSelected ? _toggleActive : _textPrimary,
-                            fontSize: 13.5.sp,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const Divider(height: 1, thickness: 1, color: _hairline),
-                  ],
-                );
-              }),
-              InkWell(
-                onTap: () => Navigator.of(sheetCtx).pop(),
-                child: Container(
-                  width: double.infinity,
-                  height: 44.h,
-                  alignment: Alignment.center,
-                  child: Text(
-                    'Cancel',
-                    style: TextStyle(color: _textSecondary, fontSize: 13.sp),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
-
-    if (picked != null && picked != current) {
-      final ok = await widget.controller.updateRoomInfo(partnerSeatMode: picked);
-      if (!ok) _showSnack('Failed to update Partner Seat setting');
-    }
   }
 
   Future<String?> _promptPinDialog({required bool isChange}) async {
@@ -1110,8 +1039,8 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
                   children: [
                     _buildChevronRow(
                       label: 'Partner Seat',
-                      trailingText: _partnerSeatLabel(room.partnerSeatMode),
-                      onTap: _pickPartnerSeatMode,
+                      trailingText: _partnerSeatLabel(room),
+                      onTap: _openPartnerSeatScreen,
                     ),
                     _buildRowDivider(),
                     _buildToggleRow(

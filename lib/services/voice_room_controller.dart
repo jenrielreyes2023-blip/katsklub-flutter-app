@@ -682,6 +682,8 @@ class VoiceRoomController extends ChangeNotifier {
     String? category,
     String? theme,
     String? partnerSeatMode,
+    bool? partnerSeatForOwner,
+    bool? normalPartnerSeat,
     bool? highQualityMode,
     bool? banTextChat,
     bool? noImages,
@@ -701,6 +703,8 @@ class VoiceRoomController extends ChangeNotifier {
       if (category != null && category.trim().isNotEmpty) body['category'] = category.trim();
       if (theme != null && theme.trim().isNotEmpty) body['theme'] = theme.trim();
       if (partnerSeatMode != null) body['partnerSeatMode'] = partnerSeatMode.trim();
+      if (partnerSeatForOwner != null) body['partnerSeatForOwner'] = partnerSeatForOwner;
+      if (normalPartnerSeat != null) body['normalPartnerSeat'] = normalPartnerSeat;
       if (highQualityMode != null) body['highQualityMode'] = highQualityMode;
       if (banTextChat != null) body['banTextChat'] = banTextChat;
       if (noImages != null) body['noImages'] = noImages;
@@ -733,6 +737,12 @@ class VoiceRoomController extends ChangeNotifier {
             theme: r?['theme']?.toString() ?? (theme ?? _currentRoom!.theme),
             partnerSeatMode:
                 r?['partnerSeatMode']?.toString() ?? (partnerSeatMode ?? _currentRoom!.partnerSeatMode),
+            partnerSeatForOwner: r?['partnerSeatForOwner'] != null
+                ? r!['partnerSeatForOwner'] == true
+                : (partnerSeatForOwner ?? _currentRoom!.partnerSeatForOwner),
+            normalPartnerSeat: r?['normalPartnerSeat'] != null
+                ? r!['normalPartnerSeat'] == true
+                : (normalPartnerSeat ?? _currentRoom!.normalPartnerSeat),
             highQualityMode: r?['highQualityMode'] != null
                 ? r!['highQualityMode'] == true
                 : (highQualityMode ?? _currentRoom!.highQualityMode),
@@ -1486,6 +1496,12 @@ class VoiceRoomController extends ChangeNotifier {
       final category = data['category']?.toString();
       final theme = data['theme']?.toString();
       final partnerSeatMode = data['partnerSeatMode']?.toString();
+      final partnerSeatForOwner = data['partnerSeatForOwner'] != null
+          ? data['partnerSeatForOwner'] == true
+          : null;
+      final normalPartnerSeat = data['normalPartnerSeat'] != null
+          ? data['normalPartnerSeat'] == true
+          : null;
       final isLocked = data['isLocked'] == true;
       final hasPin = data['hasPin'] == true;
       final highQualityMode = data['highQualityMode'] != null
@@ -1507,6 +1523,8 @@ class VoiceRoomController extends ChangeNotifier {
         category: category ?? _currentRoom!.category,
         theme: theme ?? _currentRoom!.theme,
         partnerSeatMode: partnerSeatMode ?? _currentRoom!.partnerSeatMode,
+        partnerSeatForOwner: partnerSeatForOwner ?? _currentRoom!.partnerSeatForOwner,
+        normalPartnerSeat: normalPartnerSeat ?? _currentRoom!.normalPartnerSeat,
         highQualityMode: highQualityMode ?? _currentRoom!.highQualityMode,
         banTextChat: banTextChat ?? _currentRoom!.banTextChat,
         noImages: noImages ?? _currentRoom!.noImages,
