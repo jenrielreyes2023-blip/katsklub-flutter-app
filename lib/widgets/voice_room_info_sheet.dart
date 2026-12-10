@@ -201,22 +201,22 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
 
   Widget _buildFallbackLevelBadge(int level) {
     return Container(
-      width: 30.w,
-      height: 30.w,
+      width: 24.w,
+      height: 24.w,
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [Color(0xFF38BDF8), Color(0xFF2563EB)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(8.r),
+        borderRadius: BorderRadius.circular(6.r),
       ),
       alignment: Alignment.center,
       child: Text(
         'Lv.$level',
         style: TextStyle(
           color: Colors.white,
-          fontSize: 8.5.sp,
+          fontSize: 7.5.sp,
           fontWeight: FontWeight.w500,
         ),
       ),
@@ -501,8 +501,8 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                         children: [
                                           CachedNetworkImage(
                                             imageUrl: badgeUrl,
-                                            width: 30.w,
-                                            height: 30.w,
+                                            width: 24.w,
+                                            height: 24.w,
                                             fit: BoxFit.contain,
                                             fadeInDuration: Duration.zero,
                                             fadeOutDuration: Duration.zero,

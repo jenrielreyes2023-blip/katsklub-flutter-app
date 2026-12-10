@@ -1993,11 +1993,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 children: [
                   // WePlay-Style Top Header Bar (Ultra-Compact, Top-Aligned)
                   Padding(
-                    padding: EdgeInsets.only(left: 10.w, right: 10.w, top: 2.h, bottom: 4.h),
+                    padding: EdgeInsets.only(left: 0, right: 10.w, top: 2.h, bottom: 4.h),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Back Arrow (<) at top-left - Larger tap target to minimize room quickly
+                        // Back Arrow (<) flush at top-left - Generous tap target to minimize room quickly
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
@@ -2006,9 +2006,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             Navigator.of(context).pop();
                           },
                           child: Container(
-                            width: 32.r,
+                            width: 26.r,
                             height: 32.r,
-                            alignment: Alignment.center,
+                            padding: EdgeInsets.only(left: 2.w),
+                            alignment: Alignment.centerLeft,
                             child: const Icon(
                               Icons.arrow_back_ios_new_rounded,
                               color: Colors.white,
@@ -2016,7 +2017,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             ),
                           ),
                         ),
-                      SizedBox(width: 4.w),
+                      SizedBox(width: 2.w),
 
                       // Room Info Capsule (Single tap target: Level + Room Name + Room ID -> Room Info sheet)
                       Expanded(
@@ -2046,7 +2047,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                     // Room Level Badge Image (transparent PNG from R2, fallback to cyan pill)
                                     CachedNetworkImage(
                                       imageUrl: room.levelBadgeUrl,
-                                      height: 17.h,
+                                      height: 14.h,
                                       fit: BoxFit.contain,
                                       fadeInDuration: Duration.zero,
                                       fadeOutDuration: Duration.zero,
@@ -2070,7 +2071,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                             ),
                                           ),
                                           Text(
-                                            '${room.category.isNotEmpty ? room.category : "Music"} P${room.id} Rooms',
+                                            '${room.category.isNotEmpty ? room.category : "Music"} P${10000 + room.id} Rooms',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
