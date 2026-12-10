@@ -1993,11 +1993,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 children: [
                   // WePlay-Style Top Header Bar (Ultra-Compact, Top-Aligned)
                   Padding(
-                    padding: EdgeInsets.only(left: 0, right: 10.w, top: 2.h, bottom: 4.h),
+                    padding: EdgeInsets.only(left: 4.w, right: 10.w, top: 2.h, bottom: 4.h),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Back Arrow (<) flush at top-left - Generous tap target to minimize room quickly
+                        // Back Arrow (<) at top-left - Balanced spacing from edge and capsule
                         GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
@@ -2006,10 +2006,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             Navigator.of(context).pop();
                           },
                           child: Container(
-                            width: 26.r,
+                            width: 28.r,
                             height: 32.r,
-                            padding: EdgeInsets.only(left: 2.w),
-                            alignment: Alignment.centerLeft,
+                            alignment: Alignment.center,
                             child: const Icon(
                               Icons.arrow_back_ios_new_rounded,
                               color: Colors.white,
@@ -2017,7 +2016,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             ),
                           ),
                         ),
-                      SizedBox(width: 2.w),
+                      SizedBox(width: 4.w),
 
                       // Room Info Capsule (Single tap target: Level + Room Name + Room ID -> Room Info sheet)
                       Expanded(
