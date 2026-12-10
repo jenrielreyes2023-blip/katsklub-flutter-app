@@ -2024,6 +2024,12 @@ class VoiceRoomController extends ChangeNotifier {
   }) async {
     if (_currentRoom == null || _currentUser == null) return;
 
+    // Block gifting the room owner when they are currently out/away from the room
+    if (receiver.id.toString() == _currentRoom!.host.id.toString() && !isHostInRoom) {
+      clearCombo();
+      return;
+    }
+
     final qty = quantity.clamp(1, 999999);
     final totalCost = gift.coins * qty;
 

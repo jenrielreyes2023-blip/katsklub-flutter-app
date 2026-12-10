@@ -17,11 +17,13 @@ class _SeatRecipient {
     required this.user,
     required this.label,
     required this.isOwner,
+    this.isAway = false,
   });
 
   final VoiceRoomUser user;
   final String label;
   final bool isOwner;
+  final bool isAway;
 }
 
 /// Ultra-compact WePlay-style Virtual Gift Tray Drawer
@@ -84,7 +86,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   final PageController _giftPageController = PageController();
   int _currentGiftPage = 0;
   late final List<_SeatRecipient> _recipients;
-  late VoiceRoomUser _selectedReceiver;
+  VoiceRoomUser? _selectedReceiver;
   _RecipientSelectMode _selectMode = _RecipientSelectMode.single;
   int _selectedTabIndex = 1; // Default to "Gift" tab
   VoiceRoomGift _selectedGift = VoiceRoomGift.availableGifts.first;
@@ -96,11 +98,28 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   bool _isLoadingWallet = _cachedCoins == null;
   bool _isSending = false;
 
+  bool get _isOwnerAway {
+    final controller = VoiceRoomController();
+    if (controller.currentRoom?.id == widget.room.id) {
+      return controller.isHostInRoom != true;
+    }
+    return !widget.room.isHostInRoom;
+  }
+
   @override
   void initState() {
     super.initState();
     _recipients = _buildSeatRecipients();
-    _selectedReceiver = widget.initialReceiver ?? widget.room.host;
+    final preferred = widget.initialReceiver;
+    final preferredAway = preferred != null &&
+        preferred.id == widget.room.host.id &&
+        _isOwnerAway;
+    if (preferred != null && !preferredAway) {
+      _selectedReceiver = preferred;
+    } else {
+      final firstAvailable = _recipients.where((r) => !r.isAway).firstOrNull;
+      _selectedReceiver = firstAvailable?.user;
+    }
     _fetchWalletBalance();
   }
 
@@ -116,6 +135,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
         user: widget.room.host,
         label: 'Owner',
         isOwner: true,
+        isAway: _isOwnerAway,
       ),
     ];
 
@@ -160,20 +180,30 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   List<VoiceRoomUser> _getTargetUsers() {
     switch (_selectMode) {
       case _RecipientSelectMode.single:
-        return [_selectedReceiver];
+        final sel = _selectedReceiver;
+        if (sel == null) return const [];
+        if (sel.id == widget.room.host.id && _isOwnerAway) return const [];
+        return [sel];
       case _RecipientSelectMode.allSpeakers:
-        final speakers =
-            _recipients.where((r) => !r.isOwner).map((r) => r.user).toList();
-        return speakers.isNotEmpty ? speakers : [widget.room.host];
+        final speakers = _recipients
+            .where((r) => !r.isOwner && !r.isAway)
+            .map((r) => r.user)
+            .toList();
+        if (speakers.isNotEmpty) return speakers;
+        return _isOwnerAway ? const [] : [widget.room.host];
       case _RecipientSelectMode.all:
-        return _recipients.map((r) => r.user).toList();
+        return _recipients
+            .where((r) => !r.isAway)
+            .map((r) => r.user)
+            .toList();
     }
   }
 
   bool _isRecipientHighlighted(_SeatRecipient item) {
+    if (item.isAway) return false;
     switch (_selectMode) {
       case _RecipientSelectMode.single:
-        return item.user.id == _selectedReceiver.id;
+        return _selectedReceiver != null && item.user.id == _selectedReceiver!.id;
       case _RecipientSelectMode.allSpeakers:
         return !item.isOwner;
       case _RecipientSelectMode.all:
@@ -196,6 +226,19 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   Future<void> _sendGift() async {
     if (_isSending) return;
     final targets = _getTargetUsers();
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _isOwnerAway
+                ? 'Room owner is currently out of the room'
+                : 'Please select a recipient first',
+          ),
+          backgroundColor: const Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
     final perTargetCost = _selectedGift.coins * _quantity;
     final totalCost = perTargetCost * targets.length;
 
@@ -282,6 +325,16 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
 
                           return GestureDetector(
                             onTap: () {
+                              if (item.isAway) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Room owner is currently out of the room'),
+                                    duration: Duration(seconds: 1),
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                                return;
+                              }
                               setState(() {
                                 _selectMode = _RecipientSelectMode.single;
                                 _selectedReceiver = item.user;
@@ -307,19 +360,39 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                       ),
                                     ),
                                     child: ClipOval(
-                                      child: item.user.avatarUrl.trim().isNotEmpty
-                                          ? CachedNetworkImage(
-                                              imageUrl: item.user.avatarUrl.trim(),
-                                              width: avatarSize,
-                                              height: avatarSize,
-                                              fit: BoxFit.cover,
-                                              placeholder: (_, __) => Container(
-                                                color: const Color(0xFF222228),
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          item.user.avatarUrl.trim().isNotEmpty
+                                              ? CachedNetworkImage(
+                                                  imageUrl: item.user.avatarUrl.trim(),
+                                                  width: avatarSize,
+                                                  height: avatarSize,
+                                                  fit: BoxFit.cover,
+                                                  placeholder: (_, __) => Container(
+                                                    color: const Color(0xFF222228),
+                                                  ),
+                                                  errorWidget: (_, __, ___) =>
+                                                      _buildFallbackInitial(item.user),
+                                                )
+                                              : _buildFallbackInitial(item.user),
+                                          if (item.isAway)
+                                            Container(
+                                              color: Colors.black.withValues(alpha: 0.58),
+                                              alignment: Alignment.center,
+                                              child: Text(
+                                                'Out',
+                                                style: TextStyle(
+                                                  fontFamily: 'SF Pro Rounded',
+                                                  color: Colors.white,
+                                                  fontSize: 7.5.sp,
+                                                  fontWeight: FontWeight.w700,
+                                                  height: 1.0,
+                                                ),
                                               ),
-                                              errorWidget: (_, __, ___) =>
-                                                  _buildFallbackInitial(item.user),
-                                            )
-                                          : _buildFallbackInitial(item.user),
+                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                   Positioned(
