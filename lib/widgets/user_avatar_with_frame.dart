@@ -131,6 +131,8 @@ class UserAvatarWithFrame extends StatelessWidget {
         memCacheHeight: isAnim ? animCachePx : cachePx,
         maxWidthDiskCache: isAnim ? null : 300,
         maxHeightDiskCache: isAnim ? null : 300,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
         imageBuilder: (context, imageProvider) => CircleAvatar(
           radius: innerRadius,
           backgroundColor: const Color(0xFFE5E7EB),
@@ -315,11 +317,13 @@ class UserAvatarWithFrame extends StatelessWidget {
                                   imageUrl: effectiveFrame,
                                   width: frameSize,
                                   height: frameSize,
+                                  fadeInDuration: Duration.zero,
+                                  fadeOutDuration: Duration.zero,
                                   memCacheWidth: isAnimatedImageFrame
-                                      ? null
+                                      ? (frameSize * 2.0).round().clamp(80, 180)
                                       : (frameSize * 2.5).round().clamp(100, 320),
                                   memCacheHeight: isAnimatedImageFrame
-                                      ? null
+                                      ? (frameSize * 2.0).round().clamp(80, 180)
                                       : (frameSize * 2.5).round().clamp(100, 320),
                                   maxWidthDiskCache: isAnimatedImageFrame ? null : 400,
                                   maxHeightDiskCache: isAnimatedImageFrame ? null : 400,

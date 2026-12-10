@@ -795,11 +795,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     VoiceRoomController controller, {
     int initialTabIndex = 0,
   }) {
-    showModalBottomSheet<void>(
-      context: context,
+    SmoothBottomSheetRoute.show<void>(
+      context,
       barrierColor: const Color(0x8A000000),
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
       builder: (sheetCtx) {
         return _VoiceRoomMembersSheet(
           parentContext: context,
@@ -4177,9 +4175,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
     final availableHeight = screenHeight - bottomInset - 72.0;
     final sheetHeight = (screenHeight * 0.55).clamp(240.0, availableHeight > 240.0 ? availableHeight : 240.0);
 
-    return AnimatedPadding(
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOut,
+    return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
       child: AnimatedBuilder(
         animation: widget.controller,
@@ -4209,59 +4205,73 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Centered drag handle
-                Center(
-                  child: Container(
-                    width: 32.w,
-                    height: 3.h,
-                    margin: EdgeInsets.only(bottom: 8.h),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF38383A),
-                      borderRadius: BorderRadius.circular(999.r),
-                    ),
-                  ),
-                ),
-
-                // Header Tab Row: Online N | Guard | Fans  + Manage icon
-                SizedBox(
-                  height: 30.h,
-                  child: Row(
+                // Drag-to-dismiss ONLY on top handle + header so ListView scroll has zero gesture-arena fight
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragEnd: (details) {
+                    if ((details.primaryVelocity ?? 0) > 250) {
+                      Navigator.of(sheetCtx).pop();
+                    }
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      _buildTabItem(
-                        label: 'Online',
-                        count: liveRoom.participantCount,
-                        index: 0,
-                        accentColor: accentColor,
-                      ),
-                      SizedBox(width: 16.w),
-                      _buildTabItem(
-                        label: 'Guard',
-                        index: 1,
-                        accentColor: accentColor,
-                      ),
-                      SizedBox(width: 16.w),
-                      _buildTabItem(
-                        label: 'Fans',
-                        count: _fans != null
-                            ? _fans!.length
-                            : (liveRoom.fansCount > 0 ? liveRoom.fansCount : null),
-                        index: 2,
-                        accentColor: accentColor,
-                      ),
-                      const Spacer(),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          widget.onOpenManage(liveRoom);
-                        },
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
-                          child: Icon(
-                            Icons.manage_accounts_rounded,
-                            color: _secondaryText,
-                            size: 16.r,
+                      // Centered drag handle
+                      Center(
+                        child: Container(
+                          width: 32.w,
+                          height: 3.h,
+                          margin: EdgeInsets.only(bottom: 8.h),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF38383A),
+                            borderRadius: BorderRadius.circular(999.r),
                           ),
+                        ),
+                      ),
+
+                      // Header Tab Row: Online N | Guard | Fans  + Manage icon
+                      SizedBox(
+                        height: 30.h,
+                        child: Row(
+                          children: [
+                            _buildTabItem(
+                              label: 'Online',
+                              count: liveRoom.participantCount,
+                              index: 0,
+                              accentColor: accentColor,
+                            ),
+                            SizedBox(width: 16.w),
+                            _buildTabItem(
+                              label: 'Guard',
+                              index: 1,
+                              accentColor: accentColor,
+                            ),
+                            SizedBox(width: 16.w),
+                            _buildTabItem(
+                              label: 'Fans',
+                              count: _fans != null
+                                  ? _fans!.length
+                                  : (liveRoom.fansCount > 0 ? liveRoom.fansCount : null),
+                              index: 2,
+                              accentColor: accentColor,
+                            ),
+                            const Spacer(),
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                widget.onOpenManage(liveRoom);
+                              },
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
+                                child: Icon(
+                                  Icons.manage_accounts_rounded,
+                                  color: _secondaryText,
+                                  size: 16.r,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -4477,9 +4487,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                   padding: EdgeInsets.zero,
                   itemExtent: 52.h,
                   cacheExtent: 260.h,
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
+                  physics: const ClampingScrollPhysics(),
                   itemCount: visibleMembers.length,
                   itemBuilder: (_, index) {
                 final entry = visibleMembers[index];
@@ -4610,55 +4618,15 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
   }
 
   Widget _buildFastAvatar(VoiceRoomUser u) {
-    final avatarSize = 36.r;
     final initial = u.fullName.isNotEmpty
         ? u.fullName[0].toUpperCase()
         : (u.username.isNotEmpty ? u.username[0].toUpperCase() : '?');
-    return ClipOval(
-      child: u.avatarUrl.trim().isNotEmpty
-          ? CachedNetworkImage(
-              imageUrl: ApiConfig.assetUrl(u.avatarUrl.trim()),
-              width: avatarSize,
-              height: avatarSize,
-              memCacheWidth: 108,
-              memCacheHeight: 108,
-              fadeInDuration: Duration.zero,
-              fadeOutDuration: Duration.zero,
-              fit: BoxFit.cover,
-              placeholder: (_, __) => Container(
-                width: avatarSize,
-                height: avatarSize,
-                color: const Color(0xFF222226),
-              ),
-              errorWidget: (_, __, ___) => Container(
-                width: avatarSize,
-                height: avatarSize,
-                color: const Color(0xFF2C2C32),
-                alignment: Alignment.center,
-                child: Text(
-                  initial,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.sp,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            )
-          : Container(
-              width: avatarSize,
-              height: avatarSize,
-              color: const Color(0xFF2C2C32),
-              alignment: Alignment.center,
-              child: Text(
-                initial,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 12.sp,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
+    return UserAvatarWithFrame(
+      avatarUrl: u.avatarUrl,
+      avatarFrame: u.avatarFrame,
+      radius: 18.r,
+      preserveLayoutFootprint: true,
+      initials: initial,
     );
   }
 
@@ -4809,9 +4777,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
                       padding: EdgeInsets.zero,
                       itemExtent: 52.h,
                       cacheExtent: 260.h,
-                      physics: const BouncingScrollPhysics(
-                        parent: AlwaysScrollableScrollPhysics(),
-                      ),
+                      physics: const ClampingScrollPhysics(),
                       itemCount: guards.length,
                       itemBuilder: (_, index) {
                         final guard = guards[index];
@@ -5011,9 +4977,7 @@ class _VoiceRoomMembersSheetState extends State<_VoiceRoomMembersSheet> {
       padding: EdgeInsets.zero,
       itemExtent: 52.h,
       cacheExtent: 300.h,
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
+      physics: const ClampingScrollPhysics(),
       itemCount: fans.length,
       itemBuilder: (_, index) {
         final u = fans[index];
