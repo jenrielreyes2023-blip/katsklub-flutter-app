@@ -1177,7 +1177,9 @@ class VoiceRoomController extends ChangeNotifier {
     }
 
     // Initial messages upon entering room (Description, Regulations & High Quality notice)
-    final roomDesc = room.description.trim();
+    final roomDesc = room.announcement.trim().isNotEmpty
+        ? room.announcement.trim()
+        : room.description.trim();
     _messages.add(
       VoiceRoomMessage(
         id: 'sys-desc-${DateTime.now().millisecondsSinceEpoch}',
