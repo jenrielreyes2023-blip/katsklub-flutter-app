@@ -7,9 +7,9 @@ import 'package:http/http.dart' as http;
 import 'package:share_plus/share_plus.dart';
 import '../config/api_config.dart';
 import '../models/voice_room.dart';
+import '../screens/voice_room/voice_room_admins_screen.dart';
 import '../services/auth_service.dart';
 import '../services/voice_room_controller.dart';
-import 'user_avatar_with_frame.dart';
 import 'voice_room_gift_sheet.dart';
 import 'voice_room_profile_card.dart';
 
@@ -263,18 +263,60 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
         isAdmin: !isOwner,
       ),
       child: SizedBox(
-        width: 56.w,
+        width: 50.w,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            UserAvatarWithFrame(
-              avatarUrl: user.avatarUrl,
-              avatarFrame: user.avatarFrame,
-              radius: 22.r,
-              preserveLayoutFootprint: true,
-              initials: _initialsForUser(user),
+            ClipOval(
+              child: SizedBox(
+                width: 36.r,
+                height: 36.r,
+                child: user.avatarUrl.trim().isNotEmpty
+                    ? CachedNetworkImage(
+                        imageUrl: user.avatarUrl.trim(),
+                        fit: BoxFit.cover,
+                        fadeInDuration: Duration.zero,
+                        fadeOutDuration: Duration.zero,
+                        placeholder: (_, __) => Container(
+                          color: const Color(0xFFE5E7EB),
+                          alignment: Alignment.center,
+                          child: Text(
+                            _initialsForUser(user),
+                            style: TextStyle(
+                              color: const Color(0xFF4B5563),
+                              fontSize: 12.sp,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        errorWidget: (_, __, ___) => Container(
+                          color: const Color(0xFFE5E7EB),
+                          alignment: Alignment.center,
+                          child: Text(
+                            _initialsForUser(user),
+                            style: TextStyle(
+                              color: const Color(0xFF4B5563),
+                              fontSize: 12.sp,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      )
+                    : Container(
+                        color: const Color(0xFFE5E7EB),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _initialsForUser(user),
+                          style: TextStyle(
+                            color: const Color(0xFF4B5563),
+                            fontSize: 12.sp,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+              ),
             ),
-            SizedBox(height: 5.h),
+            SizedBox(height: 4.h),
             Text(
               displayName,
               maxLines: 1,
@@ -645,12 +687,12 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                               children: [
                                 Expanded(
                                   child: SizedBox(
-                                    height: 86.h,
+                                    height: 76.h,
                                     child: ListView.separated(
                                       scrollDirection: Axis.horizontal,
                                       physics: const BouncingScrollPhysics(),
                                       padding: EdgeInsets.only(
-                                        top: 6.h,
+                                        top: 4.h,
                                         left: 2.w,
                                         right: 6.w,
                                       ),
@@ -673,7 +715,14 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                   onTap: () {
                                     HapticFeedback.lightImpact();
                                     Navigator.of(sheetCtx).pop();
-                                    widget.onOpenMembers(liveRoom);
+                                    Navigator.of(widget.parentContext).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => VoiceRoomAdminsScreen(
+                                          room: liveRoom,
+                                          controller: widget.controller,
+                                        ),
+                                      ),
+                                    );
                                   },
                                   child: Padding(
                                     padding: EdgeInsets.only(
