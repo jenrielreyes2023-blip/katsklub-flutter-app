@@ -1054,6 +1054,23 @@ class VoiceRoomController extends ChangeNotifier {
           if (data['room'] is Map && data['room']['musicState'] != null) {
             _handleRoomMusicUpdated(data['room']['musicState']);
           }
+          // Keep the initial join Notice bubble in sync with the latest announcement
+          final freshNotice = refreshedRoom.announcement.trim().isNotEmpty
+              ? refreshedRoom.announcement.trim()
+              : refreshedRoom.description.trim();
+          final noticeIdx =
+              _messages.indexWhere((m) => m.id.startsWith('sys-desc-'));
+          if (noticeIdx != -1) {
+            final existing = _messages[noticeIdx];
+            _messages[noticeIdx] = VoiceRoomMessage(
+              id: existing.id,
+              message:
+                  'Notice: ${freshNotice.isNotEmpty ? freshNotice : "Welcome to ${refreshedRoom.title}!"}',
+              sender: existing.sender,
+              createdAt: existing.createdAt,
+              isSystem: true,
+            );
+          }
           notifyListeners();
         }
       }
@@ -1177,13 +1194,14 @@ class VoiceRoomController extends ChangeNotifier {
     }
 
     // Initial messages upon entering room (Description, Regulations & High Quality notice)
-    final roomDesc = room.announcement.trim().isNotEmpty
-        ? room.announcement.trim()
-        : room.description.trim();
+    final effectiveRoom = _currentRoom ?? room;
+    final roomDesc = effectiveRoom.announcement.trim().isNotEmpty
+        ? effectiveRoom.announcement.trim()
+        : effectiveRoom.description.trim();
     _messages.add(
       VoiceRoomMessage(
         id: 'sys-desc-${DateTime.now().millisecondsSinceEpoch}',
-        message: 'Notice: ${roomDesc.isNotEmpty ? roomDesc : "Welcome to ${room.title}!"}',
+        message: 'Notice: ${roomDesc.isNotEmpty ? roomDesc : "Welcome to ${effectiveRoom.title}!"}',
         sender: VoiceRoomUser(id: 0, username: 'Notice', fullName: 'Notice', avatarUrl: ''),
         createdAt: DateTime.now(),
         isSystem: true,
