@@ -126,12 +126,16 @@ class VoiceRoomProfileCard extends StatefulWidget {
 class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
   User? _hydratedProfile;
   bool _isFollowing = false;
-  bool _followStatusLoaded = false;
   bool _isFollowingRequest = false;
 
   @override
   void initState() {
     super.initState();
+    final uname = widget.user.username.trim();
+    if (!widget.isMe && uname.isNotEmpty) {
+      // Synchronously read preloaded following cache so all 3 icons appear on frame 1 with zero shift
+      _isFollowing = FeedService.isUserFollowed(uname);
+    }
     _hydrateProfile();
   }
 
@@ -143,8 +147,9 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
       if (mounted && profile != null) {
         setState(() {
           _hydratedProfile = profile;
-          _isFollowing = profile.isFollowing;
-          _followStatusLoaded = true;
+          if (!_isFollowingRequest) {
+            _isFollowing = profile.isFollowing;
+          }
         });
       }
     } catch (_) {
@@ -511,7 +516,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                         widget.onSendGift?.call();
                       },
                     ),
-                  if (!widget.isMe && _followStatusLoaded && !_isFollowing)
+                  if (!widget.isMe && !_isFollowing)
                     _buildWebpActionIcon(
                       imageUrl: _kFollowIconUrl,
                       label: 'Follow',
