@@ -2598,38 +2598,77 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                         // Host Stage Area (Center Top) + Optional Owner's Partner Seat beside it
                         Center(
                           child: room.partnerSeatForOwner
-                              ? Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    hostSeatWidget,
-                                    SizedBox(
-                                      width: 34.w,
-                                      height: 58.w,
-                                      child: room.normalPartnerSeat
-                                          ? Center(
-                                              child: SizedBox(
-                                                width: 28.w,
-                                                height: 18.h,
-                                                child: CustomPaint(
-                                                  painter: SoundWavePainter(
-                                                    color: Colors.white
-                                                        .withValues(alpha: 0.4),
+                              ? SizedBox(
+                                  width: 202.w,
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      if (room.normalPartnerSeat)
+                                        Positioned(
+                                          top: 0,
+                                          left: 42.w,
+                                          right: 42.w,
+                                          height: 58.w,
+                                          child: IgnorePointer(
+                                            child: Center(
+                                              child: Container(
+                                                height: 38.h,
+                                                decoration: BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    begin: Alignment.centerLeft,
+                                                    end: Alignment.centerRight,
+                                                    colors: [
+                                                      Colors.black
+                                                          .withValues(alpha: 0.0),
+                                                      Colors.black
+                                                          .withValues(alpha: 0.18),
+                                                      Colors.black
+                                                          .withValues(alpha: 0.0),
+                                                    ],
                                                   ),
                                                 ),
                                               ),
-                                            )
-                                          : null,
-                                    ),
-                                    VoiceSeatWidget(
-                                      key: const ValueKey('voice_seat_8'),
-                                      seat: ownerPartnerSeat,
-                                      isHost: true,
-                                      isAway: false,
-                                      onTap: () =>
-                                          _handleSeatTap(ownerPartnerSeat),
-                                    ),
-                                  ],
+                                            ),
+                                          ),
+                                        ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          hostSeatWidget,
+                                          SizedBox(
+                                            width: 34.w,
+                                            height: 58.w,
+                                            child: room.normalPartnerSeat
+                                                ? Center(
+                                                    child: SizedBox(
+                                                      width: 28.w,
+                                                      height: 18.h,
+                                                      child: CustomPaint(
+                                                        painter:
+                                                            SoundWavePainter(
+                                                          color: Colors.white
+                                                              .withValues(
+                                                                  alpha: 0.4),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  )
+                                                : null,
+                                          ),
+                                          VoiceSeatWidget(
+                                            key: const ValueKey('voice_seat_8'),
+                                            seat: ownerPartnerSeat,
+                                            isHost: true,
+                                            isAway: false,
+                                            onTap: () =>
+                                                _handleSeatTap(ownerPartnerSeat),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
                                 )
                               : hostSeatWidget,
                         ),
