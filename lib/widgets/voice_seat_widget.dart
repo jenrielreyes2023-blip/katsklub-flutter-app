@@ -175,8 +175,8 @@ class VoiceSeatWidget extends StatelessWidget {
                   ),
                 ),
 
-              // Muted Sign Badge (Prominent red circular badge on avatar)
-              if (seat.isMuted && user != null)
+              // Muted Sign Badge (Prominent red circular badge on avatar or muted empty seat)
+              if (seat.isMuted && !seat.isLocked)
                 Positioned(
                   bottom: -1,
                   right: -1,

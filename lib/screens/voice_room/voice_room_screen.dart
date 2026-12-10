@@ -271,29 +271,284 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
   void _showHostSeatModeration(VoiceSeat seat) {
     final controller = VoiceRoomController();
-    KatsBottomSheet.showMenu(
-      context,
-      title: 'Seat ${seat.seatIndex + 1} Management',
-      items: [
-        KatsSheetItem(
-          title: seat.isLocked
-              ? 'Unlock Seat ${seat.seatIndex + 1}'
-              : 'Lock Seat ${seat.seatIndex + 1}',
-          subtitle: seat.isLocked
-              ? 'Allow audience to take this seat'
-              : 'Prevent audience from taking this seat',
-          icon: seat.isLocked
-              ? Icons.lock_open_rounded
-              : Icons.lock_outline_rounded,
-          iconColor: seat.isLocked
-              ? const Color(0xFF22C55E)
-              : const Color(0xFFFFB800),
-          onTap: () {
-            Navigator.pop(context);
-            controller.lockSeat(seat.seatIndex, !seat.isLocked);
-          },
+    final room = controller.currentRoom;
+    if (room == null) return;
+
+    Widget buildSheetOption({
+      required String label,
+      required VoidCallback onTap,
+      Color textColor = const Color(0xFF111827),
+    }) {
+      return InkWell(
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          height: 48.h,
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: textColor,
+              fontSize: 13.sp,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
         ),
-      ],
+      );
+    }
+
+    const optionDivider = Divider(
+      height: 1,
+      thickness: 1,
+      color: Color(0xFFEEEEEE),
+    );
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      barrierColor: const Color(0x8A000000),
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.zero,
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              buildSheetOption(
+                label: seat.isLocked ? 'Open Seat' : 'Close Seat',
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(sheetCtx).pop();
+                  controller.lockSeat(seat.seatIndex, !seat.isLocked);
+                },
+              ),
+              optionDivider,
+              buildSheetOption(
+                label: seat.isMuted ? 'Unmute' : 'Mute',
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(sheetCtx).pop();
+                  controller.muteSeat(seat.seatIndex, !seat.isMuted);
+                },
+              ),
+              optionDivider,
+              buildSheetOption(
+                label: 'Invite',
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(sheetCtx).pop();
+                  _showInviteToSeatSheet(seat);
+                },
+              ),
+              optionDivider,
+              buildSheetOption(
+                label: 'Cancel',
+                textColor: const Color(0xFF6B7280),
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.of(sheetCtx).pop();
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showInviteToSeatSheet(VoiceSeat seat) {
+    final controller = VoiceRoomController();
+    final room = controller.currentRoom;
+    if (room == null) return;
+
+    final seatedIds = <String>{room.host.id.toString()};
+    for (final s in room.seats) {
+      if (s.user != null) {
+        seatedIds.add(s.user!.id.toString());
+      }
+    }
+
+    final candidates = controller.audienceMembers
+        .where((u) => !seatedIds.contains(u.id.toString()))
+        .toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      barrierColor: const Color(0x8A000000),
+      elevation: 0,
+      isScrollControlled: true,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+      ),
+      builder: (sheetCtx) {
+        final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.55;
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxH),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(16.w, 12.h, 12.w, 10.h),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Invite to Seat ${seat.seatIndex + 1}',
+                        style: TextStyle(
+                          color: const Color(0xFF111827),
+                          fontSize: 13.sp,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                      const Spacer(),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.of(sheetCtx).pop();
+                          final displayId = '${10000 + room.id}';
+                          Share.share(
+                            'Join "${room.title}" on KatsKlub Voice Room! Room ID: $displayId',
+                          );
+                        },
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 8.w,
+                            vertical: 4.h,
+                          ),
+                          child: Text(
+                            'Share Room',
+                            style: TextStyle(
+                              color: const Color(0xFF3B82F6),
+                              fontSize: 11.5.sp,
+                              fontWeight: FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, thickness: 1, color: Color(0xFFF3F4F6)),
+                if (candidates.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: 28.h, horizontal: 16.w),
+                    child: Text(
+                      'No audience members available to invite',
+                      style: TextStyle(
+                        color: const Color(0xFF9CA3AF),
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
+                      itemCount: candidates.length,
+                      separatorBuilder: (_, __) => const Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: Color(0xFFF3F4F6),
+                      ),
+                      itemBuilder: (_, idx) {
+                        final user = candidates[idx];
+                        final name = user.fullName.trim().isNotEmpty
+                            ? user.fullName.trim()
+                            : user.username;
+                        return Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8.h),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 17.w,
+                                backgroundColor: const Color(0xFFE5E7EB),
+                                backgroundImage: user.avatarUrl.trim().isNotEmpty
+                                    ? CachedNetworkImageProvider(user.avatarUrl.trim())
+                                    : null,
+                                child: user.avatarUrl.trim().isEmpty
+                                    ? Text(
+                                        name.isNotEmpty ? name[0].toUpperCase() : '?',
+                                        style: TextStyle(
+                                          color: const Color(0xFF4B5563),
+                                          fontSize: 12.sp,
+                                          fontWeight: FontWeight.w400,
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                              SizedBox(width: 10.w),
+                              Expanded(
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: const Color(0xFF111827),
+                                    fontSize: 12.sp,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  Navigator.of(sheetCtx).pop();
+                                  controller.sendChatMessage(
+                                    '@${user.username} you are invited to take Seat ${seat.seatIndex + 1}!',
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Invited $name to Seat ${seat.seatIndex + 1}'),
+                                      duration: const Duration(seconds: 2),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 12.w,
+                                    vertical: 5.h,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEFF6FF),
+                                    borderRadius: BorderRadius.circular(14.r),
+                                    border: Border.all(
+                                      color: const Color(0xFFBFDBFE),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'Invite',
+                                    style: TextStyle(
+                                      color: const Color(0xFF2563EB),
+                                      fontSize: 10.5.sp,
+                                      fontWeight: FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
