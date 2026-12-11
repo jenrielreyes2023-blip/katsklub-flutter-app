@@ -784,6 +784,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         Navigator.of(context).pop();
       },
       child: Scaffold(
+        resizeToAvoidBottomInset: false,
         backgroundColor: const Color(0xFF2A2B30),
         body: Stack(
           children: [

@@ -35,7 +35,6 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   String? _lastFirstId;
   String? _lastLastId;
   String _lastAdminsSignature = '';
-  bool _autoScrollInProgress = false;
 
   @override
   void initState() {
@@ -66,8 +65,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
 
   void _onScroll() {
     if (_unreadCount.value == 0 || !_scrollController.hasClients) return;
-    final pos = _scrollController.position;
-    if ((pos.maxScrollExtent - pos.pixels) <= 40.0) {
+    if (_scrollController.position.pixels <= 40.0) {
       _unreadCount.value = 0;
     }
   }
@@ -76,7 +74,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     HapticFeedback.lightImpact();
     _unreadCount.value = 0;
     if (!_scrollController.hasClients) return;
-    _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+    _scrollController.jumpTo(0.0);
   }
 
   void _onControllerChanged() {
@@ -109,12 +107,9 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     final hasNewMessage = count > 0 && (count != _lastCount || lastId != _lastLastId);
     final addedDelta = count > _lastCount ? (count - _lastCount) : 1;
 
-    // Measure BEFORE setState() so a newly added tall bubble (e.g. gift/image)
-    // doesn't inflate maxScrollExtent and falsely look like the user scrolled up.
-    final bool wasNearBottom = !_scrollController.hasClients ||
-        (_scrollController.position.maxScrollExtent -
-                _scrollController.position.pixels) <=
-            120.0;
+    // With reverse: true, pixels == 0.0 is the bottom of the chat stream.
+    final bool isAtBottom =
+        !_scrollController.hasClients || _scrollController.position.pixels <= 80.0;
     final myId = widget.controller.currentUser?.id.toString();
     final isFromMe = myId != null &&
         count > 0 &&
@@ -136,24 +131,11 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     }
 
     if (hasNewMessage) {
-      final shouldAutoScroll =
-          wasEmpty || wasNearBottom || isFromMe || _autoScrollInProgress;
-      if (shouldAutoScroll) {
+      if (wasEmpty || isAtBottom || isFromMe) {
         if (_unreadCount.value != 0) _unreadCount.value = 0;
-        _autoScrollInProgress = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_scrollController.hasClients) {
-            _autoScrollInProgress = false;
-            return;
-          }
-          try {
-            _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-          } catch (_) {
-            // Ignored if scroll view is detached
-          } finally {
-            _autoScrollInProgress = false;
-          }
-        });
+        if (_scrollController.hasClients && _scrollController.position.pixels > 0.0) {
+          _scrollController.jumpTo(0.0);
+        }
       } else {
         _unreadCount.value = (_unreadCount.value + addedDelta).clamp(1, 99);
       }
@@ -185,13 +167,14 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
               padding: EdgeInsets.symmetric(horizontal: 14.w),
               child: ListView.builder(
                 controller: _scrollController,
+                reverse: true,
                 padding: EdgeInsets.only(top: 24.h, bottom: 4.h),
                 physics: const ClampingScrollPhysics(),
                 addAutomaticKeepAlives: false,
                 addRepaintBoundaries: true,
                 itemCount: _messages.length,
                 itemBuilder: (context, index) {
-                  final msg = _messages[index];
+                  final msg = _messages[_messages.length - 1 - index];
                   if (msg.isSystem) {
                     return _SystemChatBubble(
                       key: ValueKey(msg.id),
