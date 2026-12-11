@@ -2,13 +2,13 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:share_plus/share_plus.dart';
 import '../models/voice_room.dart';
 import '../screens/voice_room/voice_room_settings_screen.dart';
 import '../services/voice_room_controller.dart';
 import 'custom_icons.dart';
 import 'smooth_bottom_sheet.dart';
 import 'smooth_top_sheet.dart';
+import 'voice_room_invite_sheet.dart';
 import 'voice_room_music_sheet.dart';
 
 /// Isolated top options sheet and room tools bottom sheet for Voice Room.
@@ -736,8 +736,11 @@ class VoiceRoomOptionsSheets {
                     label: 'Invite Friends',
                     onTap: () {
                       Navigator.pop(sheetCtx);
-                      Share.share(
-                        'Join "${room.title}" on KatsKlub Voice Room! Room ID: $roomCode',
+                      VoiceRoomInviteFriendsSheet.show(
+                        context,
+                        room: room,
+                        controller: controller,
+                        roomCode: roomCode,
                       );
                     },
                   ),

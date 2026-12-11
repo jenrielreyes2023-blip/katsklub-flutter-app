@@ -3272,6 +3272,24 @@ class FeedService {
     return list;
   }
 
+  Future<List<User>> loadFriends() async {
+    final data = await _authenticatedGet('/api/me/friends');
+    final friends = data['friends'] ?? data['users'];
+    if (friends is! List) {
+      return const <User>[];
+    }
+
+    return friends
+        .whereType<Map<String, dynamic>>()
+        .map(
+          (json) => User.fromJson({
+            ...json,
+            'fullName': json['displayName'] ?? json['fullName'],
+          }),
+        )
+        .toList();
+  }
+
   Future<Set<String>> loadFriendUsernames() async {
     final data = await _authenticatedGet('/api/me/friends');
     final friends = data['friends'];
