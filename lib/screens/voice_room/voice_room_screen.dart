@@ -23,6 +23,7 @@ import '../../widgets/marquee_text.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
 import '../../widgets/voice_room_action_sheets.dart';
+import '../../widgets/voice_room_follow_toast.dart';
 import '../../widgets/voice_room_info_sheet.dart';
 import '../../widgets/voice_room_members_sheet.dart';
 import '../../widgets/voice_room_options_sheets.dart';
@@ -75,16 +76,37 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   String _selectedRoomTag = 'Singing';
   bool _giftSoundsEnabled = true;
 
+  // Timed "Follow room" prompt (fires once after 2 minutes per room visit)
+  Timer? _followToastTimer;
+  bool _showFollowToast = false;
+  bool _followToastShownThisVisit = false;
+
   @override
   void initState() {
     super.initState();
     VoiceRoomScreen.isScreenOpen = true;
     _svgaController = SVGAAnimationController(vsync: this);
     VoiceRoomController().addListener(_handleControllerUpdate);
+    _startFollowToastTimer();
+  }
+
+  void _startFollowToastTimer() {
+    _followToastTimer?.cancel();
+    _followToastTimer = Timer(const Duration(minutes: 2), () {
+      if (!mounted || _followToastShownThisVisit) return;
+      final controller = VoiceRoomController();
+      final room = controller.currentRoom;
+      if (room == null || controller.isHost || room.isRoomFan) return;
+      setState(() {
+        _followToastShownThisVisit = true;
+        _showFollowToast = true;
+      });
+    });
   }
 
   @override
   void dispose() {
+    _followToastTimer?.cancel();
     VoiceRoomScreen.isScreenOpen = false;
     VoiceRoomController().removeListener(_handleControllerUpdate);
     _svgaController?.dispose();
@@ -2188,6 +2210,38 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             Positioned.fill(
               child: IgnorePointer(
                 child: SVGAImage(_svgaController!),
+              ),
+            ),
+
+          // Floating "Follow room" toast card (shown once after 2 minutes for non-host non-fans)
+          if (_showFollowToast && !controller.isHost && !room.isRoomFan)
+            Positioned(
+              left: 14.w,
+              right: 14.w,
+              bottom: MediaQuery.paddingOf(context).bottom + 54.h,
+              child: VoiceRoomFollowToast(
+                room: room,
+                onDismiss: () {
+                  if (mounted && _showFollowToast) {
+                    setState(() => _showFollowToast = false);
+                  }
+                },
+                onFollow: () async {
+                  if (mounted) {
+                    setState(() => _showFollowToast = false);
+                  }
+                  final ok = await controller.followRoom(room.id);
+                  if (!mounted) return;
+                  if (ok) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Followed ${room.title}!'),
+                        duration: const Duration(seconds: 2),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                },
               ),
             ),
 
