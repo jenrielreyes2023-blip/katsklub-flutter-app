@@ -105,12 +105,12 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
         final gap = (target - pos.pixels).abs();
         if (gap > 0.5) {
           try {
-            if (gap <= 6.0) {
+            if (attempt > 0 || gap <= 6.0) {
               _scrollController.jumpTo(target);
             } else {
               await _scrollController.animateTo(
                 target,
-                duration: Duration(milliseconds: attempt == 0 ? 180 : 110),
+                duration: const Duration(milliseconds: 150),
                 curve: Curves.easeOutCubic,
               );
             }
@@ -268,7 +268,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
                 },
                 child: ListView.builder(
                   controller: _scrollController,
-                  padding: EdgeInsets.only(top: 12.h, bottom: 16.h),
+                  padding: EdgeInsets.only(top: 12.h, bottom: 4.h),
                   physics: const ClampingScrollPhysics(),
                   addAutomaticKeepAlives: false,
                   addRepaintBoundaries: true,
