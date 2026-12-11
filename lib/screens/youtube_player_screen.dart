@@ -105,8 +105,6 @@ class YouTubePlayerScreen extends StatefulWidget {
 }
 
 class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
-  final YouTubeService _youtubeService = YouTubeService();
-
   VideoPlayerController? _videoPlayerController;
   ChewieController? _chewieController;
 
@@ -128,51 +126,22 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
   }
 
   Future<void> _startPlayback({Duration? startAt}) async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-      _useWebviewFallback = false;
-    });
-
-    try {
-      String? stream = widget.streamUrl;
-
-      // Strategy 1: Client-side direct stream extraction on user's device
-      if (stream == null || stream.isEmpty) {
-        stream = await _extractStreamClientSide(widget.videoId);
-      }
-
-      // Strategy 2: Backend direct stream extraction
-      if (stream == null || stream.isEmpty) {
-        stream = await _youtubeService.getStreamUrl(widget.videoId);
-      }
-
-      if (stream != null && stream.isNotEmpty) {
+    final stream = widget.streamUrl?.trim();
+    if (stream != null && stream.isNotEmpty) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+        _useWebviewFallback = false;
+      });
+      try {
         await _initializeChewiePlayer(stream, startAt: startAt);
-      } else {
-        // Strategy 3: Clean mobile web watch player (supports 1080p/720p HD and avoids Error 152/153)
-        _initCleanMobileWebPlayer(startAt: startAt);
-      }
-    } catch (e) {
-      _initCleanMobileWebPlayer(startAt: startAt);
+        return;
+      } catch (_) {}
     }
-  }
 
-  Future<String?> _extractStreamClientSide(String videoId) async {
-    try {
-      final extracted = await extractYoutubeMuxedStreamsBackground(
-        videoId,
-        timeout: const Duration(seconds: 8),
-      );
-      if (mounted && extracted.streams.isNotEmpty) {
-        setState(() {
-          _availableNativeStreams = extracted.streams;
-        });
-      }
-      return extracted.bestUrl;
-    } catch (_) {
-      return null;
-    }
+    // Launch the official clean mobile YouTube web player immediately
+    // (no wait on broken direct stream scrapers or 404 backend endpoints)
+    _initCleanMobileWebPlayer(startAt: startAt);
   }
 
   Future<void> _initializeChewiePlayer(String url, {Duration? startAt}) async {
