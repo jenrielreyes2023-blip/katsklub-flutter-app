@@ -5,7 +5,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 import '../models/post.dart'; // For LinkPreview
 import '../services/youtube_service.dart';
 import '../services/normal_video_playback_session.dart';
@@ -34,9 +33,13 @@ class YouTubePreviewCard extends StatefulWidget {
 
 class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
   static final Map<String, String> _streamCache = {};
+  static final Map<String, DateTime> _failedCache = {};
+  static final Map<String, Future<String?>> _inFlightResolves = {};
+  static const Duration _failureCooldown = Duration(minutes: 5);
   static _YouTubePreviewCardState? _activeCard;
 
   VideoPlayerController? _controller;
+  Timer? _autoplayDebounceTimer;
   bool _isPlaying = false;
   bool _isLoadingStream = false;
   bool _wasMostlyVisible = false;
@@ -61,6 +64,8 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
 
   @override
   void dispose() {
+    _autoplayDebounceTimer?.cancel();
+    _autoplayDebounceTimer = null;
     normalVideoPlaybackSession.removeListener(_handleSessionChanged);
     normalVideoMutedNotifier.removeListener(_handleMuteChanged);
     if (_activeCard == this) {
@@ -98,11 +103,23 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
     }
   }
 
+  static bool _isInFailureCooldown(String videoId) {
+    final failedAt = _failedCache[videoId];
+    if (failedAt == null) return false;
+    if (DateTime.now().difference(failedAt) < _failureCooldown) {
+      return true;
+    }
+    _failedCache.remove(videoId);
+    return false;
+  }
+
   void _handleVisibilityChanged(VisibilityInfo info) {
     final isVisible = info.visibleFraction >= 0.6;
     final isHidden = info.visibleFraction <= 0.05;
 
     if (isHidden) {
+      _autoplayDebounceTimer?.cancel();
+      _autoplayDebounceTimer = null;
       _wasMostlyVisible = false;
       if (_isPlaying) {
         _pause();
@@ -113,35 +130,61 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
     if (isVisible && !_wasMostlyVisible) {
       _wasMostlyVisible = true;
       if (normalVideoPlaybackSession.viewerOpen) return;
-      _play();
+      final videoId = _effectiveVideoId;
+      if (videoId.isEmpty || _isInFailureCooldown(videoId)) return;
+
+      // Debounce so fast scrolling past YouTube posts never triggers extraction
+      _autoplayDebounceTimer?.cancel();
+      _autoplayDebounceTimer = Timer(const Duration(milliseconds: 350), () {
+        if (!mounted || !_wasMostlyVisible || normalVideoPlaybackSession.viewerOpen) {
+          return;
+        }
+        _play();
+      });
     }
   }
 
   Future<String?> _resolveStream(String videoId) async {
     if (videoId.isEmpty) return null;
-    if (_streamCache.containsKey(videoId)) {
-      final cached = _streamCache[videoId];
-      if (cached != null && cached.isNotEmpty) return cached;
-    }
+    final cached = _streamCache[videoId];
+    if (cached != null && cached.isNotEmpty) return cached;
+    if (_isInFailureCooldown(videoId)) return null;
 
-    // 1. Direct device-side stream extraction via youtube_explode_dart
+    final existing = _inFlightResolves[videoId];
+    if (existing != null) return existing;
+
+    final future = _resolveStreamInternal(videoId);
+    _inFlightResolves[videoId] = future;
     try {
-      final yt = yte.YoutubeExplode();
-      final manifest = await yt.videos.streamsClient.getManifest(videoId);
-      yt.close();
-      final muxed = manifest.muxed.withHighestBitrate();
-      final url = muxed.url.toString();
-      if (url.isNotEmpty) {
-        _streamCache[videoId] = url;
+      final result = await future;
+      if (result != null && result.isNotEmpty) {
+        _streamCache[videoId] = result;
+        _failedCache.remove(videoId);
+      } else {
+        _failedCache[videoId] = DateTime.now();
+      }
+      return result;
+    } finally {
+      if (identical(_inFlightResolves[videoId], future)) {
+        _inFlightResolves.remove(videoId);
+      }
+    }
+  }
+
+  Future<String?> _resolveStreamInternal(String videoId) async {
+    // 1. Direct device-side stream extraction off the main UI thread (Isolate.run)
+    try {
+      final extracted = await extractYoutubeMuxedStreamsBackground(videoId);
+      final url = extracted.bestUrl;
+      if (url != null && url.isNotEmpty) {
         return url;
       }
     } catch (_) {}
 
-    // 2. Server-side API fallback
+    // 2. Server-side API fallback (uses shared HTTP client with 5s timeout)
     try {
       final url = await YouTubeService().getStreamUrl(videoId);
       if (url != null && url.isNotEmpty) {
-        _streamCache[videoId] = url;
         return url;
       }
     } catch (_) {}
@@ -208,12 +251,24 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
         },
       );
 
-      await controller.initialize();
-      await controller.setLooping(true);
-      await controller.setVolume(normalVideoMuted() ? 0.0 : 1.0);
+      try {
+        await controller.initialize();
+        await controller.setLooping(true);
+        await controller.setVolume(normalVideoMuted() ? 0.0 : 1.0);
+      } catch (_) {
+        await controller.dispose().catchError((_) {});
+        _streamCache.remove(videoId);
+        _failedCache[videoId] = DateTime.now();
+        rethrow;
+      }
 
       if (!mounted || !_wasMostlyVisible) {
         await controller.dispose();
+        if (mounted) {
+          setState(() {
+            _isLoadingStream = false;
+          });
+        }
         return;
       }
 

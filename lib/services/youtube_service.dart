@@ -1,11 +1,91 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:isolate';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 
 import '../config/api_config.dart';
+
+/// Top-level worker isolate helpers so heavy YouTube HTML/JS/cipher parsing
+/// NEVER blocks Flutter's main UI thread or causes animation/scroll stutter.
+Future<({String? bestUrl, Map<String, String> streams})>
+    extractYoutubeMuxedStreamsBackground(
+  String videoId, {
+  Duration timeout = const Duration(seconds: 7),
+}) async {
+  final cleanId = videoId.trim();
+  if (cleanId.isEmpty) {
+    return (bestUrl: null, streams: const <String, String>{});
+  }
+  try {
+    return await Isolate.run(() async {
+      final yt = yte.YoutubeExplode();
+      try {
+        final manifest = await yt.videos.streamsClient.getManifest(
+          cleanId,
+          requireWatchPage: false,
+        );
+        final streams = <String, String>{};
+        for (final s in manifest.muxed) {
+          streams[s.qualityLabel.toLowerCase()] = s.url.toString();
+        }
+        if (manifest.muxed.isEmpty) {
+          return (bestUrl: null, streams: streams);
+        }
+        final best = manifest.muxed.withHighestBitrate().url.toString();
+        return (
+          bestUrl: best.isNotEmpty ? best : null,
+          streams: streams,
+        );
+      } catch (_) {
+        return (bestUrl: null, streams: const <String, String>{});
+      } finally {
+        yt.close();
+      }
+    }).timeout(
+      timeout,
+      onTimeout: () => (bestUrl: null, streams: const <String, String>{}),
+    );
+  } catch (_) {
+    return (bestUrl: null, streams: const <String, String>{});
+  }
+}
+
+Future<String?> extractYoutubeAudioUrlBackground(
+  String videoId, {
+  Duration timeout = const Duration(seconds: 7),
+}) async {
+  final cleanId = videoId.trim();
+  if (cleanId.isEmpty) return null;
+  try {
+    return await Isolate.run(() async {
+      final yt = yte.YoutubeExplode();
+      try {
+        final manifest = await yt.videos.streamsClient.getManifest(
+          cleanId,
+          requireWatchPage: false,
+        );
+        if (manifest.audioOnly.isNotEmpty) {
+          final audioUrl = manifest.audioOnly.withHighestBitrate().url.toString();
+          if (audioUrl.isNotEmpty) return audioUrl;
+        }
+        if (manifest.muxed.isNotEmpty) {
+          final muxedUrl = manifest.muxed.withHighestBitrate().url.toString();
+          if (muxedUrl.isNotEmpty) return muxedUrl;
+        }
+        return null;
+      } catch (_) {
+        return null;
+      } finally {
+        yt.close();
+      }
+    }).timeout(timeout, onTimeout: () => null);
+  } catch (_) {
+    return null;
+  }
+}
 
 /// Model representing a YouTube video result item.
 class YouTubeVideoItem {
@@ -64,6 +144,8 @@ class YouTubeVideoItem {
 
 /// Service providing communication with the backend YouTube API module.
 class YouTubeService {
+  static final http.Client _sharedClient = http.Client();
+
   /// Base URL pointing to the backend API server.
   final String baseUrl;
   final http.Client _client;
@@ -72,7 +154,7 @@ class YouTubeService {
     String? baseUrl,
     http.Client? client,
   })  : baseUrl = (baseUrl ?? ApiConfig.apiBaseUrl).replaceAll(RegExp(r'/+$'), ''),
-        _client = client ?? http.Client();
+        _client = client ?? _sharedClient;
 
   /// Searches for YouTube videos matching the specified [query].
   ///
@@ -121,41 +203,59 @@ class YouTubeService {
   }
 
   Future<List<YouTubeVideoItem>> _searchVideosClientSide(String query) async {
-    final yt = yte.YoutubeExplode();
     try {
-      final searchResults = await yt.search.search(query);
-      final items = <YouTubeVideoItem>[];
-      for (final v in searchResults.take(30)) {
-        final d = v.duration;
-        final durationStr = d != null
-            ? '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}'
-            : '';
-        final thumb = v.thumbnails.highResUrl.isNotEmpty
-            ? v.thumbnails.highResUrl
-            : (v.thumbnails.standardResUrl.isNotEmpty
-                ? v.thumbnails.standardResUrl
-                : v.thumbnails.lowResUrl);
-        final views = '${v.engagement.viewCount} views';
-        items.add(
-          YouTubeVideoItem(
-            id: v.id.value,
-            title: v.title,
-            duration: durationStr,
-            thumbnail: thumb,
-            author: v.author,
-            viewCount: views,
-          ),
-        );
-      }
-      return items;
+      final rawItems = await Isolate.run(() async {
+        final yt = yte.YoutubeExplode();
+        try {
+          final searchResults = await yt.search.search(query);
+          final items = <Map<String, String>>[];
+          for (final v in searchResults.take(30)) {
+            final d = v.duration;
+            final durationStr = d != null
+                ? '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}'
+                : '';
+            final thumb = v.thumbnails.highResUrl.isNotEmpty
+                ? v.thumbnails.highResUrl
+                : (v.thumbnails.standardResUrl.isNotEmpty
+                    ? v.thumbnails.standardResUrl
+                    : v.thumbnails.lowResUrl);
+            items.add({
+              'id': v.id.value,
+              'title': v.title,
+              'duration': durationStr,
+              'thumbnail': thumb,
+              'author': v.author,
+              'viewCount': '${v.engagement.viewCount} views',
+            });
+          }
+          return items;
+        } catch (_) {
+          return const <Map<String, String>>[];
+        } finally {
+          yt.close();
+        }
+      }).timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => const <Map<String, String>>[],
+      );
+      return rawItems
+          .map(
+            (m) => YouTubeVideoItem(
+              id: m['id'] ?? '',
+              title: m['title'] ?? '',
+              duration: m['duration'] ?? '',
+              thumbnail: m['thumbnail'] ?? '',
+              author: m['author'] ?? '',
+              viewCount: m['viewCount'] ?? '',
+            ),
+          )
+          .toList();
     } catch (e) {
       developer.log(
         'Client-side YouTube search fallback failed: $e',
         name: 'YouTubeService',
       );
       return const [];
-    } finally {
-      yt.close();
     }
   }
 
@@ -173,7 +273,7 @@ class YouTubeService {
         headers: {
           'Accept': 'application/json',
         },
-      );
+      ).timeout(const Duration(seconds: 5));
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
@@ -215,7 +315,7 @@ class YouTubeService {
         headers: {
           'Accept': 'application/json',
         },
-      );
+      ).timeout(const Duration(seconds: 5));
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
@@ -245,31 +345,18 @@ class YouTubeService {
     final trimmed = videoId.trim();
     if (trimmed.isEmpty) return null;
 
-    // 1. Try client-side extraction using youtube_explode_dart FIRST - AAC/Opus for just_audio (most reliable, no PO token needed)
-    try {
-      final yt = yte.YoutubeExplode();
-      final manifest = await yt.videos.streamsClient.getManifest(trimmed);
-      // just_audio (ExoPlayer) handles both AAC (m4a itag 140) and Opus (webm itag 251) flawlessly
-      final audio = manifest.audioOnly.withHighestBitrate();
-      yt.close();
-      // Validate URL is audio (AAC/Opus) not video
-      final urlStr = audio.url.toString();
-      if (urlStr.isNotEmpty) return urlStr;
-    } catch (_) {}
+    // 1. Try client-side extraction in a background isolate (off the UI thread)
+    final extracted = await extractYoutubeAudioUrlBackground(trimmed);
+    if (extracted != null && extracted.isNotEmpty) {
+      return extracted;
+    }
 
-    // 1.5 Fallback to muxed client (video+audio) - larger but playable
-    try {
-      final yt = yte.YoutubeExplode();
-      final manifest = await yt.videos.streamsClient.getManifest(trimmed);
-      final muxed = manifest.muxed.withHighestBitrate();
-      yt.close();
-      return muxed.url.toString();
-    } catch (_) {}
-
-    // 2. Fallback to backend API (youtubei.js) - may need PO token, less reliable currently
+    // 2. Fallback to backend API (youtubei.js)
     final uri = Uri.parse('$baseUrl${ApiConfig.youtubeAudioPath(trimmed)}');
     try {
-      final response = await _client.get(uri, headers: {'Accept': 'application/json'});
+      final response = await _client
+          .get(uri, headers: {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 5));
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         if (decoded is Map<String, dynamic>) {
@@ -282,7 +369,9 @@ class YouTubeService {
     // 3. Last fallback: backend stream endpoint
     try {
       final streamUri = Uri.parse('$baseUrl${ApiConfig.youtubeStreamPath(trimmed)}');
-      final response = await _client.get(streamUri, headers: {'Accept': 'application/json'});
+      final response = await _client
+          .get(streamUri, headers: {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 5));
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final decoded = jsonDecode(response.body);
         if (decoded is Map<String, dynamic>) {
@@ -313,27 +402,36 @@ class YouTubeService {
         return Uri.file(cacheFile.path).toString();
       }
 
-      // 2. Fetch stream manifest via youtube_explode_dart
+      // 2. Fetch stream manifest via youtube_explode_dart (with proper cleanup)
       final yt = yte.YoutubeExplode();
-      final manifest = await yt.videos.streamsClient.getManifest(cleanId);
+      try {
+        final manifest = await yt.videos.streamsClient.getManifest(
+          cleanId,
+          requireWatchPage: false,
+        );
 
-      // AAC (m4a, itag 140) or Opus (webm, itag 251) - both work with just_audio/ExoPlayer
-      final streamInfo = manifest.audioOnly.withHighestBitrate();
+        // AAC (m4a, itag 140) or Opus (webm, itag 251) - both work with just_audio/ExoPlayer
+        final streamInfo = manifest.audioOnly.withHighestBitrate();
 
-      final totalBytes = streamInfo.size.totalBytes;
-      final tempSink = cacheFile.openWrite();
-      int received = 0;
+        final totalBytes = streamInfo.size.totalBytes;
+        final tempSink = cacheFile.openWrite();
+        int received = 0;
 
-      final stream = yt.videos.streamsClient.get(streamInfo);
-      await for (final chunk in stream) {
-        tempSink.add(chunk);
-        received += chunk.length;
-        if (totalBytes > 0 && onProgress != null) {
-          onProgress(received / totalBytes);
+        try {
+          final stream = yt.videos.streamsClient.get(streamInfo);
+          await for (final chunk in stream) {
+            tempSink.add(chunk);
+            received += chunk.length;
+            if (totalBytes > 0 && onProgress != null) {
+              onProgress(received / totalBytes);
+            }
+          }
+        } finally {
+          await tempSink.close();
         }
+      } finally {
+        yt.close();
       }
-      await tempSink.close();
-      yt.close();
 
       if (cacheFile.existsSync() && cacheFile.lengthSync() > 50000) {
         return Uri.file(cacheFile.path).toString();

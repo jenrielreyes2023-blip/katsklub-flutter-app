@@ -9,7 +9,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 
 import '../services/auth_service.dart';
 import '../services/youtube_service.dart';
@@ -160,24 +159,19 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
   }
 
   Future<String?> _extractStreamClientSide(String videoId) async {
-    final yt = yte.YoutubeExplode();
     try {
-      final manifest = await yt.videos.streamsClient.getManifest(videoId);
-      final streams = <String, String>{};
-      for (final s in manifest.muxed) {
-        streams[s.qualityLabel.toLowerCase()] = s.url.toString();
-      }
-      if (mounted) {
+      final extracted = await extractYoutubeMuxedStreamsBackground(
+        videoId,
+        timeout: const Duration(seconds: 8),
+      );
+      if (mounted && extracted.streams.isNotEmpty) {
         setState(() {
-          _availableNativeStreams = streams;
+          _availableNativeStreams = extracted.streams;
         });
       }
-      final muxed = manifest.muxed.withHighestBitrate();
-      return muxed.url.toString();
+      return extracted.bestUrl;
     } catch (_) {
       return null;
-    } finally {
-      yt.close();
     }
   }
 
