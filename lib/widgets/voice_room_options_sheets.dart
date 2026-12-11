@@ -802,34 +802,39 @@ class VoiceRoomOptionsSheets {
                         VoiceRoomSettingsScreen.open(context, room, controller);
                       },
                     ),
-                    _buildTopSheetFunctionTile(
-                      icon: Icons.auto_awesome_rounded,
-                      label: 'Recommendation Card',
-                      onTap: () {
-                        Navigator.pop(sheetCtx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Recommendation Card coming soon'),
-                            duration: Duration(seconds: 1),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      },
-                    ),
-                    _buildTopSheetFunctionTile(
-                      icon: Icons.campaign_rounded,
-                      label: 'Rally Fans',
-                      onTap: () {
-                        Navigator.pop(sheetCtx);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Rally Fans coming soon'),
-                            duration: Duration(seconds: 1),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      },
-                    ),
+                    if (room.isPermanent) ...[
+                      _buildTopSheetFunctionTile(
+                        icon: Icons.auto_awesome_rounded,
+                        label: 'Recommendation Card',
+                        onTap: () {
+                          Navigator.pop(sheetCtx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Recommendation Card coming soon'),
+                              duration: Duration(seconds: 1),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                      ),
+                      _buildTopSheetFunctionTile(
+                        icon: Icons.campaign_rounded,
+                        label: 'Rally Fans',
+                        onTap: () {
+                          Navigator.pop(sheetCtx);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Rally Fans coming soon'),
+                              duration: Duration(seconds: 1),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                      ),
+                    ] else ...[
+                      const Expanded(child: SizedBox.shrink()),
+                      const Expanded(child: SizedBox.shrink()),
+                    ],
                     const Expanded(child: SizedBox.shrink()),
                   ],
                 ),

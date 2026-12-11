@@ -98,7 +98,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       if (!mounted || _followToastShownThisVisit) return;
       final controller = VoiceRoomController();
       final room = controller.currentRoom;
-      if (room == null || controller.isHost || room.isRoomFan) return;
+      if (room == null || !room.isPermanent || controller.isHost || room.isRoomFan) return;
       setState(() {
         _followToastShownThisVisit = true;
         _showFollowToast = true;
@@ -866,17 +866,19 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    // Room Level Badge Image (transparent PNG from R2, fallback to cyan pill)
-                                    CachedNetworkImage(
-                                      imageUrl: room.levelBadgeUrl,
-                                      height: 14.h,
-                                      fit: BoxFit.contain,
-                                      fadeInDuration: Duration.zero,
-                                      fadeOutDuration: Duration.zero,
-                                      placeholder: (_, __) => _buildFallbackRoomLevelPill(room.level),
-                                      errorWidget: (_, __, ___) => _buildFallbackRoomLevelPill(room.level),
-                                    ),
-                                    SizedBox(width: 4.w),
+                                    if (room.isPermanent) ...[
+                                      // Room Level Badge Image (transparent PNG from R2, fallback to cyan pill)
+                                      CachedNetworkImage(
+                                        imageUrl: room.levelBadgeUrl,
+                                        height: 14.h,
+                                        fit: BoxFit.contain,
+                                        fadeInDuration: Duration.zero,
+                                        fadeOutDuration: Duration.zero,
+                                        placeholder: (_, __) => _buildFallbackRoomLevelPill(room.level),
+                                        errorWidget: (_, __, ___) => _buildFallbackRoomLevelPill(room.level),
+                                      ),
+                                      SizedBox(width: 4.w),
+                                    ],
                                     Flexible(
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -905,7 +907,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                         ],
                                       ),
                                     ),
-                                    if (!controller.isHost && !room.isRoomFan) ...[
+                                    if (room.isPermanent && !controller.isHost && !room.isRoomFan) ...[
                                       SizedBox(width: 6.w),
                                       GestureDetector(
                                         behavior: HitTestBehavior.opaque,
@@ -1753,8 +1755,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
-          // Floating "Follow room" toast card (shown once after 60 seconds for non-host non-fans)
-          if (_showFollowToast && !controller.isHost && !room.isRoomFan)
+          // Floating "Follow room" toast card (shown once after 60 seconds for non-host non-fans in permanent rooms)
+          if (room.isPermanent && _showFollowToast && !controller.isHost && !room.isRoomFan)
             Positioned(
               left: 14.w,
               right: 14.w,

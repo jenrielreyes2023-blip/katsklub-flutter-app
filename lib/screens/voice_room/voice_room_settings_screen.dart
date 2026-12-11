@@ -911,59 +911,61 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
                       trailingText: room.title,
                       onTap: _editName,
                     ),
-                    _buildRowDivider(),
-                    _buildChevronRow(
-                      label: 'Cover',
-                      trailingWidget: _uploadingCover
-                          ? SizedBox(
-                              width: 24.w,
-                              height: 24.w,
-                              child: const CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: _toggleActive,
-                              ),
-                            )
-                          : ClipOval(
-                              child: SizedBox(
-                                width: 34.w,
-                                height: 34.w,
-                                child: room.coverUrl.trim().isNotEmpty
-                                    ? CachedNetworkImage(
-                                        imageUrl: room.coverUrl.trim(),
-                                        fit: BoxFit.cover,
-                                        placeholder: (_, __) => Container(
+                    if (room.isPermanent) ...[
+                      _buildRowDivider(),
+                      _buildChevronRow(
+                        label: 'Cover',
+                        trailingWidget: _uploadingCover
+                            ? SizedBox(
+                                width: 24.w,
+                                height: 24.w,
+                                child: const CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: _toggleActive,
+                                ),
+                              )
+                            : ClipOval(
+                                child: SizedBox(
+                                  width: 34.w,
+                                  height: 34.w,
+                                  child: room.coverUrl.trim().isNotEmpty
+                                      ? CachedNetworkImage(
+                                          imageUrl: room.coverUrl.trim(),
+                                          fit: BoxFit.cover,
+                                          placeholder: (_, __) => Container(
+                                            color: const Color(0xFFE5E7EB),
+                                          ),
+                                          errorWidget: (_, __, ___) => Container(
+                                            color: const Color(0xFFE5E7EB),
+                                            child: Icon(
+                                              Icons.image_outlined,
+                                              size: 16.sp,
+                                              color: _textSecondary,
+                                            ),
+                                          ),
+                                        )
+                                      : Container(
                                           color: const Color(0xFFE5E7EB),
-                                        ),
-                                        errorWidget: (_, __, ___) => Container(
-                                          color: const Color(0xFFE5E7EB),
-                                          child: Icon(
-                                            Icons.image_outlined,
-                                            size: 16.sp,
-                                            color: _textSecondary,
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            room.title.trim().isNotEmpty
+                                                ? room.title
+                                                    .trim()
+                                                    .characters
+                                                    .first
+                                                    .toUpperCase()
+                                                : 'R',
+                                            style: TextStyle(
+                                              color: _textSecondary,
+                                              fontSize: 13.sp,
+                                            ),
                                           ),
                                         ),
-                                      )
-                                    : Container(
-                                        color: const Color(0xFFE5E7EB),
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          room.title.trim().isNotEmpty
-                                              ? room.title
-                                                  .trim()
-                                                  .characters
-                                                  .first
-                                                  .toUpperCase()
-                                              : 'R',
-                                          style: TextStyle(
-                                            color: _textSecondary,
-                                            fontSize: 13.sp,
-                                          ),
-                                        ),
-                                      ),
+                                ),
                               ),
-                            ),
-                      onTap: _pickAndUploadCover,
-                    ),
+                        onTap: _pickAndUploadCover,
+                      ),
+                    ],
                     _buildRowDivider(),
                     // Announcement row (label on top, text underneath + chevron)
                     InkWell(
@@ -1042,13 +1044,15 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
                       trailingText: _partnerSeatLabel(room),
                       onTap: _openPartnerSeatScreen,
                     ),
-                    _buildRowDivider(),
-                    _buildToggleRow(
-                      label: 'High Quality Mode',
-                      value: room.highQualityMode,
-                      onChanged: (val) =>
-                          _updateBoolToggle(highQualityMode: val),
-                    ),
+                    if (room.isPermanent) ...[
+                      _buildRowDivider(),
+                      _buildToggleRow(
+                        label: 'High Quality Mode',
+                        value: room.highQualityMode,
+                        onChanged: (val) =>
+                            _updateBoolToggle(highQualityMode: val),
+                      ),
+                    ],
                     _buildRowDivider(),
                     _buildToggleRow(
                       label: 'Ban Text Chatting',
@@ -1067,7 +1071,7 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
 
               _buildSectionGap(),
 
-              // Section 3: Room Password toggle + Password row
+              // Section 3: Room Password toggle (+ Password row for permanent rooms)
               Container(
                 color: Colors.white,
                 child: Column(
@@ -1077,72 +1081,76 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
                       value: isPasswordEnabled,
                       onChanged: _toggleRoomPassword,
                     ),
-                    _buildRowDivider(),
-                    _buildChevronRow(
-                      label: 'Password',
-                      trailingText: isPasswordEnabled ? '••••' : 'Not set',
-                      onTap: _handlePasswordRowTap,
-                    ),
+                    if (room.isPermanent) ...[
+                      _buildRowDivider(),
+                      _buildChevronRow(
+                        label: 'Password',
+                        trailingText: isPasswordEnabled ? '••••' : 'Not set',
+                        onTap: _handlePasswordRowTap,
+                      ),
+                    ],
                   ],
                 ),
               ),
 
-              _buildSectionGap(),
+              if (room.isPermanent) ...[
+                _buildSectionGap(),
 
-              // Section 4: Admin + Block List
-              Container(
-                color: Colors.white,
-                child: Column(
-                  children: [
-                    _buildChevronRow(
-                      label: 'Admin',
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => VoiceRoomAdminsScreen(
-                              room: room,
-                              controller: widget.controller,
+                // Section 4: Admin + Block List
+                Container(
+                  color: Colors.white,
+                  child: Column(
+                    children: [
+                      _buildChevronRow(
+                        label: 'Admin',
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => VoiceRoomAdminsScreen(
+                                room: room,
+                                controller: widget.controller,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                    _buildRowDivider(),
-                    _buildChevronRow(
-                      label: 'Block List',
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => VoiceRoomBlockListScreen(
-                              room: room,
-                              controller: widget.controller,
+                          );
+                        },
+                      ),
+                      _buildRowDivider(),
+                      _buildChevronRow(
+                        label: 'Block List',
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => VoiceRoomBlockListScreen(
+                                room: room,
+                                controller: widget.controller,
+                              ),
                             ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                          );
+                        },
+                      ),
+                    ],
+                  ),
                 ),
-              ),
 
-              _buildSectionGap(),
+                _buildSectionGap(),
 
-              // Section 5: Room ID (plain text, NO chevron, tap copies)
-              Container(
-                color: Colors.white,
-                child: _buildChevronRow(
-                  label: 'Room ID',
-                  trailingText: roomCode,
-                  showChevron: false,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    Clipboard.setData(ClipboardData(text: roomCode));
-                    _showSnack('Room ID $roomCode copied!');
-                  },
+                // Section 5: Room ID (plain text, NO chevron, tap copies)
+                Container(
+                  color: Colors.white,
+                  child: _buildChevronRow(
+                    label: 'Room ID',
+                    trailingText: roomCode,
+                    showChevron: false,
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      Clipboard.setData(ClipboardData(text: roomCode));
+                      _showSnack('Room ID $roomCode copied!');
+                    },
+                  ),
                 ),
-              ),
+              ],
 
               SizedBox(height: 28.h),
             ],

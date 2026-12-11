@@ -78,7 +78,11 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
   void initState() {
     super.initState();
     _level = widget.initialRoom.level.clamp(1, 10);
-    _fetchDailyLevelStats();
+    if (widget.initialRoom.isPermanent) {
+      _fetchDailyLevelStats();
+    } else {
+      _loadingLevel = false;
+    }
   }
 
   Future<void> _fetchDailyLevelStats() async {
@@ -489,14 +493,16 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
             (_dailyRoomCap > 0 ? (_dailyTotalExp / _dailyRoomCap) : 0.0)
                 .clamp(0.0, 1.0);
 
-        // Host first, then unique admins
+        // Host first, then unique admins (permanent rooms only; temporary rooms show Owner only)
         final staff = <_RoomStaffEntry>[
           _RoomStaffEntry(user: liveRoom.host, isOwner: true),
         ];
-        final seenIds = <int>{liveRoom.host.id};
-        for (final admin in liveRoom.admins) {
-          if (seenIds.add(admin.id)) {
-            staff.add(_RoomStaffEntry(user: admin, isOwner: false));
+        if (liveRoom.isPermanent) {
+          final seenIds = <int>{liveRoom.host.id};
+          for (final admin in liveRoom.admins) {
+            if (seenIds.add(admin.id)) {
+              staff.add(_RoomStaffEntry(user: admin, isOwner: false));
+            }
           }
         }
 
@@ -570,7 +576,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                             icon: Icons.share_outlined,
                             onTap: () => _shareRoom(liveRoom),
                           ),
-                          if (!isHost) ...[
+                          if (!isHost && liveRoom.isPermanent) ...[
                             SizedBox(width: 8.w),
                             _buildFollowPillButton(liveRoom),
                           ],
@@ -609,96 +615,98 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                     ),
                                   ),
                                 ),
-                                SizedBox(width: 10.w),
-                                GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () {
-                                    HapticFeedback.lightImpact();
-                                    Navigator.of(sheetCtx).pop();
-                                    widget.onOpenLevelPage(liveRoom);
-                                  },
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.center,
-                                        children: [
-                                          CachedNetworkImage(
-                                            imageUrl: badgeUrl,
-                                            width: 24.w,
-                                            height: 24.w,
-                                            fit: BoxFit.contain,
-                                            fadeInDuration: Duration.zero,
-                                            fadeOutDuration: Duration.zero,
-                                            placeholder: (_, __) =>
-                                                _buildFallbackLevelBadge(
-                                                    effectiveLevel),
-                                            errorWidget: (_, __, ___) =>
-                                                _buildFallbackLevelBadge(
-                                                    effectiveLevel),
-                                          ),
-                                          SizedBox(width: 5.w),
-                                          Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Text(
-                                                    'Exp Today',
-                                                    style: TextStyle(
-                                                      color: const Color(0xFF9CA3AF),
-                                                      fontSize: 9.sp,
-                                                      fontWeight: FontWeight.w400,
+                                if (liveRoom.isPermanent) ...[
+                                  SizedBox(width: 10.w),
+                                  GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      Navigator.of(sheetCtx).pop();
+                                      widget.onOpenLevelPage(liveRoom);
+                                    },
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.center,
+                                          children: [
+                                            CachedNetworkImage(
+                                              imageUrl: badgeUrl,
+                                              width: 24.w,
+                                              height: 24.w,
+                                              fit: BoxFit.contain,
+                                              fadeInDuration: Duration.zero,
+                                              fadeOutDuration: Duration.zero,
+                                              placeholder: (_, __) =>
+                                                  _buildFallbackLevelBadge(
+                                                      effectiveLevel),
+                                              errorWidget: (_, __, ___) =>
+                                                  _buildFallbackLevelBadge(
+                                                      effectiveLevel),
+                                            ),
+                                            SizedBox(width: 5.w),
+                                            Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Text(
+                                                      'Exp Today',
+                                                      style: TextStyle(
+                                                        color: const Color(0xFF9CA3AF),
+                                                        fontSize: 9.sp,
+                                                        fontWeight: FontWeight.w400,
+                                                      ),
                                                     ),
-                                                  ),
-                                                  Icon(
-                                                    Icons.chevron_right_rounded,
-                                                    size: 11.sp,
-                                                    color: const Color(0xFF9CA3AF),
-                                                  ),
-                                                ],
-                                              ),
-                                              Text(
-                                                _loadingLevel
-                                                    ? '...'
-                                                    : '$_dailyTotalExp',
-                                                style: TextStyle(
-                                                  color: const Color(0xFF111827),
-                                                  fontSize: 11.sp,
-                                                  fontWeight: FontWeight.w500,
+                                                    Icon(
+                                                      Icons.chevron_right_rounded,
+                                                      size: 11.sp,
+                                                      color: const Color(0xFF9CA3AF),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                      SizedBox(height: 4.h),
-                                      // Thin daily EXP progress bar
-                                      SizedBox(
-                                        width: 92.w,
-                                        height: 3.h,
-                                        child: ClipRRect(
-                                          borderRadius:
-                                              BorderRadius.circular(1.5.r),
-                                          child: LinearProgressIndicator(
-                                            value: progress,
-                                            backgroundColor:
-                                                const Color(0xFFE5E7EB),
-                                            valueColor:
-                                                const AlwaysStoppedAnimation<
-                                                    Color>(Color(0xFFF59E0B)),
+                                                Text(
+                                                  _loadingLevel
+                                                      ? '...'
+                                                      : '$_dailyTotalExp',
+                                                  style: TextStyle(
+                                                    color: const Color(0xFF111827),
+                                                    fontSize: 11.sp,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                        SizedBox(height: 4.h),
+                                        // Thin daily EXP progress bar
+                                        SizedBox(
+                                          width: 92.w,
+                                          height: 3.h,
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(1.5.r),
+                                            child: LinearProgressIndicator(
+                                              value: progress,
+                                              backgroundColor:
+                                                  const Color(0xFFE5E7EB),
+                                              valueColor:
+                                                  const AlwaysStoppedAnimation<
+                                                      Color>(Color(0xFFF59E0B)),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                             SizedBox(height: 6.h),
@@ -795,33 +803,34 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                                     ),
                                   ),
                                 ),
-                                GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () {
-                                    HapticFeedback.lightImpact();
-                                    Navigator.of(sheetCtx).pop();
-                                    Navigator.of(widget.parentContext).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => VoiceRoomAdminsScreen(
-                                          room: liveRoom,
-                                          controller: widget.controller,
+                                if (liveRoom.isPermanent)
+                                  GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      HapticFeedback.lightImpact();
+                                      Navigator.of(sheetCtx).pop();
+                                      Navigator.of(widget.parentContext).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => VoiceRoomAdminsScreen(
+                                            room: liveRoom,
+                                            controller: widget.controller,
+                                          ),
                                         ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: EdgeInsets.only(
+                                        left: 4.w,
+                                        top: 8.h,
+                                        bottom: 8.h,
                                       ),
-                                    );
-                                  },
-                                  child: Padding(
-                                    padding: EdgeInsets.only(
-                                      left: 4.w,
-                                      top: 8.h,
-                                      bottom: 8.h,
-                                    ),
-                                    child: Icon(
-                                      Icons.chevron_right_rounded,
-                                      color: const Color(0xFF9CA3AF),
-                                      size: 18.sp,
+                                      child: Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: const Color(0xFF9CA3AF),
+                                        size: 18.sp,
+                                      ),
                                     ),
                                   ),
-                                ),
                               ],
                             ),
                             SizedBox(height: 6.h),
@@ -845,21 +854,23 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                               thickness: 1,
                               color: Color(0xFFF3F4F6),
                             ),
-                            // Fans row
-                            _buildStatRow(
-                              label: 'Fans',
-                              value: '${liveRoom.fansCount}',
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                Navigator.of(sheetCtx).pop();
-                                widget.onOpenFans(liveRoom);
-                              },
-                            ),
-                            const Divider(
-                              height: 1,
-                              thickness: 1,
-                              color: Color(0xFFF3F4F6),
-                            ),
+                            if (liveRoom.isPermanent) ...[
+                              // Fans row
+                              _buildStatRow(
+                                label: 'Fans',
+                                value: '${liveRoom.fansCount}',
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  Navigator.of(sheetCtx).pop();
+                                  widget.onOpenFans(liveRoom);
+                                },
+                              ),
+                              const Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: Color(0xFFF3F4F6),
+                              ),
+                            ],
                             SizedBox(height: 10.h),
                             // Notice section
                             Text(
