@@ -76,7 +76,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   String _selectedRoomTag = 'Singing';
   bool _giftSoundsEnabled = true;
 
-  // Timed "Follow room" prompt (fires once after 2 minutes per room visit)
+  // Timed "Follow room" prompt (fires once after 60 seconds per room visit)
   Timer? _followToastTimer;
   bool _showFollowToast = false;
   bool _followToastShownThisVisit = false;
@@ -92,7 +92,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
   void _startFollowToastTimer() {
     _followToastTimer?.cancel();
-    _followToastTimer = Timer(const Duration(minutes: 2), () {
+    _followToastTimer = Timer(const Duration(seconds: 60), () {
       if (!mounted || _followToastShownThisVisit) return;
       final controller = VoiceRoomController();
       final room = controller.currentRoom;
@@ -2213,7 +2213,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
-          // Floating "Follow room" toast card (shown once after 2 minutes for non-host non-fans)
+          // Floating "Follow room" toast card (shown once after 60 seconds for non-host non-fans)
           if (_showFollowToast && !controller.isHost && !room.isRoomFan)
             Positioned(
               left: 14.w,

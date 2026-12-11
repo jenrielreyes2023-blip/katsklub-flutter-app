@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
 
-/// Floating WePlay-style "Follow room" prompt card shown once after 2 minutes
+/// Floating WePlay-style "Follow room" prompt card shown once after 60 seconds
 /// in a voice room for non-hosts who haven't followed the room yet.
 class VoiceRoomFollowToast extends StatefulWidget {
   const VoiceRoomFollowToast({
@@ -41,7 +41,7 @@ class _VoiceRoomFollowToastState extends State<VoiceRoomFollowToast>
 
     _timerController = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 5),
+      duration: const Duration(seconds: 10),
     )
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed) {
@@ -71,15 +71,13 @@ class _VoiceRoomFollowToastState extends State<VoiceRoomFollowToast>
     widget.onFollow();
   }
 
-  Widget _buildHostAvatar() {
-    final hostUrl = widget.room.host.avatarUrl.trim();
+  Widget _buildRoomCover() {
     final coverUrl = widget.room.coverUrl.trim();
-    final imageUrl = hostUrl.isNotEmpty ? hostUrl : coverUrl;
-    final hostName = widget.room.host.fullName.trim().isNotEmpty
-        ? widget.room.host.fullName.trim()
-        : widget.room.host.username.trim();
+    final hostUrl = widget.room.host.avatarUrl.trim();
+    final imageUrl = coverUrl.isNotEmpty ? coverUrl : hostUrl;
+    final roomTitle = widget.room.title.trim();
     final initial =
-        hostName.isNotEmpty ? hostName.characters.first.toUpperCase() : 'H';
+        roomTitle.isNotEmpty ? roomTitle.characters.first.toUpperCase() : 'R';
 
     Widget fallback() => Container(
           width: 36.w,
@@ -151,7 +149,7 @@ class _VoiceRoomFollowToastState extends State<VoiceRoomFollowToast>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Top thin progress bar depleting left-to-right over 5 seconds
+                  // Top thin progress bar depleting left-to-right over 10 seconds
                   SizedBox(
                     height: 3.5.h,
                     width: double.infinity,
@@ -177,7 +175,7 @@ class _VoiceRoomFollowToastState extends State<VoiceRoomFollowToast>
                     padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 11.h),
                     child: Row(
                       children: [
-                        _buildHostAvatar(),
+                        _buildRoomCover(),
                         SizedBox(width: 10.w),
                         Expanded(
                           child: Text(
