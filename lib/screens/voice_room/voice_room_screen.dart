@@ -1272,8 +1272,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                         final msg = controller.messages[index];
 
                         if (msg.isSystem) {
+                          final isFollowRoom = msg.message.endsWith(' followed the room');
                           final isFlirt = msg.message.contains('flirted with');
-                          final isGift = !isFlirt && msg.message.contains('sent');
+                          final isGift = !isFlirt && !isFollowRoom && msg.message.contains('sent');
                           final isNotice = msg.message.startsWith('Notice:') || msg.sender.username == 'Notice';
                           final isSettings = msg.message.startsWith('Settings:') || msg.sender.username == 'Settings';
                           final isRegulations = msg.message.contains('strictly forbidden') || msg.message.contains('Regulations');
@@ -1319,7 +1320,35 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                               color: const Color(0xFF212227),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: isFlirt
+                            child: isFollowRoom
+                                ? RichText(
+                                    text: TextSpan(
+                                      children: [
+                                        TextSpan(
+                                          text: msg.message.substring(
+                                            0,
+                                            msg.message.length - ' followed the room'.length,
+                                          ),
+                                          style: TextStyle(
+                                            color: Colors.white.withValues(alpha: 0.65),
+                                            fontSize: 11.5.sp,
+                                            fontWeight: FontWeight.w400,
+                                            height: 1.32,
+                                          ),
+                                        ),
+                                        TextSpan(
+                                          text: ' followed the room',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11.5.sp,
+                                            fontWeight: FontWeight.w400,
+                                            height: 1.32,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : isFlirt
                                 ? Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [

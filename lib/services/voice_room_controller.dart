@@ -1628,11 +1628,38 @@ class VoiceRoomController extends ChangeNotifier {
       if (data is! Map || _currentRoom == null) return;
       final roomId = data['roomId'];
       if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
+      bool changed = false;
       final newCount = data['fansCount'] is int
           ? data['fansCount'] as int
           : int.tryParse(data['fansCount']?.toString() ?? '');
       if (newCount != null) {
         _currentRoom = _currentRoom!.copyWith(fansCount: newCount);
+        changed = true;
+      }
+      if (data['action'] == 'follow' && data['follower'] is Map) {
+        final follower = VoiceRoomUser.fromJson(
+          Map<String, dynamic>.from(data['follower'] as Map),
+        );
+        final displayName = follower.fullName.trim().isNotEmpty
+            ? follower.fullName.trim()
+            : follower.username.trim();
+        if (displayName.isNotEmpty) {
+          _messages.add(
+            VoiceRoomMessage(
+              id: 'follow-${follower.id}-${DateTime.now().millisecondsSinceEpoch}',
+              message: '$displayName followed the room',
+              sender: follower,
+              createdAt: DateTime.now(),
+              isSystem: true,
+            ),
+          );
+          if (_messages.length > 100) {
+            _messages.removeAt(0);
+          }
+          changed = true;
+        }
+      }
+      if (changed) {
         notifyListeners();
       }
     });
