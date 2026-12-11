@@ -98,7 +98,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     _autoScrollInProgress = true;
 
     void step(int attempt) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || epoch != _scrollEpoch || _isUserDragging) {
           if (epoch == _scrollEpoch) _autoScrollInProgress = false;
           return;
@@ -116,26 +116,15 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
         final gap = (target - pos.pixels).abs();
         if (gap > 0.5) {
           try {
-            if (attempt > 0 || gap <= 6.0) {
-              _scrollController.jumpTo(target);
-            } else {
-              await _scrollController.animateTo(
-                target,
-                duration: const Duration(milliseconds: 150),
-                curve: Curves.easeOutCubic,
-              );
-            }
+            _scrollController.jumpTo(target);
           } catch (_) {
             if (epoch == _scrollEpoch) _autoScrollInProgress = false;
             return;
           }
         }
-        if (!mounted || epoch != _scrollEpoch || _isUserDragging) {
-          if (epoch == _scrollEpoch) _autoScrollInProgress = false;
-          return;
-        }
-        // Verify after the glide finishes that newly materialized items or
-        // loaded images did not grow maxScrollExtent past the visible bottom.
+        _updateTopFade();
+        // Verify on the next frame in case newly materialized items or loaded
+        // images expanded maxScrollExtent past the visible bottom.
         final remaining = _scrollController.hasClients
             ? (_scrollController.position.maxScrollExtent -
                     _scrollController.position.pixels)
