@@ -677,6 +677,7 @@ class _UserChatBubble extends StatelessWidget {
                 msg.sender.charmBadgeAsset,
                 height: 11.5.h,
                 cacheHeight: 36,
+                gaplessPlayback: true,
                 fit: BoxFit.contain,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),

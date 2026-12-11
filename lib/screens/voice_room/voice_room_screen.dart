@@ -2043,7 +2043,11 @@ class _HeartParticle {
 }
 
 /// Compact left-side gift banner with a slanted right edge (live-room style).
-class _SlantedGiftBanner extends StatelessWidget {
+///
+/// Plays its slide-in + fade entrance ONCE when mounted for a (sender, receiver,
+/// gift) tuple. Subsequent combo increments update only the popping multiplier
+/// on the right while keeping the sender/receiver/avatar card completely steady.
+class _SlantedGiftBanner extends StatefulWidget {
   const _SlantedGiftBanner({
     super.key,
     required this.sender,
@@ -2058,30 +2062,55 @@ class _SlantedGiftBanner extends StatelessWidget {
   final int comboCount;
 
   @override
+  State<_SlantedGiftBanner> createState() => _SlantedGiftBannerState();
+}
+
+class _SlantedGiftBannerState extends State<_SlantedGiftBanner>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _enterController;
+  late final Animation<double> _enterCurve;
+
+  @override
+  void initState() {
+    super.initState();
+    _enterController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+    );
+    _enterCurve = CurvedAnimation(
+      parent: _enterController,
+      curve: Curves.easeOutCubic,
+    );
+    _enterController.forward();
+  }
+
+  @override
+  void dispose() {
+    _enterController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final sender = widget.sender;
+    final receiver = widget.receiver;
+    final gift = widget.gift;
     final senderName = sender?.fullName.isNotEmpty == true
         ? sender!.fullName
         : (sender?.username ?? 'User');
     final receiverName = receiver?.fullName.isNotEmpty == true
         ? receiver!.fullName
         : (receiver?.username ?? 'User');
-    final effectiveCombo = comboCount < 1 ? 1 : comboCount;
+    final effectiveCombo = widget.comboCount < 1 ? 1 : widget.comboCount;
 
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
-      builder: (context, value, child) {
-        return Transform.translate(
-          offset: Offset(-60.w * (1.0 - value), 0),
-          child: Opacity(opacity: value.clamp(0.0, 1.0), child: child),
-        );
-      },
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Stack(
+    final bannerRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // Isolate the static sender/receiver/gift card so the popping combo
+        // multiplier never repaints or jitters the username/avatar.
+        RepaintBoundary(
+          child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.centerRight,
             children: [
@@ -2186,6 +2215,8 @@ class _SlantedGiftBanner extends StatelessWidget {
                         imageUrl: _kRedRose3dUrl,
                         width: 32.r,
                         height: 32.r,
+                        fadeInDuration: Duration.zero,
+                        fadeOutDuration: Duration.zero,
                         fit: BoxFit.contain,
                         errorWidget: (_, __, ___) => Text(
                           gift.emoji,
@@ -2199,9 +2230,11 @@ class _SlantedGiftBanner extends StatelessWidget {
               ),
             ],
           ),
-          // Popping combo multiplier right beside the slanted edge (x1, x2, x3...)
-          SizedBox(width: 4.w),
-          TweenAnimationBuilder<double>(
+        ),
+        // Popping combo multiplier right beside the slanted edge (x1, x2, x3...)
+        SizedBox(width: 4.w),
+        RepaintBoundary(
+          child: TweenAnimationBuilder<double>(
             key: ValueKey('combo_pop_$effectiveCombo'),
             tween: Tween<double>(begin: 1.45, end: 1.0),
             duration: const Duration(milliseconds: 300),
@@ -2232,8 +2265,21 @@ class _SlantedGiftBanner extends StatelessWidget {
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+
+    return AnimatedBuilder(
+      animation: _enterCurve,
+      child: bannerRow,
+      builder: (_, child) {
+        final v = _enterCurve.value;
+        if (v >= 0.999) return child!;
+        return Transform.translate(
+          offset: Offset(-60.w * (1.0 - v), 0),
+          child: Opacity(opacity: v.clamp(0.0, 1.0), child: child),
+        );
+      },
     );
   }
 }
