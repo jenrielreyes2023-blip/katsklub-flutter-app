@@ -197,12 +197,12 @@ class _VoiceRoomInviteCardState extends State<VoiceRoomInviteCard> {
       behavior: HitTestBehavior.opaque,
       onTap: _handleTap,
       child: ConstrainedBox(
-        constraints: BoxConstraints(minWidth: 205.w),
+        constraints: BoxConstraints(minWidth: 195.w),
         child: Container(
-          padding: EdgeInsets.all(8.r),
+          padding: EdgeInsets.all(7.r),
           decoration: BoxDecoration(
             color: cardBg,
-            borderRadius: BorderRadius.circular(12.r),
+            borderRadius: BorderRadius.circular(11.r),
             border: Border.all(color: borderColor, width: 0.8),
           ),
           child: Row(
@@ -210,10 +210,10 @@ class _VoiceRoomInviteCardState extends State<VoiceRoomInviteCard> {
             children: [
               // Rounded-square room cover thumbnail
               ClipRRect(
-                borderRadius: BorderRadius.circular(9.r),
+                borderRadius: BorderRadius.circular(8.r),
                 child: SizedBox(
-                  width: 44.r,
-                  height: 44.r,
+                  width: 40.r,
+                  height: 40.r,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -221,8 +221,8 @@ class _VoiceRoomInviteCardState extends State<VoiceRoomInviteCard> {
                         CachedNetworkImage(
                           imageUrl: cover,
                           fit: BoxFit.cover,
-                          memCacheWidth: 140,
-                          memCacheHeight: 140,
+                          memCacheWidth: 120,
+                          memCacheHeight: 120,
                           fadeInDuration: Duration.zero,
                           fadeOutDuration: Duration.zero,
                           placeholder: (_, __) => _buildFallbackCover(),
@@ -235,8 +235,8 @@ class _VoiceRoomInviteCardState extends State<VoiceRoomInviteCard> {
                           color: Colors.black.withValues(alpha: 0.48),
                           alignment: Alignment.center,
                           child: SizedBox(
-                            width: 16.r,
-                            height: 16.r,
+                            width: 15.r,
+                            height: 15.r,
                             child: const CircularProgressIndicator(
                               strokeWidth: 2.0,
                               color: Colors.white,
@@ -247,7 +247,7 @@ class _VoiceRoomInviteCardState extends State<VoiceRoomInviteCard> {
                   ),
                 ),
               ),
-              SizedBox(width: 10.w),
+              SizedBox(width: 9.w),
 
               // Room title + category·roomCode
               Flexible(
@@ -262,12 +262,12 @@ class _VoiceRoomInviteCardState extends State<VoiceRoomInviteCard> {
                       style: TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         color: titleColor,
-                        fontSize: 13.sp,
+                        fontSize: 12.sp,
                         fontWeight: FontWeight.w700,
                         height: 1.2,
                       ),
                     ),
-                    SizedBox(height: 3.h),
+                    SizedBox(height: 2.5.h),
                     Text(
                       _subtitle,
                       maxLines: 1,
@@ -275,7 +275,7 @@ class _VoiceRoomInviteCardState extends State<VoiceRoomInviteCard> {
                       style: TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         color: subtitleColor,
-                        fontSize: 11.sp,
+                        fontSize: 10.sp,
                         fontWeight: FontWeight.w500,
                         height: 1.2,
                       ),

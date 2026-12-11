@@ -98,6 +98,47 @@ class _VoiceRoomInviteFriendsSheetState
 
   final Set<String> _sendingKeys = <String>{};
   late final Set<String> _invitedKeys;
+  final ValueNotifier<int> _inviteStateVersion = ValueNotifier<int>(0);
+
+  late final Widget _forwardArrowWidget = SvgPicture.string(
+    _forwardArrowSvg,
+    width: 14.r,
+    height: 14.r,
+    colorFilter: const ColorFilter.mode(
+      Color(0xFF15CBE5),
+      BlendMode.srcIn,
+    ),
+  );
+
+  late final Widget _facebookIconWidget = SvgPicture.string(
+    _facebookSvg,
+    width: 20.r,
+    height: 20.r,
+  );
+
+  late final Widget _lineIconWidget = Stack(
+    alignment: Alignment.center,
+    children: [
+      SvgPicture.string(
+        _lineBubbleSvg,
+        width: 23.r,
+        height: 23.r,
+      ),
+      Padding(
+        padding: EdgeInsets.only(bottom: 2.h),
+        child: Text(
+          'LINE',
+          style: TextStyle(
+            color: const Color(0xFF06C755),
+            fontSize: 5.2.sp,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.2,
+            height: 1.0,
+          ),
+        ),
+      ),
+    ],
+  );
 
   String get _inviteText =>
       'Join "${widget.room.title}" on KatsKlub Voice Room! Room ID: ${widget.roomCode}';
@@ -117,6 +158,7 @@ class _VoiceRoomInviteFriendsSheetState
     _searchFocusNode.dispose();
     _searchController.dispose();
     _sheetController.dispose();
+    _inviteStateVersion.dispose();
     super.dispose();
   }
 
@@ -260,7 +302,8 @@ class _VoiceRoomInviteFriendsSheetState
     final key = _userKey(target);
     if (_invitedKeys.contains(key) || _sendingKeys.contains(key)) return;
 
-    setState(() => _sendingKeys.add(key));
+    _sendingKeys.add(key);
+    _inviteStateVersion.value++;
 
     try {
       final username = (target.username ?? '').trim();
@@ -303,15 +346,13 @@ class _VoiceRoomInviteFriendsSheetState
 
       HapticFeedback.lightImpact();
       if (!mounted) return;
-      setState(() {
-        _sendingKeys.remove(key);
-        _invitedKeys.add(key);
-      });
+      _sendingKeys.remove(key);
+      _invitedKeys.add(key);
+      _inviteStateVersion.value++;
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _sendingKeys.remove(key);
-      });
+      _sendingKeys.remove(key);
+      _inviteStateVersion.value++;
       VoiceRoomChatToast.show(
         context,
         'Failed to send invite. Please try again.',
@@ -383,9 +424,8 @@ class _VoiceRoomInviteFriendsSheetState
 
   @override
   Widget build(BuildContext context) {
-    final mediaQuery = MediaQuery.of(context);
-    final screenHeight = mediaQuery.size.height;
-    final bottomInset = mediaQuery.viewInsets.bottom;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final isSearchingMode = _searchQuery.isNotEmpty;
     final displayedUsers = isSearchingMode ? _searchResults : _friends;
     final isLoading = isSearchingMode ? _isSearching : _isLoadingFriends;
@@ -406,141 +446,143 @@ class _VoiceRoomInviteFriendsSheetState
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(20.r),
+                  top: Radius.circular(18.r),
                 ),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.14),
-                    blurRadius: 18,
-                    offset: const Offset(0, -4),
+                    blurRadius: 16,
+                    offset: const Offset(0, -3),
                   ),
                 ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Pinned Header (Handle + Title + Search Field + Section Label)
-                  GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onVerticalDragUpdate: (d) =>
-                        _handleHeaderVerticalDragUpdate(d, screenHeight),
-                    onVerticalDragEnd: _handleHeaderVerticalDragEnd,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(height: 8.h),
-                        Center(
-                          child: Container(
-                            width: 36.w,
-                            height: 4.h,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFD6D9E0),
-                              borderRadius: BorderRadius.circular(2.r),
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 12.h),
-                        Text(
-                          'Invite Friends',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            color: const Color(0xFF1F2329),
-                            fontSize: 16.sp,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.1,
-                          ),
-                        ),
-                        SizedBox(height: 12.h),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16.w),
-                          child: Container(
-                            height: 38.h,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF3F4F6),
-                              borderRadius: BorderRadius.circular(20.r),
-                            ),
-                            alignment: Alignment.center,
-                            child: TextField(
-                              controller: _searchController,
-                              focusNode: _searchFocusNode,
-                              onChanged: _onSearchChanged,
-                              textInputAction: TextInputAction.search,
-                              style: TextStyle(
-                                fontFamily: 'SF Pro Rounded',
-                                color: const Color(0xFF1F2329),
-                                fontSize: 13.5.sp,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                border: InputBorder.none,
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12.w,
-                                  vertical: 9.h,
-                                ),
-                                hintText: 'Search Username',
-                                hintStyle: TextStyle(
-                                  fontFamily: 'SF Pro Rounded',
-                                  color: const Color(0xFF9CA3AF),
-                                  fontSize: 13.5.sp,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                                prefixIcon: Padding(
-                                  padding: EdgeInsets.only(left: 12.w, right: 6.w),
-                                  child: Icon(
-                                    Icons.search_rounded,
-                                    color: const Color(0xFF9CA3AF),
-                                    size: 19.r,
-                                  ),
-                                ),
-                                prefixIconConstraints: BoxConstraints(
-                                  minWidth: 34.w,
-                                  minHeight: 20.h,
-                                ),
-                                suffixIcon: _searchQuery.isNotEmpty
-                                    ? GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () {
-                                          _searchController.clear();
-                                          _onSearchChanged('');
-                                        },
-                                        child: Padding(
-                                          padding: EdgeInsets.symmetric(
-                                              horizontal: 10.w),
-                                          child: Icon(
-                                            Icons.cancel_rounded,
-                                            color: const Color(0xFF9CA3AF),
-                                            size: 17.r,
-                                          ),
-                                        ),
-                                      )
-                                    : null,
-                                suffixIconConstraints: BoxConstraints(
-                                  minWidth: 32.w,
-                                  minHeight: 20.h,
-                                ),
+                  // Pinned Header (isolated in RepaintBoundary)
+                  RepaintBoundary(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onVerticalDragUpdate: (d) =>
+                          _handleHeaderVerticalDragUpdate(d, screenHeight),
+                      onVerticalDragEnd: _handleHeaderVerticalDragEnd,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(height: 8.h),
+                          Center(
+                            child: Container(
+                              width: 34.w,
+                              height: 3.5.h,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFD6D9E0),
+                                borderRadius: BorderRadius.circular(2.r),
                               ),
                             ),
                           ),
-                        ),
-                        SizedBox(height: 12.h),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16.w),
-                          child: Text(
-                            isSearchingMode
-                                ? 'Search Results'
-                                : 'Recent Contacts',
+                          SizedBox(height: 10.h),
+                          Text(
+                            'Invite Friends',
+                            textAlign: TextAlign.center,
                             style: TextStyle(
                               fontFamily: 'SF Pro Rounded',
-                              color: const Color(0xFF8C929C),
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.w500,
+                              color: const Color(0xFF1F2329),
+                              fontSize: 13.5.sp,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.1,
                             ),
                           ),
-                        ),
-                        SizedBox(height: 6.h),
-                      ],
+                          SizedBox(height: 10.h),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 14.w),
+                            child: Container(
+                              height: 34.h,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF3F4F6),
+                                borderRadius: BorderRadius.circular(18.r),
+                              ),
+                              alignment: Alignment.center,
+                              child: TextField(
+                                controller: _searchController,
+                                focusNode: _searchFocusNode,
+                                onChanged: _onSearchChanged,
+                                textInputAction: TextInputAction.search,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: const Color(0xFF1F2329),
+                                  fontSize: 12.sp,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  border: InputBorder.none,
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 10.w,
+                                    vertical: 8.h,
+                                  ),
+                                  hintText: 'Search Username',
+                                  hintStyle: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: const Color(0xFF9CA3AF),
+                                    fontSize: 12.sp,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                  prefixIcon: Padding(
+                                    padding: EdgeInsets.only(left: 10.w, right: 5.w),
+                                    child: Icon(
+                                      Icons.search_rounded,
+                                      color: const Color(0xFF9CA3AF),
+                                      size: 16.5.r,
+                                    ),
+                                  ),
+                                  prefixIconConstraints: BoxConstraints(
+                                    minWidth: 30.w,
+                                    minHeight: 18.h,
+                                  ),
+                                  suffixIcon: _searchQuery.isNotEmpty
+                                      ? GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () {
+                                            _searchController.clear();
+                                            _onSearchChanged('');
+                                          },
+                                          child: Padding(
+                                            padding: EdgeInsets.symmetric(
+                                                horizontal: 9.w),
+                                            child: Icon(
+                                              Icons.cancel_rounded,
+                                              color: const Color(0xFF9CA3AF),
+                                              size: 15.r,
+                                            ),
+                                          ),
+                                        )
+                                      : null,
+                                  suffixIconConstraints: BoxConstraints(
+                                    minWidth: 28.w,
+                                    minHeight: 18.h,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: 10.h),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 14.w),
+                            child: Text(
+                              isSearchingMode
+                                  ? 'Search Results'
+                                  : 'Recent Contacts',
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: const Color(0xFF8C929C),
+                                fontSize: 10.5.sp,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          SizedBox(height: 4.h),
+                        ],
+                      ),
                     ),
                   ),
 
@@ -554,83 +596,59 @@ class _VoiceRoomInviteFriendsSheetState
                     ),
                   ),
 
-                  // Pinned Bottom Share Row
-                  Container(
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      border: Border(
-                        top: BorderSide(
-                          color: Color(0xFFF0F1F4),
-                          width: 0.8,
+                  // Pinned Bottom Share Row (isolated in RepaintBoundary)
+                  RepaintBoundary(
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(
+                          top: BorderSide(
+                            color: Color(0xFFF0F1F4),
+                            width: 0.8,
+                          ),
                         ),
                       ),
-                    ),
-                    child: SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(12.w, 12.h, 12.w, 10.h),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: [
-                            _buildShareAction(
-                              label: 'Facebook',
-                              color: const Color(0xFF1877F2),
-                              icon: SvgPicture.string(
-                                _facebookSvg,
-                                width: 22.r,
-                                height: 22.r,
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(10.w, 10.h, 10.w, 8.h),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _buildShareAction(
+                                label: 'Facebook',
+                                color: const Color(0xFF1877F2),
+                                icon: _facebookIconWidget,
+                                onTap: _shareSystem,
                               ),
-                              onTap: _shareSystem,
-                            ),
-                            _buildShareAction(
-                              label: 'Line',
-                              color: const Color(0xFF06C755),
-                              icon: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  SvgPicture.string(
-                                    _lineBubbleSvg,
-                                    width: 26.r,
-                                    height: 26.r,
-                                  ),
-                                  Padding(
-                                    padding: EdgeInsets.only(bottom: 2.5.h),
-                                    child: Text(
-                                      'LINE',
-                                      style: TextStyle(
-                                        color: const Color(0xFF06C755),
-                                        fontSize: 5.8.sp,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: -0.2,
-                                        height: 1.0,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              _buildShareAction(
+                                label: 'Line',
+                                color: const Color(0xFF06C755),
+                                icon: _lineIconWidget,
+                                onTap: _shareSystem,
                               ),
-                              onTap: _shareSystem,
-                            ),
-                            _buildShareAction(
-                              label: 'More',
-                              color: const Color(0xFFFA5D86),
-                              icon: Icon(
-                                Icons.more_horiz_rounded,
-                                color: Colors.white,
-                                size: 24.r,
+                              _buildShareAction(
+                                label: 'More',
+                                color: const Color(0xFFFA5D86),
+                                icon: Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: Colors.white,
+                                  size: 21.r,
+                                ),
+                                onTap: _shareSystem,
                               ),
-                              onTap: _shareSystem,
-                            ),
-                            _buildShareAction(
-                              label: 'Copy Link',
-                              color: const Color(0xFFFF9526),
-                              icon: Icon(
-                                Icons.link_rounded,
-                                color: Colors.white,
-                                size: 23.r,
+                              _buildShareAction(
+                                label: 'Copy Link',
+                                color: const Color(0xFFFF9526),
+                                icon: Icon(
+                                  Icons.link_rounded,
+                                  color: Colors.white,
+                                  size: 20.r,
+                                ),
+                                onTap: _copyLink,
                               ),
-                              onTap: _copyLink,
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -673,7 +691,7 @@ class _VoiceRoomInviteFriendsSheetState
       return ListView(
         controller: scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 48.h),
+        padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 44.h),
         children: [
           Center(
             child: Text(
@@ -684,7 +702,7 @@ class _VoiceRoomInviteFriendsSheetState
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: const Color(0xFF9CA3AF),
-                fontSize: 13.sp,
+                fontSize: 11.5.sp,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -696,28 +714,28 @@ class _VoiceRoomInviteFriendsSheetState
     return ListView.builder(
       controller: scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.only(bottom: 8.h),
-      itemExtent: 64.h,
+      padding: EdgeInsets.only(bottom: 6.h),
+      itemExtent: 56.h,
+      cacheExtent: 250,
+      addAutomaticKeepAlives: false,
       itemCount: users.length,
       itemBuilder: (context, index) {
         final user = users[index];
         final key = _userKey(user);
-        final isInvited = _invitedKeys.contains(key);
-        final isSending = _sendingKeys.contains(key);
 
         return RepaintBoundary(
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.w),
+            padding: EdgeInsets.symmetric(horizontal: 14.w),
             child: Row(
               children: [
                 UserAvatarWithFrame(
                   avatarUrl: user.avatarUrl ?? '',
                   avatarFrame: user.avatarFrame,
-                  radius: 21.r,
+                  radius: 19.r,
                   preserveLayoutFootprint: true,
                   initials: user.initials,
                 ),
-                SizedBox(width: 12.w),
+                SizedBox(width: 10.w),
                 Expanded(
                   child: Text(
                     user.displayName,
@@ -726,18 +744,25 @@ class _VoiceRoomInviteFriendsSheetState
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: const Color(0xFF1F2329),
-                      fontSize: 14.sp,
+                      fontSize: 12.sp,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                SizedBox(width: 10.w),
-                _buildInviteButton(
-                  isInvited: isInvited,
-                  isSending: isSending,
-                  onTap: (isInvited || isSending)
-                      ? null
-                      : () => _sendInvite(user),
+                SizedBox(width: 8.w),
+                ValueListenableBuilder<int>(
+                  valueListenable: _inviteStateVersion,
+                  builder: (_, __, ___) {
+                    final isInvited = _invitedKeys.contains(key);
+                    final isSending = _sendingKeys.contains(key);
+                    return _buildInviteButton(
+                      isInvited: isInvited,
+                      isSending: isSending,
+                      onTap: (isInvited || isSending)
+                          ? null
+                          : () => _sendInvite(user),
+                    );
+                  },
                 ),
               ],
             ),
@@ -756,14 +781,14 @@ class _VoiceRoomInviteFriendsSheetState
 
     if (isInvited) {
       return Container(
-        height: 29.h,
-        padding: EdgeInsets.symmetric(horizontal: 12.w),
+        height: 26.h,
+        padding: EdgeInsets.symmetric(horizontal: 10.w),
         decoration: BoxDecoration(
           color: const Color(0xFFF3F4F6),
-          borderRadius: BorderRadius.circular(15.r),
+          borderRadius: BorderRadius.circular(13.r),
           border: Border.all(
             color: const Color(0xFFE0E3E8),
-            width: 1.0,
+            width: 0.9,
           ),
         ),
         alignment: Alignment.center,
@@ -773,15 +798,15 @@ class _VoiceRoomInviteFriendsSheetState
             Icon(
               Icons.check_rounded,
               color: const Color(0xFF8C929C),
-              size: 14.r,
+              size: 12.5.r,
             ),
-            SizedBox(width: 3.w),
+            SizedBox(width: 2.5.w),
             Text(
               'Invited',
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: const Color(0xFF8C929C),
-                fontSize: 11.5.sp,
+                fontSize: 10.sp,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -794,35 +819,27 @@ class _VoiceRoomInviteFriendsSheetState
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        width: 58.w,
-        height: 29.h,
+        width: 52.w,
+        height: 26.h,
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(15.r),
+          borderRadius: BorderRadius.circular(13.r),
           border: Border.all(
             color: cyan,
-            width: 1.2,
+            width: 1.1,
           ),
         ),
         alignment: Alignment.center,
         child: isSending
             ? SizedBox(
-                width: 14.r,
-                height: 14.r,
+                width: 12.r,
+                height: 12.r,
                 child: const CircularProgressIndicator(
-                  strokeWidth: 2.0,
+                  strokeWidth: 1.8,
                   color: cyan,
                 ),
               )
-            : SvgPicture.string(
-                _forwardArrowSvg,
-                width: 16.r,
-                height: 16.r,
-                colorFilter: const ColorFilter.mode(
-                  cyan,
-                  BlendMode.srcIn,
-                ),
-              ),
+            : _forwardArrowWidget,
       ),
     );
   }
@@ -837,13 +854,13 @@ class _VoiceRoomInviteFriendsSheetState
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: SizedBox(
-        width: 68.w,
+        width: 64.w,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 44.r,
-              height: 44.r,
+              width: 40.r,
+              height: 40.r,
               decoration: BoxDecoration(
                 color: color,
                 shape: BoxShape.circle,
@@ -851,7 +868,7 @@ class _VoiceRoomInviteFriendsSheetState
               alignment: Alignment.center,
               child: icon,
             ),
-            SizedBox(height: 6.h),
+            SizedBox(height: 5.h),
             Text(
               label,
               maxLines: 1,
@@ -860,7 +877,7 @@ class _VoiceRoomInviteFriendsSheetState
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: const Color(0xFF4B5563),
-                fontSize: 11.sp,
+                fontSize: 9.5.sp,
                 fontWeight: FontWeight.w500,
               ),
             ),
