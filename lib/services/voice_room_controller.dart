@@ -1954,10 +1954,20 @@ class VoiceRoomController extends ChangeNotifier {
 
         // If not sent by me, play animation and add to messages (respecting isPrivate & quantity)
         final myId = currentUser?.id?.toString();
-        if (myId != null && receiver.id.toString() == myId && sender.id.toString() != myId) {
+        final isMeReceiver = myId != null && receiver.id.toString() == myId;
+        final isMeSender = myId != null && sender.id.toString() == myId;
+        if (isMeReceiver && (!isMeSender || rebateCoins > 0)) {
+          if (isMeSender && rebateCoins > 0) {
+            _comboRemainingCoins = (_comboRemainingCoins + rebateCoins).clamp(0.0, double.infinity);
+            VoiceRoomGiftSheet.syncCachedCoins(_comboRemainingCoins);
+          }
           // Sync receiver's displayed coin balance (includes full gift credit + any rebate)
           WalletService().fetchBalance().then((balance) {
-            VoiceRoomGiftSheet.syncCachedCoins(balance.balanceCents / 100.0);
+            final coins = balance.balanceCents / 100.0;
+            if (isMeSender) {
+              _comboRemainingCoins = coins;
+            }
+            VoiceRoomGiftSheet.syncCachedCoins(coins);
           }).catchError((_) {});
         }
         if (myId == null || sender.id.toString() != myId) {
