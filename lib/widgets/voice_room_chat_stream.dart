@@ -6,6 +6,81 @@ import '../models/voice_room.dart';
 import '../services/voice_room_controller.dart';
 import 'custom_icons.dart';
 
+/// Fixed non-scrolling Notice + System bubbles rendered directly under the
+/// seats at the top of the voice room chat area.
+class VoiceRoomPinnedSystemHeader extends StatelessWidget {
+  const VoiceRoomPinnedSystemHeader({
+    super.key,
+    required this.room,
+  });
+
+  final VoiceRoom room;
+
+  static final VoiceRoomUser _noticeSender = VoiceRoomUser(
+    id: 0,
+    username: 'Notice',
+    fullName: 'Notice',
+    avatarUrl: '',
+  );
+  static final VoiceRoomUser _systemSender = VoiceRoomUser(
+    id: 0,
+    username: 'System',
+    fullName: 'System',
+    avatarUrl: '',
+  );
+
+  static const String _regulationsText =
+      'System: Violence, pornography, gambling, scamming, and vulgarity are strictly forbidden in the voice room. We advocate healthy gaming and internet police officers will be cruising 24/7. Please report whenever you find any violations and abide by Regulations Of The Voice Room.';
+  static const String _hqModeText =
+      'System: This room applies high quality mode. The tone quality will be improved and more traffic will be consumed.';
+
+  @override
+  Widget build(BuildContext context) {
+    final announcement = room.announcement.trim().isNotEmpty
+        ? room.announcement.trim()
+        : room.description.trim();
+    final now = DateTime.fromMillisecondsSinceEpoch(0);
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14.w, 2.h, 14.w, 0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (announcement.isNotEmpty)
+            _SystemChatBubble(
+              msg: VoiceRoomMessage(
+                id: 'pinned-notice',
+                message: 'Notice: $announcement',
+                sender: _noticeSender,
+                createdAt: now,
+                isSystem: true,
+              ),
+            ),
+          _SystemChatBubble(
+            msg: VoiceRoomMessage(
+              id: 'pinned-regulations',
+              message: _regulationsText,
+              sender: _systemSender,
+              createdAt: now,
+              isSystem: true,
+            ),
+          ),
+          _SystemChatBubble(
+            msg: VoiceRoomMessage(
+              id: 'pinned-hq',
+              message: _hqModeText,
+              sender: _systemSender,
+              createdAt: now,
+              isSystem: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Isolated, high-performance live chat stream for Voice Rooms.
 ///
 /// Rebuilds ONLY when the chat message list or room owner/admin roles actually
@@ -82,8 +157,24 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     _syncFromController(initial: false);
   }
 
+  static bool _isPinnedRoomHeader(VoiceRoomMessage m) {
+    if (!m.isSystem) return false;
+    if (m.id.startsWith('sys-desc-') ||
+        m.id.startsWith('sys-regulations-') ||
+        m.id.startsWith('sys-hq-')) {
+      return true;
+    }
+    final text = m.message;
+    return text.startsWith('Notice:') ||
+        m.sender.username == 'Notice' ||
+        text.contains('strictly forbidden') ||
+        text.contains('Regulations') ||
+        text.contains('high quality mode');
+  }
+
   void _syncFromController({required bool initial}) {
-    final msgs = widget.controller.messages;
+    final rawMsgs = widget.controller.messages;
+    final msgs = rawMsgs.where((m) => !_isPinnedRoomHeader(m)).toList(growable: false);
     final count = msgs.length;
     final firstId = count > 0 ? msgs.first.id : null;
     final lastId = count > 0 ? msgs.last.id : null;
@@ -168,7 +259,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
               child: ListView.builder(
                 controller: _scrollController,
                 reverse: true,
-                padding: EdgeInsets.only(top: 24.h, bottom: 4.h),
+                padding: EdgeInsets.only(top: 8.h, bottom: 4.h),
                 physics: const ClampingScrollPhysics(),
                 addAutomaticKeepAlives: false,
                 addRepaintBoundaries: true,
