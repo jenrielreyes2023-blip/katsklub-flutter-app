@@ -35,6 +35,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   String? _lastFirstId;
   String? _lastLastId;
   String _lastAdminsSignature = '';
+  bool _autoScrollInProgress = false;
 
   @override
   void initState() {
@@ -112,6 +113,18 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     final hasNewMessage = count > 0 && (count != _lastCount || lastId != _lastLastId);
     final addedDelta = count > _lastCount ? (count - _lastCount) : 1;
 
+    // Measure BEFORE setState() so a newly added tall bubble (e.g. gift/image)
+    // doesn't inflate maxScrollExtent and falsely look like the user scrolled up.
+    final bool wasNearBottom = !_scrollController.hasClients ||
+        (_scrollController.position.maxScrollExtent -
+                _scrollController.position.pixels) <=
+            120.0;
+    final myId = widget.controller.currentUser?.id.toString();
+    final isFromMe = myId != null &&
+        count > 0 &&
+        !msgs.last.isSystem &&
+        msgs.last.sender.id.toString() == myId;
+
     _lastCount = count;
     _lastFirstId = firstId;
     _lastLastId = lastId;
@@ -127,21 +140,31 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     }
 
     if (hasNewMessage) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scrollController.hasClients) return;
-        final pos = _scrollController.position;
-        final isNearBottom = (pos.maxScrollExtent - pos.pixels) <= 120.0;
-        if (wasEmpty || isNearBottom) {
-          if (_unreadCount.value != 0) _unreadCount.value = 0;
-          _scrollController.animateTo(
-            pos.maxScrollExtent,
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-          );
-        } else {
-          _unreadCount.value = (_unreadCount.value + addedDelta).clamp(1, 99);
-        }
-      });
+      final shouldAutoScroll =
+          wasEmpty || wasNearBottom || isFromMe || _autoScrollInProgress;
+      if (shouldAutoScroll) {
+        if (_unreadCount.value != 0) _unreadCount.value = 0;
+        _autoScrollInProgress = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted || !_scrollController.hasClients) {
+            _autoScrollInProgress = false;
+            return;
+          }
+          try {
+            await _scrollController.animateTo(
+              _scrollController.position.maxScrollExtent,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+            );
+          } catch (_) {
+            // Animation interrupted by a newer message or manual scroll
+          } finally {
+            _autoScrollInProgress = false;
+          }
+        });
+      } else {
+        _unreadCount.value = (_unreadCount.value + addedDelta).clamp(1, 99);
+      }
     }
   }
 
