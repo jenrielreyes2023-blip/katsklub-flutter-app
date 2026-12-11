@@ -552,7 +552,7 @@ class _VoiceRoomChatInputSheetState extends State<_VoiceRoomChatInputSheet> {
               child: TextField(
                 controller: widget.textController,
                 autofocus: true,
-                style: TextStyle(color: Colors.white, fontSize: 14.sp),
+                style: TextStyle(color: Colors.white, fontSize: 13.5.sp),
                 onChanged: (val) {
                   final currentHasText = val.trim().isNotEmpty;
                   if (currentHasText != _hasText) {
@@ -565,7 +565,7 @@ class _VoiceRoomChatInputSheetState extends State<_VoiceRoomChatInputSheet> {
                   hintText: 'Type message...',
                   hintStyle: TextStyle(
                     color: Colors.white38,
-                    fontSize: 14.sp,
+                    fontSize: 13.5.sp,
                   ),
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: 14.w,
