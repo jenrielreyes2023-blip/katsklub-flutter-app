@@ -1235,15 +1235,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          VoiceRoomPinnedSystemHeader(room: room),
-                          Expanded(
-                            child: VoiceRoomChatStream(controller: controller),
-                          ),
-                        ],
-                      ),
+                      VoiceRoomChatStream(controller: controller),
                       // Left-edge Slanted Gift Banner aligned directly below the seats
                       if (controller.activePlayingGift != null)
                         Positioned(
