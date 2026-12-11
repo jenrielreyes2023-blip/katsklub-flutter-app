@@ -1313,6 +1313,47 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                             contentText = msg.message.replaceFirst(RegExp(r'^System:\s*'), '');
                           }
 
+                          if (isFollowRoom) {
+                            return Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                margin: EdgeInsets.symmetric(vertical: 2.5.h),
+                                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF212227),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: RichText(
+                                  text: TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: msg.message.substring(
+                                          0,
+                                          msg.message.length - ' followed the room'.length,
+                                        ),
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(alpha: 0.65),
+                                          fontSize: 11.5.sp,
+                                          fontWeight: FontWeight.w400,
+                                          height: 1.32,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: ' followed the room',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11.5.sp,
+                                          fontWeight: FontWeight.w400,
+                                          height: 1.32,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+
                           return Container(
                             margin: EdgeInsets.symmetric(vertical: 2.5.h),
                             padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
@@ -1320,35 +1361,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                               color: const Color(0xFF212227),
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            child: isFollowRoom
-                                ? RichText(
-                                    text: TextSpan(
-                                      children: [
-                                        TextSpan(
-                                          text: msg.message.substring(
-                                            0,
-                                            msg.message.length - ' followed the room'.length,
-                                          ),
-                                          style: TextStyle(
-                                            color: Colors.white.withValues(alpha: 0.65),
-                                            fontSize: 11.5.sp,
-                                            fontWeight: FontWeight.w400,
-                                            height: 1.32,
-                                          ),
-                                        ),
-                                        TextSpan(
-                                          text: ' followed the room',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 11.5.sp,
-                                            fontWeight: FontWeight.w400,
-                                            height: 1.32,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : isFlirt
+                            child: isFlirt
                                 ? Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
