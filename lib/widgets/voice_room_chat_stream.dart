@@ -36,6 +36,9 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   String? _lastLastId;
   String _lastAdminsSignature = '';
   bool _autoScrollInProgress = false;
+  bool _pinnedToBottom = true;
+  bool _isUserDragging = false;
+  int _scrollEpoch = 0;
 
   @override
   void initState() {
@@ -65,18 +68,67 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   }
 
   void _onScroll() {
-    if (_unreadCount.value == 0 || !_scrollController.hasClients) return;
+    if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
-    if ((pos.maxScrollExtent - pos.pixels) <= 40.0) {
-      _unreadCount.value = 0;
+    final distFromBottom = pos.maxScrollExtent - pos.pixels;
+    if (distFromBottom <= 40.0) {
+      _pinnedToBottom = true;
+      if (_unreadCount.value != 0) {
+        _unreadCount.value = 0;
+      }
+    } else if (_isUserDragging || !_autoScrollInProgress) {
+      _pinnedToBottom = false;
     }
+  }
+
+  void _jumpToBottomSettled({int maxRetries = 6}) {
+    final epoch = ++_scrollEpoch;
+    _pinnedToBottom = true;
+    _autoScrollInProgress = true;
+
+    void step(int attempt) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || epoch != _scrollEpoch || _isUserDragging) {
+          if (epoch == _scrollEpoch) _autoScrollInProgress = false;
+          return;
+        }
+        if (!_scrollController.hasClients) {
+          if (attempt < maxRetries) {
+            step(attempt + 1);
+          } else {
+            _autoScrollInProgress = false;
+          }
+          return;
+        }
+        final pos = _scrollController.position;
+        final target = pos.maxScrollExtent;
+        final gap = (target - pos.pixels).abs();
+        if (gap > 0.5) {
+          try {
+            _scrollController.jumpTo(target);
+          } catch (_) {
+            _autoScrollInProgress = false;
+            return;
+          }
+        }
+        // Always verify on at least one subsequent frame so newly materialized
+        // list items or layout growth cannot leave the last bubble half cut off.
+        if (attempt == 0 || (gap > 0.5 && attempt < maxRetries)) {
+          step(attempt + 1);
+        } else {
+          _autoScrollInProgress = false;
+        }
+      });
+    }
+
+    step(0);
   }
 
   void _scrollToBottom() {
     HapticFeedback.lightImpact();
     _unreadCount.value = 0;
-    if (!_scrollController.hasClients) return;
-    _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+    _isUserDragging = false;
+    _jumpToBottomSettled();
   }
 
   void _onControllerChanged() {
@@ -137,23 +189,11 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
 
     if (hasNewMessage) {
       final shouldAutoScroll =
-          wasEmpty || wasNearBottom || isFromMe || _autoScrollInProgress;
+          wasEmpty || wasNearBottom || isFromMe || _autoScrollInProgress || _pinnedToBottom;
       if (shouldAutoScroll) {
         if (_unreadCount.value != 0) _unreadCount.value = 0;
-        _autoScrollInProgress = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || !_scrollController.hasClients) {
-            _autoScrollInProgress = false;
-            return;
-          }
-          try {
-            _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-          } catch (_) {
-            // Ignored if scroll view is detached
-          } finally {
-            _autoScrollInProgress = false;
-          }
-        });
+        _isUserDragging = false;
+        _jumpToBottomSettled();
       } else {
         _unreadCount.value = (_unreadCount.value + addedDelta).clamp(1, 99);
       }
@@ -183,29 +223,55 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
             blendMode: BlendMode.dstIn,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 14.w),
-              child: ListView.builder(
-                controller: _scrollController,
-                padding: EdgeInsets.only(top: 12.h, bottom: 4.h),
-                physics: const ClampingScrollPhysics(),
-                addAutomaticKeepAlives: false,
-                addRepaintBoundaries: true,
-                itemCount: _messages.length,
-                itemBuilder: (context, index) {
-                  final msg = _messages[index];
-                  if (msg.isSystem) {
-                    return _SystemChatBubble(
+              child: NotificationListener<Notification>(
+                onNotification: (notification) {
+                  if (notification is ScrollStartNotification &&
+                      notification.dragDetails != null) {
+                    _isUserDragging = true;
+                    _scrollEpoch++;
+                    _autoScrollInProgress = false;
+                  } else if (notification is ScrollEndNotification) {
+                    _isUserDragging = false;
+                    _onScroll();
+                  } else if (notification is ScrollMetricsNotification) {
+                    // When an avatar/image loads asynchronously inside the last
+                    // bubble and expands maxScrollExtent, keep the bottom visible
+                    // if the user was pinned to the bottom.
+                    if (_pinnedToBottom &&
+                        !_isUserDragging &&
+                        !_autoScrollInProgress) {
+                      final m = notification.metrics;
+                      if ((m.maxScrollExtent - m.pixels) > 0.5) {
+                        _jumpToBottomSettled(maxRetries: 3);
+                      }
+                    }
+                  }
+                  return false;
+                },
+                child: ListView.builder(
+                  controller: _scrollController,
+                  padding: EdgeInsets.only(top: 12.h, bottom: 16.h),
+                  physics: const ClampingScrollPhysics(),
+                  addAutomaticKeepAlives: false,
+                  addRepaintBoundaries: true,
+                  itemCount: _messages.length,
+                  itemBuilder: (context, index) {
+                    final msg = _messages[index];
+                    if (msg.isSystem) {
+                      return _SystemChatBubble(
+                        key: ValueKey(msg.id),
+                        msg: msg,
+                      );
+                    }
+                    final senderId = msg.sender.id.toString();
+                    return _UserChatBubble(
                       key: ValueKey(msg.id),
                       msg: msg,
+                      isOwner: _hostId.isNotEmpty && _hostId == senderId,
+                      isAdmin: _adminIds.contains(senderId),
                     );
-                  }
-                  final senderId = msg.sender.id.toString();
-                  return _UserChatBubble(
-                    key: ValueKey(msg.id),
-                    msg: msg,
-                    isOwner: _hostId.isNotEmpty && _hostId == senderId,
-                    isAdmin: _adminIds.contains(senderId),
-                  );
-                },
+                  },
+                ),
               ),
             ),
           ),
