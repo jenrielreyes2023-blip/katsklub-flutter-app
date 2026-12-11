@@ -145,13 +145,18 @@ class VoiceRoomActionSheets {
                           isDense: true,
                         ),
                         onSubmitted: (val) {
-                          if (val.trim().isNotEmpty) {
-                            final sent = VoiceRoomController().sendChatMessage(val);
-                            if (sent) {
-                              textController.clear();
-                              Navigator.pop(ctx);
-                            }
+                          final trimmed = val.trim();
+                          if (trimmed.isEmpty) return;
+                          final controller = VoiceRoomController();
+                          if (controller.isChatSendLocked) {
+                            controller.sendChatMessage(trimmed);
+                            return;
                           }
+                          textController.clear();
+                          Navigator.pop(ctx);
+                          Future.delayed(const Duration(milliseconds: 260), () {
+                            controller.sendChatMessage(trimmed);
+                          });
                         },
                       ),
                     ),
@@ -165,14 +170,18 @@ class VoiceRoomActionSheets {
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
                             HapticFeedback.lightImpact();
-                            final val = textController.text;
-                            if (val.trim().isNotEmpty) {
-                              final sent = VoiceRoomController().sendChatMessage(val);
-                              if (sent) {
-                                textController.clear();
-                                Navigator.pop(ctx);
-                              }
+                            final trimmed = textController.text.trim();
+                            if (trimmed.isEmpty) return;
+                            final controller = VoiceRoomController();
+                            if (controller.isChatSendLocked) {
+                              controller.sendChatMessage(trimmed);
+                              return;
                             }
+                            textController.clear();
+                            Navigator.pop(ctx);
+                            Future.delayed(const Duration(milliseconds: 260), () {
+                              controller.sendChatMessage(trimmed);
+                            });
                           },
                           child: Container(
                             width: 32.r,
