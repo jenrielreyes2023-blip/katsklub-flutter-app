@@ -426,10 +426,15 @@ class VoiceRoomOptionsSheets {
     String currentMode = selectedRoomMode;
     String currentTag = selectedRoomTag;
     bool currentGiftSounds = giftSoundsEnabled;
-    final isHost = controller.isHost ||
-        (controller.currentUser != null &&
-            room.host.id.toString() == controller.currentUser!.id.toString());
+    final myId = controller.currentUser?.id.toString();
+    final isOwner = controller.isHost ||
+        (myId != null && room.host.id.toString() == myId);
+    final isAdmin = myId != null &&
+        room.admins.any((a) => a.id.toString() == myId);
+    final canManageRoom = isOwner || isAdmin;
     final roomCode = room.roomCode.isNotEmpty ? room.roomCode : room.id.toString();
+    final roomCategory =
+        room.category.trim().isNotEmpty ? room.category.trim() : currentTag;
 
     const modeOptions = <(String, String, IconData)>[
       (
@@ -471,181 +476,246 @@ class VoiceRoomOptionsSheets {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Room Mode label + compact horizontal scrollable tiles
-              Text(
-                'Room Mode',
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  color: Colors.white.withValues(alpha: 0.65),
-                  fontSize: 10.5.sp,
-                  fontWeight: FontWeight.w500,
+              if (canManageRoom) ...[
+                // 1. Room Mode label + compact horizontal scrollable tiles
+                Text(
+                  'Room Mode',
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: 10.5.sp,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-              SizedBox(height: 6.h),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: modeOptions.map((entry) {
-                    final modeName = entry.$1;
-                    final modeImageUrl = entry.$2;
-                    final fallbackIcon = entry.$3;
-                    final isSelected = currentMode == modeName;
-                    return Padding(
-                      padding: EdgeInsets.only(right: 6.w),
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          currentMode = modeName;
-                          onRoomModeChanged(modeName);
-                          setSheetState(() {});
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          width: 58.w,
-                          height: 52.h,
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? const Color(0xFF1E2433)
-                                : const Color(0xFF1D1D23),
-                            borderRadius: BorderRadius.circular(10.r),
-                            border: Border.all(
-                              color: isSelected
-                                  ? accentBlue.withValues(alpha: 0.75)
-                                  : Colors.white.withValues(alpha: 0.06),
-                              width: isSelected ? 1.0 : 0.7,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Opacity(
-                                opacity: isSelected ? 1.0 : 0.85,
-                                child: CachedNetworkImage(
-                                  imageUrl: modeImageUrl,
-                                  width: 24.r,
-                                  height: 24.r,
-                                  fit: BoxFit.contain,
-                                  placeholder: (_, __) => SizedBox(
-                                    width: 24.r,
-                                    height: 24.r,
-                                  ),
-                                  errorWidget: (_, __, ___) => Icon(
-                                    fallbackIcon,
-                                    color: isSelected ? accentBlue : Colors.white70,
-                                    size: 18.r,
-                                  ),
-                                ),
-                              ),
-                              SizedBox(height: 3.h),
-                              Text(
-                                modeName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontFamily: 'SF Pro Rounded',
-                                  color: isSelected
-                                      ? Colors.white
-                                      : Colors.white.withValues(alpha: 0.65),
-                                  fontSize: 9.5.sp,
-                                  fontWeight: isSelected ? FontWeight.w500 : FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              SizedBox(height: 8.h),
-
-              // 2. Compact pill tabs row: Ent, Link up, Singing, Music, +
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    ...tagPills.map((tag) {
-                      final isSelected = currentTag == tag;
+                SizedBox(height: 6.h),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: modeOptions.map((entry) {
+                      final modeName = entry.$1;
+                      final modeImageUrl = entry.$2;
+                      final fallbackIcon = entry.$3;
+                      final isSelected = currentMode == modeName;
                       return Padding(
                         padding: EdgeInsets.only(right: 6.w),
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            currentTag = tag;
-                            onRoomTagChanged(tag);
+                            currentMode = modeName;
+                            onRoomModeChanged(modeName);
                             setSheetState(() {});
                           },
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 3.5.h),
+                            duration: const Duration(milliseconds: 160),
+                            width: 58.w,
+                            height: 52.h,
                             decoration: BoxDecoration(
                               color: isSelected
-                                  ? accentBlue.withValues(alpha: 0.14)
+                                  ? const Color(0xFF1E2433)
                                   : const Color(0xFF1D1D23),
-                              borderRadius: BorderRadius.circular(12.r),
+                              borderRadius: BorderRadius.circular(10.r),
                               border: Border.all(
                                 color: isSelected
-                                    ? accentBlue
-                                    : Colors.white.withValues(alpha: 0.08),
-                                width: 0.9,
+                                    ? accentBlue.withValues(alpha: 0.75)
+                                    : Colors.white.withValues(alpha: 0.06),
+                                width: isSelected ? 1.0 : 0.7,
                               ),
                             ),
-                            child: Text(
-                              tag,
-                              style: TextStyle(
-                                fontFamily: 'SF Pro Rounded',
-                                color: isSelected
-                                    ? accentBlue
-                                    : Colors.white.withValues(alpha: 0.68),
-                                fontSize: 9.5.sp,
-                                fontWeight: isSelected ? FontWeight.w500 : FontWeight.w400,
-                              ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Opacity(
+                                  opacity: isSelected ? 1.0 : 0.85,
+                                  child: CachedNetworkImage(
+                                    imageUrl: modeImageUrl,
+                                    width: 24.r,
+                                    height: 24.r,
+                                    fit: BoxFit.contain,
+                                    placeholder: (_, __) => SizedBox(
+                                      width: 24.r,
+                                      height: 24.r,
+                                    ),
+                                    errorWidget: (_, __, ___) => Icon(
+                                      fallbackIcon,
+                                      color: isSelected ? accentBlue : Colors.white70,
+                                      size: 18.r,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(height: 3.h),
+                                Text(
+                                  modeName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: isSelected
+                                        ? Colors.white
+                                        : Colors.white.withValues(alpha: 0.65),
+                                    fontSize: 9.5.sp,
+                                    fontWeight: isSelected ? FontWeight.w500 : FontWeight.w400,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       );
-                    }),
+                    }).toList(),
+                  ),
+                ),
+                SizedBox(height: 8.h),
+
+                // 2. Compact pill tabs row: Ent, Link up, Singing, Music, +
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ...tagPills.map((tag) {
+                        final isSelected = currentTag == tag;
+                        return Padding(
+                          padding: EdgeInsets.only(right: 6.w),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              currentTag = tag;
+                              onRoomTagChanged(tag);
+                              setSheetState(() {});
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 3.5.h),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? accentBlue.withValues(alpha: 0.14)
+                                    : const Color(0xFF1D1D23),
+                                borderRadius: BorderRadius.circular(12.r),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? accentBlue
+                                      : Colors.white.withValues(alpha: 0.08),
+                                  width: 0.9,
+                                ),
+                              ),
+                              child: Text(
+                                tag,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: isSelected
+                                      ? accentBlue
+                                      : Colors.white.withValues(alpha: 0.68),
+                                  fontSize: 9.5.sp,
+                                  fontWeight: isSelected ? FontWeight.w500 : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Custom room tags coming soon'),
+                              duration: Duration(seconds: 1),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        },
+                        child: Container(
+                          width: 24.r,
+                          height: 22.h,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1D1D23),
+                            borderRadius: BorderRadius.circular(11.r),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              width: 0.9,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(Icons.add_rounded, color: Colors.white70, size: 13.r),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 10.h),
+
+                Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+                SizedBox(height: 8.h),
+              ] else ...[
+                // Normal user compact header: Room title + category on the left, X close on the right
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            room.title.trim().isNotEmpty ? room.title.trim() : 'Voice Room',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: Colors.white,
+                              fontSize: 13.sp,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (roomCategory.isNotEmpty) ...[
+                            SizedBox(height: 2.h),
+                            Text(
+                              roomCategory,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: Colors.white.withValues(alpha: 0.55),
+                                fontSize: 10.sp,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: 8.w),
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () {
                         HapticFeedback.lightImpact();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Custom room tags coming soon'),
-                            duration: Duration(seconds: 1),
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
+                        Navigator.pop(sheetCtx);
                       },
-                      child: Container(
-                        width: 24.r,
-                        height: 22.h,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1D1D23),
-                          borderRadius: BorderRadius.circular(11.r),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            width: 0.9,
-                          ),
+                      child: Padding(
+                        padding: EdgeInsets.all(4.r),
+                        child: Icon(
+                          Icons.close_rounded,
+                          color: Colors.white.withValues(alpha: 0.7),
+                          size: 18.r,
                         ),
-                        alignment: Alignment.center,
-                        child: Icon(Icons.add_rounded, color: Colors.white70, size: 13.r),
                       ),
                     ),
                   ],
                 ),
-              ),
-              SizedBox(height: 10.h),
-
-              Divider(
-                height: 1,
-                thickness: 0.5,
-                color: Colors.white.withValues(alpha: 0.08),
-              ),
-              SizedBox(height: 8.h),
+                SizedBox(height: 10.h),
+                Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: Colors.white.withValues(alpha: 0.08),
+                ),
+                SizedBox(height: 8.h),
+              ],
 
               // 3. Room function label + compact 4-column icon grid
               Text(
@@ -719,11 +789,11 @@ class VoiceRoomOptionsSheets {
                   ),
                 ],
               ),
-              SizedBox(height: 2.h),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (isHost)
+              if (canManageRoom) ...[
+                SizedBox(height: 2.h),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     _buildTopSheetFunctionTile(
                       icon: Icons.settings_rounded,
                       label: 'Settings',
@@ -732,37 +802,38 @@ class VoiceRoomOptionsSheets {
                         VoiceRoomSettingsScreen.open(context, room, controller);
                       },
                     ),
-                  _buildTopSheetFunctionTile(
-                    icon: Icons.auto_awesome_rounded,
-                    label: 'Recommendation Card',
-                    onTap: () {
-                      Navigator.pop(sheetCtx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Recommendation Card coming soon'),
-                          duration: Duration(seconds: 1),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    },
-                  ),
-                  _buildTopSheetFunctionTile(
-                    icon: Icons.campaign_rounded,
-                    label: 'Rally Fans',
-                    onTap: () {
-                      Navigator.pop(sheetCtx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Rally Fans coming soon'),
-                          duration: Duration(seconds: 1),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    },
-                  ),
-                  const Expanded(child: SizedBox.shrink()),
-                ],
-              ),
+                    _buildTopSheetFunctionTile(
+                      icon: Icons.auto_awesome_rounded,
+                      label: 'Recommendation Card',
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Recommendation Card coming soon'),
+                            duration: Duration(seconds: 1),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                    ),
+                    _buildTopSheetFunctionTile(
+                      icon: Icons.campaign_rounded,
+                      label: 'Rally Fans',
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Rally Fans coming soon'),
+                            duration: Duration(seconds: 1),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                      },
+                    ),
+                    const Expanded(child: SizedBox.shrink()),
+                  ],
+                ),
+              ],
             ],
           );
         },
