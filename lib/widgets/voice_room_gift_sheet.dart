@@ -580,7 +580,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
 
               // Horizontal Paged Gift Grid (4 cols x 2 rows = 8 gifts per page, sideways swipeable, NO vertical scroll)
               SizedBox(
-                height: 142.h,
+                height: 158.h,
                 child: _selectedTabIndex == 1
                     ? Builder(
                         builder: (_) {
@@ -612,7 +612,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                       itemCount: pageGifts.length,
                                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                         crossAxisCount: 4,
-                                        mainAxisExtent: 64.h,
+                                        mainAxisExtent: 72.h,
                                         crossAxisSpacing: 5.w,
                                         mainAxisSpacing: 4.h,
                                       ),
@@ -654,27 +654,27 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                                       : gift.id,
                                                   active: isSelected,
                                                   child: SizedBox(
-                                                    width: 28.r,
-                                                    height: 28.r,
+                                                    width: 36.r,
+                                                    height: 36.r,
                                                     child: Center(
                                                       child: gift.imageUrl.isNotEmpty
                                                           ? CachedNetworkImage(
                                                               imageUrl: gift.imageUrl,
-                                                              width: 28.r,
-                                                              height: 28.r,
-                                                              memCacheWidth: 96,
-                                                              memCacheHeight: 96,
+                                                              width: 36.r,
+                                                              height: 36.r,
+                                                              memCacheWidth: 128,
+                                                              memCacheHeight: 128,
                                                               fadeInDuration: Duration.zero,
                                                               fadeOutDuration: Duration.zero,
                                                               fit: BoxFit.contain,
                                                               errorWidget: (_, __, ___) => Text(
                                                                 gift.emoji,
-                                                                style: TextStyle(fontSize: 19.sp),
+                                                                style: TextStyle(fontSize: 22.sp),
                                                               ),
                                                             )
                                                           : Text(
                                                               gift.emoji,
-                                                              style: TextStyle(fontSize: 19.sp),
+                                                              style: TextStyle(fontSize: 22.sp),
                                                             ),
                                                     ),
                                                   ),

@@ -2218,8 +2218,8 @@ class _SlantedGiftBannerState extends State<_SlantedGiftBanner>
                 child: gift.imageUrl.isNotEmpty
                     ? CachedNetworkImage(
                         imageUrl: gift.imageUrl,
-                        width: 32.r,
-                        height: 32.r,
+                        width: 36.r,
+                        height: 36.r,
                         fadeInDuration: Duration.zero,
                         fadeOutDuration: Duration.zero,
                         fit: BoxFit.contain,
@@ -2404,8 +2404,8 @@ class _GiftComboButtonState extends State<_GiftComboButton>
                         if (widget.gift.imageUrl.isNotEmpty)
                           CachedNetworkImage(
                             imageUrl: widget.gift.imageUrl,
-                            width: 21.r,
-                            height: 21.r,
+                            width: 24.r,
+                            height: 24.r,
                             fit: BoxFit.contain,
                             errorWidget: (_, __, ___) => Text(
                               widget.gift.emoji,
@@ -2585,15 +2585,15 @@ class _FloatingImageGiftOverlayState extends State<_FloatingImageGiftOverlay>
                 child: Transform.scale(
                   scale: scale,
                   child: SizedBox(
-                    width: 170.w,
-                    height: 170.w,
+                    width: 210.w,
+                    height: 210.w,
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
                         // Soft radial aura behind the gift image
                         Container(
-                          width: 150.w,
-                          height: 150.w,
+                          width: 185.w,
+                          height: 185.w,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             gradient: RadialGradient(
@@ -2611,7 +2611,7 @@ class _FloatingImageGiftOverlayState extends State<_FloatingImageGiftOverlay>
                           Builder(
                             builder: (_) {
                               final baseAngle = (i * math.pi / 3) + (t * 0.9);
-                              final dist = (48.w + (i.isEven ? 12.w : 4.w)) * (0.8 + 0.25 * math.sin(t * math.pi));
+                              final dist = (58.w + (i.isEven ? 14.w : 5.w)) * (0.8 + 0.25 * math.sin(t * math.pi));
                               final sx = math.cos(baseAngle) * dist;
                               final sy = math.sin(baseAngle) * dist;
                               final sparkleAlpha = (0.35 + 0.65 * math.sin((t * math.pi * 2) + i).abs()) * opacity;
@@ -2619,7 +2619,7 @@ class _FloatingImageGiftOverlayState extends State<_FloatingImageGiftOverlay>
                                 offset: Offset(sx, sy),
                                 child: Icon(
                                   Icons.auto_awesome_rounded,
-                                  size: i.isEven ? 12.r : 9.r,
+                                  size: i.isEven ? 13.r : 10.r,
                                   color: (i.isEven ? const Color(0xFFFFD166) : sparkleAlt)
                                       .withValues(alpha: sparkleAlpha.clamp(0.0, 1.0)),
                                 ),
@@ -2629,8 +2629,8 @@ class _FloatingImageGiftOverlayState extends State<_FloatingImageGiftOverlay>
                         // Gift 3D image centered
                         CachedNetworkImage(
                           imageUrl: widget.gift.imageUrl,
-                          width: 124.w,
-                          height: 124.w,
+                          width: 158.w,
+                          height: 158.w,
                           fit: BoxFit.contain,
                           errorWidget: (_, __, ___) => Text(
                             widget.gift.emoji,
