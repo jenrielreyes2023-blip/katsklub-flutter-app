@@ -514,6 +514,7 @@ class VoiceRoomMessage {
   final int giftQuantity;
   final int giftComboCount;
   final int charmGained;
+  final int rebateCoins;
 
   bool get isGiftMessage => gift != null && giftReceiver != null;
 
@@ -528,6 +529,7 @@ class VoiceRoomMessage {
     this.giftQuantity = 1,
     this.giftComboCount = 1,
     this.charmGained = 0,
+    this.rebateCoins = 0,
   });
 
   factory VoiceRoomMessage.fromJson(Map<String, dynamic> json) {
@@ -579,7 +581,7 @@ class VoiceRoomGift {
       case 'gift_crown':
         return 'A royal crown for someone truly special.';
       case 'gift_cat_fish':
-        return 'A playful Cat Fish splash just for you!';
+        return 'You caught my heart, hook, line, and sinker.';
       case 'gift_fireworks':
         return 'Lighting up the sky just for you!';
       case 'gift_rocket':

@@ -792,6 +792,22 @@ class _UserChatBubble extends StatelessWidget {
                               fontWeight: FontWeight.w400,
                             ),
                           ),
+                          if (msg.rebateCoins > 0) ...[
+                            TextSpan(
+                              text: 'Gold +${msg.rebateCoins}',
+                              style: const TextStyle(
+                                color: Color(0xFFFFD166),
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                            TextSpan(
+                              text: ', ',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.90),
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ],
                           TextSpan(
                             text: 'Charm +${msg.charmGained}',
                             style: const TextStyle(

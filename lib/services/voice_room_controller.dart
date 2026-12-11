@@ -15,6 +15,7 @@ import 'voice_room_foreground_service.dart';
 import 'voice_room_music_service.dart';
 import '../models/voice_room_music_track.dart';
 import '../widgets/voice_room_gift_sheet.dart';
+import 'wallet_service.dart';
 
 /// Builds the local-playback audio source for voice-room music.
 @visibleForTesting
@@ -1922,6 +1923,10 @@ class VoiceRoomController extends ChangeNotifier {
         final matchedGift = VoiceRoomGift.availableGifts.where((g) => g.id == giftId).firstOrNull;
         final qty = (data['quantity'] is int ? data['quantity'] as int : int.tryParse(data['quantity']?.toString() ?? '') ?? 1).clamp(1, 999);
         final isPrivate = data['isPrivate'] == true;
+        final rebateCoins = (data['rebateCoins'] is int
+                ? data['rebateCoins'] as int
+                : int.tryParse(data['rebateCoins']?.toString() ?? '') ?? 0)
+            .clamp(0, 999999);
         final unitCoins = matchedGift?.coins ?? (((giftMap['coins'] as num?)?.toDouble() ?? 0.0) / qty);
         final gift = VoiceRoomGift(
           id: giftId,
@@ -1947,6 +1952,12 @@ class VoiceRoomController extends ChangeNotifier {
 
         // If not sent by me, play animation and add to messages (respecting isPrivate & quantity)
         final myId = currentUser?.id?.toString();
+        if (myId != null && receiver.id.toString() == myId && sender.id.toString() != myId) {
+          // Sync receiver's displayed coin balance (includes full gift credit + any rebate)
+          WalletService().fetchBalance().then((balance) {
+            VoiceRoomGiftSheet.syncCachedCoins(balance.balanceCents / 100.0);
+          }).catchError((_) {});
+        }
         if (myId == null || sender.id.toString() != myId) {
           _playGiftAnimation(gift, sender, receiver);
           if (!isPrivate) {
@@ -1956,11 +1967,41 @@ class VoiceRoomController extends ChangeNotifier {
               receiver,
               _activeGiftComboCount,
               quantity: qty,
+              rebateCoins: rebateCoins,
             );
           }
           notifyListeners();
-        } else if (guardsUpdated) {
-          notifyListeners();
+        } else {
+          bool messageUpdated = false;
+          if (!isPrivate && rebateCoins > 0) {
+            for (int i = _messages.length - 1; i >= 0; i--) {
+              final existing = _messages[i];
+              if (existing.isGiftMessage &&
+                  existing.gift?.id == gift.id &&
+                  existing.sender.id == sender.id &&
+                  existing.giftReceiver?.id == receiver.id &&
+                  existing.rebateCoins == 0) {
+                _messages[i] = VoiceRoomMessage(
+                  id: existing.id,
+                  message: existing.message,
+                  sender: existing.sender,
+                  createdAt: existing.createdAt,
+                  isSystem: existing.isSystem,
+                  gift: existing.gift,
+                  giftReceiver: existing.giftReceiver,
+                  giftQuantity: existing.giftQuantity,
+                  giftComboCount: existing.giftComboCount,
+                  charmGained: existing.charmGained,
+                  rebateCoins: rebateCoins,
+                );
+                messageUpdated = true;
+                break;
+              }
+            }
+          }
+          if (guardsUpdated || messageUpdated) {
+            notifyListeners();
+          }
         }
       }
     });
@@ -2138,6 +2179,7 @@ class VoiceRoomController extends ChangeNotifier {
     VoiceRoomUser receiver,
     int comboCount, {
     int quantity = 1,
+    int rebateCoins = 0,
   }) {
     final combo = comboCount.clamp(1, 999999);
     final qty = quantity.clamp(1, 999999);
@@ -2158,6 +2200,7 @@ class VoiceRoomController extends ChangeNotifier {
         giftQuantity: qty,
         giftComboCount: combo,
         charmGained: totalCharm,
+        rebateCoins: rebateCoins,
       ),
     );
     if (_messages.length > 100) {

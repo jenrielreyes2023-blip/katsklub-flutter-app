@@ -36,7 +36,9 @@ class VoiceRoomGiftSheet extends StatefulWidget {
 
   /// Keeps the gift sheet's instant coin display in sync after combo taps or wallet updates.
   static void syncCachedCoins(double coins) {
-    _VoiceRoomGiftSheetState._cachedCoins = coins.clamp(0.0, double.infinity);
+    final clamped = coins.clamp(0.0, double.infinity);
+    _VoiceRoomGiftSheetState._cachedCoins = clamped;
+    _VoiceRoomGiftSheetState._cachedCoinsNotifier.value = clamped;
   }
 
   static Future<void> show(
@@ -79,6 +81,8 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
   static const List<int> _quantityOptions = [1, 3, 10, 66, 99];
 
   static double? _cachedCoins;
+  static final ValueNotifier<double?> _cachedCoinsNotifier =
+      ValueNotifier<double?>(null);
 
   final PageController _giftPageController = PageController();
   int _currentGiftPage = 0;
@@ -117,11 +121,23 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
       final firstAvailable = _recipients.where((r) => !r.isAway).firstOrNull;
       _selectedReceiver = firstAvailable?.user;
     }
+    _cachedCoinsNotifier.addListener(_onCachedCoinsChanged);
     _fetchWalletBalance();
+  }
+
+  void _onCachedCoinsChanged() {
+    final updated = _cachedCoinsNotifier.value;
+    if (updated != null && mounted) {
+      setState(() {
+        _myCoins = updated;
+        _isLoadingWallet = false;
+      });
+    }
   }
 
   @override
   void dispose() {
+    _cachedCoinsNotifier.removeListener(_onCachedCoinsChanged);
     _giftPageController.dispose();
     super.dispose();
   }
