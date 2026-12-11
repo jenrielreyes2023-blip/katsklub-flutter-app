@@ -167,7 +167,7 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
     }
 
     final screenSize = MediaQuery.of(context).size;
-    final pillWidth = 148.w;
+    final pillWidth = 114.w;
     final edgeMargin = 2.w; // Super close to screen edge
     final defaultX = screenSize.width - pillWidth - edgeMargin;
     final defaultY = 130.h;
@@ -176,25 +176,33 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
         ? room.coverUrl.trim()
         : room.host.avatarUrl.trim();
     final hasImage = coverUrl.isNotEmpty;
+    final displayTitle = _formatShortTitle(room.title);
 
     final pillChild = RepaintBoundary(
       child: Material(
-        elevation: 8,
+        elevation: 6,
         borderRadius: BorderRadius.circular(20.r),
         color: Colors.transparent,
         child: Container(
           width: pillWidth,
           padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 4.h),
           decoration: BoxDecoration(
-            color: const Color(0xFF101114).withValues(alpha: 0.96),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                const Color(0xFF343842).withValues(alpha: 0.94),
+                const Color(0xFF23262E).withValues(alpha: 0.95),
+              ],
+            ),
             borderRadius: BorderRadius.circular(20.r),
             border: Border.all(
-              color: const Color(0xFF2E3138),
-              width: 1.0,
+              color: const Color(0xFF4B505E).withValues(alpha: 0.72),
+              width: 0.9,
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.5),
+                color: Colors.black.withValues(alpha: 0.30),
                 blurRadius: 10,
                 offset: const Offset(0, 3),
               ),
@@ -208,9 +216,9 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
                 height: 24.r,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: const Color(0xFF1C1E22),
+                  color: const Color(0xFF2E323B),
                   border: Border.all(
-                    color: const Color(0xFF3A3D45),
+                    color: const Color(0xFF5A6070).withValues(alpha: 0.8),
                     width: 0.9,
                   ),
                 ),
@@ -228,24 +236,24 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
                       )
                     : _buildFallbackIcon(),
               ),
-              SizedBox(width: 6.w),
+              SizedBox(width: 5.w),
 
-              // 2. Room Title (truncates with ... when long)
+              // 2. Short Room Title (max 5 chars + ... when longer)
               Expanded(
                 child: Text(
-                  room.title,
+                  displayTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   softWrap: false,
                   style: TextStyle(
                     color: const Color(0xFFF3F4F6),
-                    fontSize: 11.sp,
+                    fontSize: 10.5.sp,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0.1,
                   ),
                 ),
               ),
-              SizedBox(width: 5.w),
+              SizedBox(width: 4.w),
 
               // 3. Minimalist Leave Button
               GestureDetector(
@@ -258,16 +266,16 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
                   width: 22.r,
                   height: 22.r,
                   decoration: const BoxDecoration(
-                    color: Color(0xFF1E2026),
+                    color: Color(0xFF3B404C),
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
                   child: SvgPicture.string(
                     _powerOffSvg,
-                    width: 12.r,
-                    height: 12.r,
+                    width: 11.5.r,
+                    height: 11.5.r,
                     colorFilter: const ColorFilter.mode(
-                      Color(0xFFB4B8C2),
+                      Color(0xFFD6DAE3),
                       BlendMode.srcIn,
                     ),
                   ),
@@ -355,12 +363,20 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
     );
   }
 
+  String _formatShortTitle(String raw) {
+    final trimmed = raw.trim();
+    final chars = trimmed.characters;
+    if (chars.length <= 5) return trimmed;
+    final head = chars.take(5).toString().trimRight();
+    return '$head...';
+  }
+
   Widget _buildFallbackIcon() {
     return Center(
       child: Icon(
         Icons.graphic_eq_rounded,
         size: 13.r,
-        color: const Color(0xFF9CA3AF),
+        color: const Color(0xFFD1D5DB),
       ),
     );
   }
