@@ -17,8 +17,8 @@ class VoiceRoomMiniOverlay extends StatefulWidget {
 }
 
 class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
-  Offset? _position;
-  bool _isDragging = false;
+  final ValueNotifier<({Offset? pos, bool dragging})> _dragNotifier =
+      ValueNotifier((pos: null, dragging: false));
   bool _hasDragged = false;
   bool _isOpening = false;
   bool _wasMinimized = false;
@@ -42,6 +42,7 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
       VoiceRoomController.onOpenActiveRoom = null;
     }
     VoiceRoomController().removeListener(_onControllerChange);
+    _dragNotifier.dispose();
     super.dispose();
   }
 
@@ -66,7 +67,7 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
 
     if (isMin && !_wasMinimized) {
       // Reset position to dock at the side when newly minimized
-      _position = null;
+      _dragNotifier.value = (pos: null, dragging: false);
     }
 
     final changed = isMin != _wasMinimized ||
@@ -158,168 +159,180 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
     final defaultX = screenSize.width - pillWidth - 10.w; // Docked at right side edge
     final defaultY = 130.h;
 
-    final currentPos = _position ?? Offset(defaultX, defaultY);
-    final clampedX = currentPos.dx.clamp(8.0, (screenSize.width - pillWidth - 8.0).clamp(8.0, double.infinity));
-    final clampedY = currentPos.dy.clamp(60.0, (screenSize.height - 100.0).clamp(60.0, double.infinity));
-
     final coverUrl = room.coverUrl.trim().isNotEmpty
         ? room.coverUrl.trim()
         : room.host.avatarUrl.trim();
     final hasImage = coverUrl.isNotEmpty;
 
-    return AnimatedPositioned(
-      duration: _isDragging ? Duration.zero : const Duration(milliseconds: 250),
-      curve: Curves.easeOutCubic,
-      left: clampedX,
-      top: clampedY,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onPanStart: (_) {
-          setState(() {
-            _isDragging = true;
-            _hasDragged = false;
-          });
-        },
-        onPanUpdate: (details) {
-          if (details.delta.dx.abs() > 0.5 || details.delta.dy.abs() > 0.5) {
-            _hasDragged = true;
-          }
-          setState(() {
-            final activePos = _position ?? Offset(defaultX, defaultY);
-            _position = Offset(
-              activePos.dx + details.delta.dx,
-              activePos.dy + details.delta.dy,
-            );
-          });
-        },
-        onPanEnd: (_) {
-          if (!_hasDragged) {
-            // It was a tap that triggered pan
-            setState(() {
-              _isDragging = false;
-            });
-            _maximizeAndOpenRoom();
-            return;
-          }
-
-          final midX = screenSize.width / 2;
-          final activeX = (_position ?? Offset(defaultX, defaultY)).dx;
-          final activeY = (_position ?? Offset(defaultX, defaultY)).dy;
-          // Magnetically snap to the nearest side edge (left or right)
-          final targetX = (activeX + pillWidth / 2 < midX)
-              ? 8.w
-              : (screenSize.width - pillWidth - 8.w);
-          final targetY = activeY.clamp(60.h, screenSize.height - 110.h);
-          setState(() {
-            _isDragging = false;
-            _position = Offset(targetX, targetY);
-          });
-        },
-        onPanCancel: () {
-          setState(() {
-            _isDragging = false;
-          });
-        },
-        onTap: _maximizeAndOpenRoom,
-        child: Material(
-          elevation: 10,
-          borderRadius: BorderRadius.circular(20.r),
-          color: Colors.transparent,
-          child: Container(
-            width: pillWidth,
-            padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 4.h),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF26193E), Color(0xFF13111C)],
-              ),
-              borderRadius: BorderRadius.circular(20.r),
-              border: Border.all(
-                color: const Color(0xFFFF7A45).withValues(alpha: 0.6),
-                width: 1.2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ],
+    final pillChild = RepaintBoundary(
+      child: Material(
+        elevation: 10,
+        borderRadius: BorderRadius.circular(20.r),
+        color: Colors.transparent,
+        child: Container(
+          width: pillWidth,
+          padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 4.h),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF26193E), Color(0xFF13111C)],
             ),
-            child: Row(
-              children: [
-                // 1. Room Cover / Room Icon
-                Container(
+            borderRadius: BorderRadius.circular(20.r),
+            border: Border.all(
+              color: const Color(0xFFFF7A45).withValues(alpha: 0.6),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.45),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              // 1. Room Cover / Room Icon
+              Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: const Color(0xFFFF7A45).withValues(alpha: 0.7),
+                    width: 1.0,
+                  ),
+                ),
+                child: CircleAvatar(
+                  radius: 12.r,
+                  backgroundColor: const Color(0xFF26193E),
+                  backgroundImage: hasImage
+                      ? CachedNetworkImageProvider(coverUrl)
+                      : null,
+                  child: !hasImage
+                      ? Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 13.r,
+                          color: const Color(0xFFFF7A45),
+                        )
+                      : null,
+                ),
+              ),
+              SizedBox(width: 6.w),
+
+              // 2. Room Title
+              Expanded(
+                child: Text(
+                  room.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5.sp,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.1,
+                  ),
+                ),
+              ),
+              SizedBox(width: 5.w),
+
+              // 3. Power Off SVG button (Easy leave room)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  controller.leaveRoom();
+                },
+                child: Container(
+                  width: 24.r,
+                  height: 24.r,
                   decoration: BoxDecoration(
+                    color: const Color(0xFFFF4D4F).withValues(alpha: 0.18),
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: const Color(0xFFFF7A45).withValues(alpha: 0.7),
-                      width: 1.0,
-                    ),
                   ),
-                  child: CircleAvatar(
-                    radius: 12.r,
-                    backgroundColor: const Color(0xFF26193E),
-                    backgroundImage: hasImage
-                        ? CachedNetworkImageProvider(coverUrl)
-                        : null,
-                    child: !hasImage
-                        ? Icon(
-                            Icons.graphic_eq_rounded,
-                            size: 13.r,
-                            color: const Color(0xFFFF7A45),
-                          )
-                        : null,
-                  ),
-                ),
-                SizedBox(width: 6.w),
-
-                // 2. Room Title
-                Expanded(
-                  child: Text(
-                    room.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 11.5.sp,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.1,
+                  alignment: Alignment.center,
+                  child: SvgPicture.string(
+                    _powerOffSvg,
+                    width: 13.r,
+                    height: 13.r,
+                    colorFilter: const ColorFilter.mode(
+                      Color(0xFFFF4D4F),
+                      BlendMode.srcIn,
                     ),
                   ),
                 ),
-                SizedBox(width: 5.w),
-
-                // 3. Power Off SVG button (Easy leave room)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    controller.leaveRoom();
-                  },
-                  child: Container(
-                    width: 24.r,
-                    height: 24.r,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFF4D4F).withValues(alpha: 0.18),
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: SvgPicture.string(
-                      _powerOffSvg,
-                      width: 13.r,
-                      height: 13.r,
-                      colorFilter: const ColorFilter.mode(
-                        Color(0xFFFF4D4F),
-                        BlendMode.srcIn,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+
+    return ValueListenableBuilder<({Offset? pos, bool dragging})>(
+      valueListenable: _dragNotifier,
+      child: pillChild,
+      builder: (context, dragState, child) {
+        final currentPos = dragState.pos ?? Offset(defaultX, defaultY);
+        final clampedX = currentPos.dx.clamp(
+          8.0,
+          (screenSize.width - pillWidth - 8.0).clamp(8.0, double.infinity),
+        );
+        final clampedY = currentPos.dy.clamp(
+          60.0,
+          (screenSize.height - 100.0).clamp(60.0, double.infinity),
+        );
+
+        return AnimatedPositioned(
+          duration: dragState.dragging
+              ? Duration.zero
+              : const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+          left: clampedX,
+          top: clampedY,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanStart: (_) {
+              _hasDragged = false;
+              _dragNotifier.value = (pos: _dragNotifier.value.pos, dragging: true);
+            },
+            onPanUpdate: (details) {
+              if (details.delta.dx.abs() > 0.5 || details.delta.dy.abs() > 0.5) {
+                _hasDragged = true;
+              }
+              final activePos = _dragNotifier.value.pos ?? Offset(defaultX, defaultY);
+              _dragNotifier.value = (
+                pos: Offset(
+                  activePos.dx + details.delta.dx,
+                  activePos.dy + details.delta.dy,
+                ),
+                dragging: true,
+              );
+            },
+            onPanEnd: (_) {
+              if (!_hasDragged) {
+                // It was a tap that triggered pan
+                _dragNotifier.value = (pos: _dragNotifier.value.pos, dragging: false);
+                _maximizeAndOpenRoom();
+                return;
+              }
+
+              final midX = screenSize.width / 2;
+              final activePos = _dragNotifier.value.pos ?? Offset(defaultX, defaultY);
+              // Magnetically snap to the nearest side edge (left or right)
+              final targetX = (activePos.dx + pillWidth / 2 < midX)
+                  ? 8.w
+                  : (screenSize.width - pillWidth - 8.w);
+              final targetY = activePos.dy.clamp(60.h, screenSize.height - 110.h);
+              _dragNotifier.value = (
+                pos: Offset(targetX, targetY),
+                dragging: false,
+              );
+            },
+            onPanCancel: () {
+              _dragNotifier.value = (pos: _dragNotifier.value.pos, dragging: false);
+            },
+            onTap: _maximizeAndOpenRoom,
+            child: child!,
+          ),
+        );
+      },
     );
   }
 }
