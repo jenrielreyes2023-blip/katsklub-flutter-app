@@ -76,11 +76,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     HapticFeedback.lightImpact();
     _unreadCount.value = 0;
     if (!_scrollController.hasClients) return;
-    _scrollController.animateTo(
-      _scrollController.position.maxScrollExtent,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-    );
+    _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
   }
 
   void _onControllerChanged() {
@@ -145,19 +141,15 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
       if (shouldAutoScroll) {
         if (_unreadCount.value != 0) _unreadCount.value = 0;
         _autoScrollInProgress = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) async {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || !_scrollController.hasClients) {
             _autoScrollInProgress = false;
             return;
           }
           try {
-            await _scrollController.animateTo(
-              _scrollController.position.maxScrollExtent,
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-            );
+            _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
           } catch (_) {
-            // Animation interrupted by a newer message or manual scroll
+            // Ignored if scroll view is detached
           } finally {
             _autoScrollInProgress = false;
           }
@@ -194,9 +186,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
               child: ListView.builder(
                 controller: _scrollController,
                 padding: EdgeInsets.only(top: 24.h, bottom: 4.h),
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
+                physics: const ClampingScrollPhysics(),
                 addAutomaticKeepAlives: false,
                 addRepaintBoundaries: true,
                 itemCount: _messages.length,
