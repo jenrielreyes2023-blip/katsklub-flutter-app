@@ -582,6 +582,16 @@ class VoiceRoomGift {
         return 'A royal crown for someone truly special.';
       case 'gift_cat_fish':
         return 'You caught my heart, hook, line, and sinker.';
+      case 'gift_surprise_box':
+        return "May sorpresa ako para sa'yo!";
+      case 'gift_unicorn':
+        return 'Ikaw ang magic sa araw ko.';
+      case 'gift_love_rocket':
+        return 'My love for you is out of this world.';
+      case 'gift_blue_diamond':
+        return 'You shine brighter than any diamond.';
+      case 'gift_dream_castle':
+        return 'You deserve your own fairytale.';
       case 'gift_fireworks':
         return 'Lighting up the sky just for you!';
       case 'gift_rocket':
@@ -642,6 +652,56 @@ class VoiceRoomGift {
       imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/cat-fish.webp',
       svgaUrl: '',
       desc: 'Playful Cat Fish gift with a splash of charm!',
+    ),
+    VoiceRoomGift(
+      id: 'gift_surprise_box',
+      name: 'Surprise Gift Box',
+      coins: 200.0,
+      icon: 'assets/gifts/rocket_icon.png',
+      emoji: '🎁',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/gift-box.webp',
+      svgaUrl: '',
+      desc: "May sorpresa ako para sa'yo!",
+    ),
+    VoiceRoomGift(
+      id: 'gift_unicorn',
+      name: 'Rainbow Unicorn',
+      coins: 200.0,
+      icon: 'assets/gifts/rocket_icon.png',
+      emoji: '🦄',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/unicorn.webp',
+      svgaUrl: '',
+      desc: 'Ikaw ang magic sa araw ko.',
+    ),
+    VoiceRoomGift(
+      id: 'gift_love_rocket',
+      name: 'Love Rocket',
+      coins: 200.0,
+      icon: 'assets/gifts/rocket_icon.png',
+      emoji: '🚀',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/rocket.webp',
+      svgaUrl: '',
+      desc: 'My love for you is out of this world.',
+    ),
+    VoiceRoomGift(
+      id: 'gift_blue_diamond',
+      name: 'Blue Diamond',
+      coins: 200.0,
+      icon: 'assets/gifts/rocket_icon.png',
+      emoji: '💎',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/diamond.webp',
+      svgaUrl: '',
+      desc: 'You shine brighter than any diamond.',
+    ),
+    VoiceRoomGift(
+      id: 'gift_dream_castle',
+      name: 'Dream Castle',
+      coins: 200.0,
+      icon: 'assets/gifts/rocket_icon.png',
+      emoji: '🏰',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/castle.webp',
+      svgaUrl: '',
+      desc: 'You deserve your own fairytale.',
     ),
     VoiceRoomGift(
       id: 'gift_fireworks',
