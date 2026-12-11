@@ -33,6 +33,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   Set<String> _adminIds = const {};
 
   int _lastCount = 0;
+  int _lastMessagesVersion = -1;
   String? _lastFirstId;
   String? _lastLastId;
   String _lastAdminsSignature = '';
@@ -157,6 +158,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   void _syncFromController({required bool initial}) {
     final msgs = widget.controller.messages;
     final count = msgs.length;
+    final messagesVersion = widget.controller.messagesVersion;
     final firstId = count > 0 ? msgs.first.id : null;
     final lastId = count > 0 ? msgs.last.id : null;
 
@@ -168,7 +170,10 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
         : admins.map((a) => a.id.toString()).join(',');
 
     final messagesChanged =
-        count != _lastCount || firstId != _lastFirstId || lastId != _lastLastId;
+        count != _lastCount ||
+        messagesVersion != _lastMessagesVersion ||
+        firstId != _lastFirstId ||
+        lastId != _lastLastId;
     final rolesChanged = hostId != _hostId || adminsSig != _lastAdminsSignature;
 
     if (!initial && !messagesChanged && !rolesChanged) {
@@ -192,6 +197,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
         msgs.last.sender.id.toString() == myId;
 
     _lastCount = count;
+    _lastMessagesVersion = messagesVersion;
     _lastFirstId = firstId;
     _lastLastId = lastId;
     _hostId = hostId;

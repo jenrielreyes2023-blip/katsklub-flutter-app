@@ -116,6 +116,7 @@ class VoiceRoomController extends ChangeNotifier {
   bool _isLeaving = false;
 
   final List<VoiceRoomMessage> _messages = [];
+  int _messagesVersion = 0;
   List<VoiceRoomUser> _audienceMembers = [];
   final Map<String, DateTime> _recentJoinTimestamps = {};
   VoiceRoomGift? _activePlayingGift;
@@ -649,6 +650,7 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
   List<VoiceRoomMessage> get messages => List.unmodifiable(_messages);
+  int get messagesVersion => _messagesVersion;
   VoiceRoomGift? get activePlayingGift => _activePlayingGift;
   VoiceRoomUser? get activeGiftSender => _activeGiftSender;
   VoiceRoomUser? get activeGiftReceiver => _activeGiftReceiver;
@@ -1974,7 +1976,7 @@ class VoiceRoomController extends ChangeNotifier {
         } else {
           bool messageUpdated = false;
           if (!isPrivate && rebateCoins > 0) {
-            for (int i = _messages.length - 1; i >= 0; i--) {
+            for (int i = 0; i < _messages.length; i++) {
               final existing = _messages[i];
               if (existing.isGiftMessage &&
                   existing.gift?.id == gift.id &&
@@ -1994,6 +1996,7 @@ class VoiceRoomController extends ChangeNotifier {
                   charmGained: existing.charmGained,
                   rebateCoins: rebateCoins,
                 );
+                _messagesVersion++;
                 messageUpdated = true;
                 break;
               }
