@@ -35,18 +35,28 @@ class VoiceRoomActionSheets {
 
     final hideImages = room != null && room.noImages && !isStaff;
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF101012),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
-      ),
-      builder: (ctx) => _VoiceRoomChatInputSheet(
-        textController: textController,
-        hideImages: hideImages,
-        onPickImage: onPickImage,
-        onPickGif: onPickGif,
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierDismissible: true,
+        barrierColor: Colors.black26,
+        barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+        transitionDuration: const Duration(milliseconds: 100),
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (ctx, _, __) => Align(
+          alignment: Alignment.bottomCenter,
+          child: Material(
+            color: const Color(0xFF101012),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+            clipBehavior: Clip.antiAlias,
+            child: _VoiceRoomChatInputSheet(
+              textController: textController,
+              hideImages: hideImages,
+              onPickImage: onPickImage,
+              onPickGif: onPickGif,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -401,6 +411,7 @@ class _VoiceRoomChatInputSheet extends StatefulWidget {
 class _VoiceRoomChatInputSheetState extends State<_VoiceRoomChatInputSheet> {
   late bool _hasText;
   bool _keyboardWasVisible = false;
+  double _peakKeyboardInset = 0.0;
   bool _popped = false;
 
   @override
@@ -443,15 +454,26 @@ class _VoiceRoomChatInputSheetState extends State<_VoiceRoomChatInputSheet> {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     if (bottomInset >= 120.0) {
       _keyboardWasVisible = true;
-    } else if (_keyboardWasVisible && bottomInset < 60.0 && !_popped) {
-      // Single Back press dismissed the keyboard -> auto-close the input bar too
-      // while preserving any typed draft inside widget.textController.
+      if (bottomInset > _peakKeyboardInset) {
+        _peakKeyboardInset = bottomInset;
+      }
+    }
+    if (_keyboardWasVisible &&
+        !_popped &&
+        (bottomInset < 60.0 || bottomInset < _peakKeyboardInset - 70.0)) {
+      // Dismiss immediately as soon as the keyboard starts retracting so the
+      // input bar never rides down to the bottom or pauses before disappearing.
       _popped = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && Navigator.of(context).canPop()) {
           Navigator.of(context).pop();
         }
       });
+      return const SizedBox.shrink();
+    }
+
+    if (_popped) {
+      return const SizedBox.shrink();
     }
 
     return Padding(
