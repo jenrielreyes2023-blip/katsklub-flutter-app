@@ -146,9 +146,11 @@ class VoiceRoomActionSheets {
                         ),
                         onSubmitted: (val) {
                           if (val.trim().isNotEmpty) {
-                            VoiceRoomController().sendChatMessage(val);
-                            textController.clear();
-                            Navigator.pop(ctx);
+                            final sent = VoiceRoomController().sendChatMessage(val);
+                            if (sent) {
+                              textController.clear();
+                              Navigator.pop(ctx);
+                            }
                           }
                         },
                       ),
@@ -156,33 +158,43 @@ class VoiceRoomActionSheets {
                   ),
                   if (hasText) ...[
                     SizedBox(width: 8.w),
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        final val = textController.text;
-                        if (val.trim().isNotEmpty) {
-                          VoiceRoomController().sendChatMessage(val);
-                          textController.clear();
-                          Navigator.pop(ctx);
-                        }
-                      },
-                      child: Container(
-                        width: 32.r,
-                        height: 32.r,
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Color(0xFFFF8A50), Color(0xFFFF5722)],
+                    ValueListenableBuilder<bool>(
+                      valueListenable: VoiceRoomController().isChatRateLimited,
+                      builder: (_, isLocked, __) {
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            final val = textController.text;
+                            if (val.trim().isNotEmpty) {
+                              final sent = VoiceRoomController().sendChatMessage(val);
+                              if (sent) {
+                                textController.clear();
+                                Navigator.pop(ctx);
+                              }
+                            }
+                          },
+                          child: Container(
+                            width: 32.r,
+                            height: 32.r,
+                            decoration: BoxDecoration(
+                              color: isLocked ? const Color(0xFF3A3A40) : null,
+                              gradient: isLocked
+                                  ? null
+                                  : const LinearGradient(
+                                      colors: [Color(0xFFFF8A50), Color(0xFFFF5722)],
+                                    ),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.arrow_upward_rounded,
+                              color: isLocked ? Colors.white38 : Colors.white,
+                              size: 18,
+                            ),
                           ),
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.arrow_upward_rounded,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ],
                 ],

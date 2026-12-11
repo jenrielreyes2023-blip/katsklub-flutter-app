@@ -107,6 +107,11 @@ class VoiceRoomController extends ChangeNotifier {
   final ValueNotifier<int> soundLevelTick = ValueNotifier<int>(0);
   void Function(dynamic)? _onSocketConnect;
   Timer? _flirtClearTimer;
+  Timer? _chatRateLimitTimer;
+  DateTime? _chatRateLimitUntil;
+  final ValueNotifier<bool> isChatRateLimited = ValueNotifier<bool>(false);
+  String? _lastChatErrorMessage;
+  int _chatErrorToken = 0;
   bool _isLeaving = false;
 
   final List<VoiceRoomMessage> _messages = [];
@@ -138,6 +143,38 @@ class VoiceRoomController extends ChangeNotifier {
   String? _currentPlayingTrackId;
 
   VoiceRoom? get currentRoom => _currentRoom;
+  String? get lastChatErrorMessage => _lastChatErrorMessage;
+  int get chatErrorToken => _chatErrorToken;
+  bool get isChatSendLocked =>
+      _chatRateLimitUntil != null && DateTime.now().isBefore(_chatRateLimitUntil!);
+
+  void triggerChatErrorToast(String message) {
+    final trimmed = message.trim();
+    if (trimmed.isEmpty) return;
+    _lastChatErrorMessage = trimmed;
+    _chatErrorToken++;
+    notifyListeners();
+  }
+
+  void _startChatRateLimitLock() {
+    _chatRateLimitTimer?.cancel();
+    _chatRateLimitUntil = DateTime.now().add(const Duration(seconds: 5));
+    isChatRateLimited.value = true;
+    _chatRateLimitTimer = Timer(const Duration(seconds: 5), () {
+      _chatRateLimitUntil = null;
+      isChatRateLimited.value = false;
+      notifyListeners();
+    });
+  }
+
+  void _clearChatRateLimitLock() {
+    _chatRateLimitTimer?.cancel();
+    _chatRateLimitTimer = null;
+    _chatRateLimitUntil = null;
+    if (isChatRateLimited.value) {
+      isChatRateLimited.value = false;
+    }
+  }
   List<VoiceRoomGuard> get roomGuards => _currentRoom?.guards ?? const [];
   List<VoiceRoomUser> get audienceMembers => List.unmodifiable(_audienceMembers);
   User? get currentUser => _currentUser ?? AuthService().currentUser;
@@ -1413,6 +1450,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:host_mute_changed');
     socket.off('voice_room:audience_updated');
     socket.off('voice_room:new_message');
+    socket.off('voice_room:error');
     socket.off('voice_room:gift_broadcast');
     socket.off('voice_room:gift_error');
     socket.off('voice_room:guards_updated');
@@ -1622,6 +1660,17 @@ class VoiceRoomController extends ChangeNotifier {
         unawaited(ZegoVoiceService().setHighQualityMode(highQualityMode));
       }
       notifyListeners();
+    });
+
+    socket.on('voice_room:error', (data) {
+      if (data is! Map || _currentRoom == null) return;
+      final message = data['message']?.toString().trim() ?? '';
+      if (message.isEmpty) return;
+      final code = data['code']?.toString() ?? '';
+      if (code == 'RATE_LIMITED') {
+        _startChatRateLimitLock();
+      }
+      triggerChatErrorToast(message);
     });
 
     socket.on('voice_room:fans_updated', (data) {
@@ -2285,9 +2334,15 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
-  /// Send chat message
-  void sendChatMessage(String text) {
-    if (_currentRoom == null || _currentUser == null || text.trim().isEmpty) return;
+  /// Send chat message. Returns false when blocked by local flood-control lock.
+  bool sendChatMessage(String text) {
+    if (_currentRoom == null || _currentUser == null || text.trim().isEmpty) {
+      return false;
+    }
+    if (isChatSendLocked) {
+      triggerChatErrorToast('Sending too frequently. Take a break');
+      return false;
+    }
     final socket = FeedService.getSocket();
     if (socket != null && socket.connected) {
       socket.emit('voice_room:chat', {
@@ -2303,7 +2358,9 @@ class VoiceRoomController extends ChangeNotifier {
           'charmLevel': _currentUser!.charmLevel,
         },
       });
+      return true;
     }
+    return false;
   }
 
   /// Trigger floating heart burst effect for a flirt event
@@ -2562,6 +2619,7 @@ class VoiceRoomController extends ChangeNotifier {
       _isSpeakerMuted = false;
       _flirtClearTimer?.cancel();
       _flirtClearTimer = null;
+      _clearChatRateLimitLock();
       _giftClearTimer?.cancel();
       _giftClearTimer = null;
       _activeGiftComboCount = 0;

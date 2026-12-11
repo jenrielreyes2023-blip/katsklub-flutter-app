@@ -24,6 +24,7 @@ import '../../widgets/user_avatar_with_frame.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
 import '../../widgets/voice_room_action_sheets.dart';
 import '../../widgets/voice_room_chat_stream.dart';
+import '../../widgets/voice_room_chat_toast.dart';
 import '../../widgets/voice_room_follow_toast.dart';
 import '../../widgets/voice_room_info_sheet.dart';
 import '../../widgets/voice_room_members_sheet.dart';
@@ -69,6 +70,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   final TextEditingController _chatTextController = TextEditingController();
   SVGAAnimationController? _svgaController;
   int _lastHandledGiftToken = -1;
+  int _lastHandledChatErrorToken = 0;
   final List<int> _activeRoseTokens = [];
   String _selectedRoomMode = 'Normal';
   String _selectedRoomTag = 'Singing';
@@ -84,7 +86,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     super.initState();
     VoiceRoomScreen.isScreenOpen = true;
     _svgaController = SVGAAnimationController(vsync: this);
-    VoiceRoomController().addListener(_handleControllerUpdate);
+    final controller = VoiceRoomController();
+    _lastHandledChatErrorToken = controller.chatErrorToken;
+    controller.addListener(_handleControllerUpdate);
     _startFollowToastTimer();
   }
 
@@ -115,6 +119,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   void _handleControllerUpdate() {
     if (!mounted) return;
     final controller = VoiceRoomController();
+
+    // Show non-blocking floating pill toast for voice_room:error (rate limit, disabled chat/images)
+    if (controller.chatErrorToken != _lastHandledChatErrorToken) {
+      _lastHandledChatErrorToken = controller.chatErrorToken;
+      final errMsg = controller.lastChatErrorMessage;
+      if (errMsg != null && errMsg.isNotEmpty) {
+        VoiceRoomChatToast.show(context, errMsg);
+      }
+    }
 
     // Play SVGA Gift animation whenever a new gift token is emitted (except custom-animated Red Rose)
     final activeGift = controller.activePlayingGift;
