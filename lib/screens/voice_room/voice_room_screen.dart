@@ -809,6 +809,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             ),
 
             SafeArea(
+              maintainBottomViewPadding: true,
               child: Column(
                 children: [
                   // WePlay-Style Top Header Bar (Ultra-Compact, Top-Aligned)
@@ -1753,7 +1754,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             Positioned(
               left: 14.w,
               right: 14.w,
-              bottom: MediaQuery.paddingOf(context).bottom + 54.h,
+              bottom: MediaQuery.viewPaddingOf(context).bottom + 54.h,
               child: VoiceRoomFollowToast(
                 room: room,
                 onDismiss: () {
