@@ -87,7 +87,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     _autoScrollInProgress = true;
 
     void step(int attempt) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted || epoch != _scrollEpoch || _isUserDragging) {
           if (epoch == _scrollEpoch) _autoScrollInProgress = false;
           return;
@@ -105,15 +105,33 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
         final gap = (target - pos.pixels).abs();
         if (gap > 0.5) {
           try {
-            _scrollController.jumpTo(target);
+            if (gap <= 6.0) {
+              _scrollController.jumpTo(target);
+            } else {
+              await _scrollController.animateTo(
+                target,
+                duration: Duration(milliseconds: attempt == 0 ? 180 : 110),
+                curve: Curves.easeOutCubic,
+              );
+            }
           } catch (_) {
-            _autoScrollInProgress = false;
+            if (epoch == _scrollEpoch) _autoScrollInProgress = false;
             return;
           }
         }
-        // Always verify on at least one subsequent frame so newly materialized
-        // list items or layout growth cannot leave the last bubble half cut off.
-        if (attempt == 0 || (gap > 0.5 && attempt < maxRetries)) {
+        if (!mounted || epoch != _scrollEpoch || _isUserDragging) {
+          if (epoch == _scrollEpoch) _autoScrollInProgress = false;
+          return;
+        }
+        // Verify after the glide finishes that newly materialized items or
+        // loaded images did not grow maxScrollExtent past the visible bottom.
+        final remaining = _scrollController.hasClients
+            ? (_scrollController.position.maxScrollExtent -
+                    _scrollController.position.pixels)
+                .abs()
+            : 0.0;
+        if ((attempt == 0 && remaining > 0.5) ||
+            (remaining > 0.5 && attempt < maxRetries)) {
           step(attempt + 1);
         } else {
           _autoScrollInProgress = false;
