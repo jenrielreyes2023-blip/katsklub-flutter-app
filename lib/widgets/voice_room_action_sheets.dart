@@ -42,176 +42,12 @@ class VoiceRoomActionSheets {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
       ),
-      builder: (ctx) {
-        bool hasText = textController.text.trim().isNotEmpty;
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 10.w,
-                right: 10.w,
-                top: 10.h,
-                bottom: MediaQuery.of(ctx).viewInsets.bottom + 10.h,
-              ),
-              child: Row(
-                children: [
-                  if (!hideImages) ...[
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        Navigator.pop(ctx);
-                        onPickImage();
-                      },
-                      child: Container(
-                        width: 32.r,
-                        height: 32.r,
-                        alignment: Alignment.center,
-                        child: const Icon(
-                          Icons.image_outlined,
-                          color: Colors.white70,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 4.w),
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        Navigator.pop(ctx);
-                        onPickGif();
-                      },
-                      child: Container(
-                        width: 32.r,
-                        height: 32.r,
-                        alignment: Alignment.center,
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 4.w,
-                            vertical: 2.h,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border.all(color: Colors.white54, width: 1.2),
-                            borderRadius: BorderRadius.circular(4.r),
-                          ),
-                          child: Text(
-                            'GIF',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.sp,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 6.w),
-                  ],
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1E1E20),
-                        borderRadius: BorderRadius.circular(20.r),
-                        border: Border.all(
-                          color: const Color(0xFF2C2C2E),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: TextField(
-                        controller: textController,
-                        autofocus: true,
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
-                        onChanged: (val) {
-                          final currentHasText = val.trim().isNotEmpty;
-                          if (currentHasText != hasText) {
-                            setSheetState(() {
-                              hasText = currentHasText;
-                            });
-                          }
-                        },
-                        decoration: InputDecoration(
-                          hintText: 'Type message...',
-                          hintStyle: const TextStyle(
-                            color: Colors.white38,
-                            fontSize: 13,
-                          ),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 14.w,
-                            vertical: 8.h,
-                          ),
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                        onSubmitted: (val) {
-                          final trimmed = val.trim();
-                          if (trimmed.isEmpty) return;
-                          final controller = VoiceRoomController();
-                          if (controller.isChatSendLocked) {
-                            controller.sendChatMessage(trimmed);
-                            return;
-                          }
-                          textController.clear();
-                          Navigator.pop(ctx);
-                          Future.delayed(const Duration(milliseconds: 260), () {
-                            controller.sendChatMessage(trimmed);
-                          });
-                        },
-                      ),
-                    ),
-                  ),
-                  if (hasText) ...[
-                    SizedBox(width: 8.w),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: VoiceRoomController().isChatRateLimited,
-                      builder: (_, isLocked, __) {
-                        return GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            final trimmed = textController.text.trim();
-                            if (trimmed.isEmpty) return;
-                            final controller = VoiceRoomController();
-                            if (controller.isChatSendLocked) {
-                              controller.sendChatMessage(trimmed);
-                              return;
-                            }
-                            textController.clear();
-                            Navigator.pop(ctx);
-                            Future.delayed(const Duration(milliseconds: 260), () {
-                              controller.sendChatMessage(trimmed);
-                            });
-                          },
-                          child: Container(
-                            width: 32.r,
-                            height: 32.r,
-                            decoration: BoxDecoration(
-                              color: isLocked ? const Color(0xFF3A3A40) : null,
-                              gradient: isLocked
-                                  ? null
-                                  : const LinearGradient(
-                                      colors: [Color(0xFFFF8A50), Color(0xFFFF5722)],
-                                    ),
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              Icons.arrow_upward_rounded,
-                              color: isLocked ? Colors.white38 : Colors.white,
-                              size: 18,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ],
-              ),
-            );
-          },
-        );
-      },
+      builder: (ctx) => _VoiceRoomChatInputSheet(
+        textController: textController,
+        hideImages: hideImages,
+        onPickImage: onPickImage,
+        onPickGif: onPickGif,
+      ),
     );
   }
 
@@ -540,6 +376,222 @@ class VoiceRoomActionSheets {
       context,
       title: 'Exit Voice Room',
       groups: groups,
+    );
+  }
+}
+
+class _VoiceRoomChatInputSheet extends StatefulWidget {
+  const _VoiceRoomChatInputSheet({
+    required this.textController,
+    required this.hideImages,
+    required this.onPickImage,
+    required this.onPickGif,
+  });
+
+  final TextEditingController textController;
+  final bool hideImages;
+  final VoidCallback onPickImage;
+  final VoidCallback onPickGif;
+
+  @override
+  State<_VoiceRoomChatInputSheet> createState() =>
+      _VoiceRoomChatInputSheetState();
+}
+
+class _VoiceRoomChatInputSheetState extends State<_VoiceRoomChatInputSheet> {
+  late bool _hasText;
+  bool _keyboardWasVisible = false;
+  bool _popped = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasText = widget.textController.text.trim().isNotEmpty;
+    // Place cursor at end of any preserved draft text when reopening
+    if (widget.textController.text.isNotEmpty) {
+      widget.textController.selection = TextSelection.collapsed(
+        offset: widget.textController.text.length,
+      );
+    }
+  }
+
+  void _closeSheet() {
+    if (_popped || !mounted) return;
+    _popped = true;
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _submitText(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return;
+    final controller = VoiceRoomController();
+    if (controller.isChatSendLocked) {
+      controller.sendChatMessage(trimmed);
+      return;
+    }
+    widget.textController.clear();
+    _closeSheet();
+    Future.delayed(const Duration(milliseconds: 260), () {
+      controller.sendChatMessage(trimmed);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    if (bottomInset >= 120.0) {
+      _keyboardWasVisible = true;
+    } else if (_keyboardWasVisible && bottomInset < 60.0 && !_popped) {
+      // Single Back press dismissed the keyboard -> auto-close the input bar too
+      // while preserving any typed draft inside widget.textController.
+      _popped = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      });
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 10.w,
+        right: 10.w,
+        top: 10.h,
+        bottom: bottomInset + 10.h,
+      ),
+      child: Row(
+        children: [
+          if (!widget.hideImages) ...[
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _closeSheet();
+                widget.onPickImage();
+              },
+              child: Container(
+                width: 32.r,
+                height: 32.r,
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.image_outlined,
+                  color: Colors.white70,
+                  size: 22,
+                ),
+              ),
+            ),
+            SizedBox(width: 4.w),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.lightImpact();
+                _closeSheet();
+                widget.onPickGif();
+              },
+              child: Container(
+                width: 32.r,
+                height: 32.r,
+                alignment: Alignment.center,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 4.w,
+                    vertical: 2.h,
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.white54, width: 1.2),
+                    borderRadius: BorderRadius.circular(4.r),
+                  ),
+                  child: Text(
+                    'GIF',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.sp,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: 6.w),
+          ],
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E1E20),
+                borderRadius: BorderRadius.circular(20.r),
+                border: Border.all(
+                  color: const Color(0xFF2C2C2E),
+                  width: 0.8,
+                ),
+              ),
+              child: TextField(
+                controller: widget.textController,
+                autofocus: true,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+                onChanged: (val) {
+                  final currentHasText = val.trim().isNotEmpty;
+                  if (currentHasText != _hasText) {
+                    setState(() {
+                      _hasText = currentHasText;
+                    });
+                  }
+                },
+                decoration: InputDecoration(
+                  hintText: 'Type message...',
+                  hintStyle: const TextStyle(
+                    color: Colors.white38,
+                    fontSize: 13,
+                  ),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 14.w,
+                    vertical: 8.h,
+                  ),
+                  border: InputBorder.none,
+                  isDense: true,
+                ),
+                onSubmitted: _submitText,
+              ),
+            ),
+          ),
+          if (_hasText) ...[
+            SizedBox(width: 8.w),
+            ValueListenableBuilder<bool>(
+              valueListenable: VoiceRoomController().isChatRateLimited,
+              builder: (_, isLocked, __) {
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    _submitText(widget.textController.text);
+                  },
+                  child: Container(
+                    width: 32.r,
+                    height: 32.r,
+                    decoration: BoxDecoration(
+                      color: isLocked ? const Color(0xFF3A3A40) : null,
+                      gradient: isLocked
+                          ? null
+                          : const LinearGradient(
+                              colors: [Color(0xFFFF8A50), Color(0xFFFF5722)],
+                            ),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.arrow_upward_rounded,
+                      color: isLocked ? Colors.white38 : Colors.white,
+                      size: 18,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
