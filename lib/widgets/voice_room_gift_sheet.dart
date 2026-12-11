@@ -7,9 +7,6 @@ import '../services/auth_service.dart';
 import '../services/voice_room_controller.dart';
 import '../services/wallet_service.dart';
 
-const String _kRedRose3dGiftUrl =
-    'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/red-rose-3d.png';
-
 enum _RecipientSelectMode { single, allSpeakers, all }
 
 class _SeatRecipient {
@@ -580,6 +577,8 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                               Expanded(
                                 child: PageView.builder(
                                   controller: _giftPageController,
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
                                   itemCount: pageCount,
                                   onPageChanged: (page) {
                                     setState(() {
@@ -597,7 +596,7 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                       itemCount: pageGifts.length,
                                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                         crossAxisCount: 4,
-                                        childAspectRatio: 1.12,
+                                        mainAxisExtent: 64.h,
                                         crossAxisSpacing: 5.w,
                                         mainAxisSpacing: 4.h,
                                       ),
@@ -642,13 +641,13 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
                                                     width: 28.r,
                                                     height: 28.r,
                                                     child: Center(
-                                                      child: gift.id == 'gift_rose'
+                                                      child: gift.imageUrl.isNotEmpty
                                                           ? CachedNetworkImage(
-                                                              imageUrl: _kRedRose3dGiftUrl,
-                                                              width: 26.r,
-                                                              height: 26.r,
-                                                              memCacheWidth: 80,
-                                                              memCacheHeight: 80,
+                                                              imageUrl: gift.imageUrl,
+                                                              width: 28.r,
+                                                              height: 28.r,
+                                                              memCacheWidth: 96,
+                                                              memCacheHeight: 96,
                                                               fadeInDuration: Duration.zero,
                                                               fadeOutDuration: Duration.zero,
                                                               fit: BoxFit.contain,

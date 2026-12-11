@@ -71,7 +71,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   SVGAAnimationController? _svgaController;
   int _lastHandledGiftToken = -1;
   int _lastHandledChatErrorToken = 0;
-  final List<int> _activeRoseTokens = [];
+  final List<({int token, VoiceRoomGift gift})> _activeImageGifts = [];
   String _selectedRoomMode = 'Normal';
   String _selectedRoomTag = 'Singing';
   bool _giftSoundsEnabled = true;
@@ -129,15 +129,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       }
     }
 
-    // Play SVGA Gift animation whenever a new gift token is emitted (except custom-animated Red Rose)
+    // Play Gift animation whenever a new gift token is emitted
     final activeGift = controller.activePlayingGift;
     if (activeGift != null) {
       if (_lastHandledGiftToken != controller.giftPlayToken) {
         _lastHandledGiftToken = controller.giftPlayToken;
-        if (activeGift.id == 'gift_rose') {
-          _activeRoseTokens.add(controller.giftPlayToken);
-          if (_activeRoseTokens.length > 8) {
-            _activeRoseTokens.removeAt(0);
+        final isImageOverlayGift = activeGift.id == 'gift_rose' ||
+            (activeGift.svgaUrl.isEmpty && activeGift.imageUrl.isNotEmpty);
+        if (isImageOverlayGift) {
+          _activeImageGifts.add((token: controller.giftPlayToken, gift: activeGift));
+          if (_activeImageGifts.length > 8) {
+            _activeImageGifts.removeAt(0);
           }
         } else if (activeGift.svgaUrl.isNotEmpty) {
           _playSvgaGift(activeGift.svgaUrl, _lastHandledGiftToken);
@@ -1722,16 +1724,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
-          // Stacked non-interrupting Red Rose animations (key MUST be on Positioned.fill so removing finished roses never restarts active ones)
-          for (final roseToken in _activeRoseTokens)
+          // Stacked non-interrupting floating image gift animations (e.g. Red Rose, Cat Fish)
+          for (final item in _activeImageGifts)
             Positioned.fill(
-              key: ValueKey('rose_gift_$roseToken'),
+              key: ValueKey('image_gift_${item.token}'),
               child: IgnorePointer(
-                child: _RedRoseGiftOverlay(
+                child: _FloatingImageGiftOverlay(
+                  gift: item.gift,
                   onCompleted: () {
                     if (mounted) {
                       setState(() {
-                        _activeRoseTokens.remove(roseToken);
+                        _activeImageGifts.removeWhere((e) => e.token == item.token);
                       });
                     }
                   },
@@ -1739,9 +1742,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
-          // Full Screen SVGA Gift Player Animation Overlay (all other gifts)
+          // Full Screen SVGA Gift Player Animation Overlay (SVGA gifts)
           if (controller.activePlayingGift != null &&
-              controller.activePlayingGift?.id != 'gift_rose' &&
+              controller.activePlayingGift!.id != 'gift_rose' &&
+              controller.activePlayingGift!.svgaUrl.isNotEmpty &&
               _svgaController != null)
             Positioned.fill(
               child: IgnorePointer(
@@ -2211,9 +2215,9 @@ class _SlantedGiftBannerState extends State<_SlantedGiftBanner>
               // Gift icon rendered OUTSIDE ClipPath so Android Impeller never clips/drops it
               Positioned(
                 right: 10.w,
-                child: gift.id == 'gift_rose'
+                child: gift.imageUrl.isNotEmpty
                     ? CachedNetworkImage(
-                        imageUrl: _kRedRose3dUrl,
+                        imageUrl: gift.imageUrl,
                         width: 32.r,
                         height: 32.r,
                         fadeInDuration: Duration.zero,
@@ -2397,9 +2401,9 @@ class _GiftComboButtonState extends State<_GiftComboButton>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (widget.gift.id == 'gift_rose')
+                        if (widget.gift.imageUrl.isNotEmpty)
                           CachedNetworkImage(
-                            imageUrl: _kRedRose3dUrl,
+                            imageUrl: widget.gift.imageUrl,
                             width: 21.r,
                             height: 21.r,
                             fit: BoxFit.contain,
@@ -2490,17 +2494,22 @@ class _ComboCountdownRingPainter extends CustomPainter {
       oldDelegate.progress != progress;
 }
 
-/// Romantic single Red Rose gift animation:
+/// Floating 3D image gift animation (used for Red Rose, Cat Fish, and other image-based gifts):
 /// Rises smoothly with fade-in to center -> immediately drops with fade-out (never interrupted by combos).
-class _RedRoseGiftOverlay extends StatefulWidget {
-  const _RedRoseGiftOverlay({this.onCompleted});
+class _FloatingImageGiftOverlay extends StatefulWidget {
+  const _FloatingImageGiftOverlay({
+    required this.gift,
+    this.onCompleted,
+  });
+
+  final VoiceRoomGift gift;
   final VoidCallback? onCompleted;
 
   @override
-  State<_RedRoseGiftOverlay> createState() => _RedRoseGiftOverlayState();
+  State<_FloatingImageGiftOverlay> createState() => _FloatingImageGiftOverlayState();
 }
 
-class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
+class _FloatingImageGiftOverlayState extends State<_FloatingImageGiftOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -2561,6 +2570,10 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
         }
 
         final glowOpacity = (opacity * 0.65).clamp(0.0, 1.0);
+        final isRose = widget.gift.id == 'gift_rose';
+        final primaryGlow = isRose ? const Color(0xFFFF2E63) : const Color(0xFF38BDF8);
+        final secondaryGlow = isRose ? const Color(0xFFFF6B9D) : const Color(0xFFFBBF24);
+        final sparkleAlt = isRose ? const Color(0xFFFFB3CE) : const Color(0xFF7DD3FC);
 
         return Center(
           child: Transform.translate(
@@ -2577,7 +2590,7 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
-                        // Soft romantic crimson/rose radial aura behind the rose
+                        // Soft radial aura behind the gift image
                         Container(
                           width: 150.w,
                           height: 150.w,
@@ -2585,15 +2598,15 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
                             shape: BoxShape.circle,
                             gradient: RadialGradient(
                               colors: [
-                                const Color(0xFFFF2E63).withValues(alpha: 0.42 * glowOpacity),
-                                const Color(0xFFFF6B9D).withValues(alpha: 0.18 * glowOpacity),
+                                primaryGlow.withValues(alpha: 0.42 * glowOpacity),
+                                secondaryGlow.withValues(alpha: 0.18 * glowOpacity),
                                 Colors.transparent,
                               ],
                               stops: const [0.0, 0.55, 1.0],
                             ),
                           ),
                         ),
-                        // Tiny subtle sparkles orbiting the rose
+                        // Tiny subtle sparkles orbiting the gift
                         for (int i = 0; i < 6; i++)
                           Builder(
                             builder: (_) {
@@ -2607,20 +2620,20 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
                                 child: Icon(
                                   Icons.auto_awesome_rounded,
                                   size: i.isEven ? 12.r : 9.r,
-                                  color: (i.isEven ? const Color(0xFFFFD166) : const Color(0xFFFFB3CE))
+                                  color: (i.isEven ? const Color(0xFFFFD166) : sparkleAlt)
                                       .withValues(alpha: sparkleAlpha.clamp(0.0, 1.0)),
                                 ),
                               );
                             },
                           ),
-                        // Single lush 3D glossy Red Rose centered
+                        // Gift 3D image centered
                         CachedNetworkImage(
-                          imageUrl: _kRedRose3dUrl,
+                          imageUrl: widget.gift.imageUrl,
                           width: 124.w,
                           height: 124.w,
                           fit: BoxFit.contain,
                           errorWidget: (_, __, ___) => Text(
-                            '🌹',
+                            widget.gift.emoji,
                             style: TextStyle(fontSize: 92.sp, height: 1.0),
                           ),
                         ),
@@ -2636,9 +2649,6 @@ class _RedRoseGiftOverlayState extends State<_RedRoseGiftOverlay>
     );
   }
 }
-
-const String _kRedRose3dUrl =
-    'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/red-rose-3d.png';
 
 class _SlantedBannerClipper extends CustomClipper<Path> {
   const _SlantedBannerClipper({required this.slant});

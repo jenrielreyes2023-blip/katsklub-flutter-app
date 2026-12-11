@@ -553,6 +553,7 @@ class VoiceRoomGift {
   final double coins;
   final String icon;
   final String emoji;
+  final String imageUrl;
   final String svgaUrl;
   final String desc;
 
@@ -562,6 +563,7 @@ class VoiceRoomGift {
     required this.coins,
     required this.icon,
     this.emoji = '🎁',
+    this.imageUrl = '',
     required this.svgaUrl,
     required this.desc,
   });
@@ -576,6 +578,8 @@ class VoiceRoomGift {
         return 'My heart beats for you.';
       case 'gift_crown':
         return 'A royal crown for someone truly special.';
+      case 'gift_cat_fish':
+        return 'A playful Cat Fish splash just for you!';
       case 'gift_fireworks':
         return 'Lighting up the sky just for you!';
       case 'gift_rocket':
@@ -596,6 +600,7 @@ class VoiceRoomGift {
       coins: 5.0,
       icon: 'assets/gifts/rocket_icon.png',
       emoji: '🌹',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/red-rose-3d.png',
       svgaUrl: 'assets/gifts/rose.svga',
       desc: 'Delicate blooming red rose with soft glowing petals',
     ),
@@ -625,6 +630,16 @@ class VoiceRoomGift {
       emoji: '👑',
       svgaUrl: 'assets/gifts/kingset.svga',
       desc: 'Exquisite king crown jewelry with royal golden aura',
+    ),
+    VoiceRoomGift(
+      id: 'gift_cat_fish',
+      name: 'Cat Fish',
+      coins: 200.0,
+      icon: 'assets/gifts/rocket_icon.png',
+      emoji: '🐟',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/cat-fish.webp',
+      svgaUrl: '',
+      desc: 'Playful Cat Fish gift with a splash of charm!',
     ),
     VoiceRoomGift(
       id: 'gift_fireworks',

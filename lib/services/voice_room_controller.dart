@@ -1929,6 +1929,7 @@ class VoiceRoomController extends ChangeNotifier {
           coins: unitCoins,
           icon: giftMap['icon']?.toString() ?? matchedGift?.icon ?? '',
           emoji: giftMap['emoji']?.toString() ?? matchedGift?.emoji ?? '🎁',
+          imageUrl: giftMap['imageUrl']?.toString() ?? matchedGift?.imageUrl ?? '',
           svgaUrl: giftMap['svgaUrl']?.toString() ?? matchedGift?.svgaUrl ?? '',
           desc: giftMap['desc']?.toString() ?? matchedGift?.desc ?? '',
         );
@@ -2504,6 +2505,7 @@ class VoiceRoomController extends ChangeNotifier {
           'coins': totalCost,
           'icon': gift.icon,
           'emoji': gift.emoji,
+          'imageUrl': gift.imageUrl,
           'svgaUrl': gift.svgaUrl,
           'desc': gift.desc,
         },
