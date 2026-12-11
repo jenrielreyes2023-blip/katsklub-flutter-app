@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
 import '../services/voice_room_controller.dart';
@@ -24,6 +25,7 @@ class VoiceRoomChatStream extends StatefulWidget {
 
 class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<int> _unreadCount = ValueNotifier<int>(0);
 
   List<VoiceRoomMessage> _messages = const [];
   String _hostId = '';
@@ -37,6 +39,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _syncFromController(initial: true);
     widget.controller.addListener(_onControllerChanged);
   }
@@ -54,8 +57,29 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _unreadCount.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (_unreadCount.value == 0 || !_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if ((pos.maxScrollExtent - pos.pixels) <= 40.0) {
+      _unreadCount.value = 0;
+    }
+  }
+
+  void _scrollToBottom() {
+    HapticFeedback.lightImpact();
+    _unreadCount.value = 0;
+    if (!_scrollController.hasClients) return;
+    _scrollController.animateTo(
+      _scrollController.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   void _onControllerChanged() {
@@ -86,6 +110,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
 
     final wasEmpty = _lastCount == 0;
     final hasNewMessage = count > 0 && (count != _lastCount || lastId != _lastLastId);
+    final addedDelta = count > _lastCount ? (count - _lastCount) : 1;
 
     _lastCount = count;
     _lastFirstId = firstId;
@@ -107,11 +132,14 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
         final pos = _scrollController.position;
         final isNearBottom = (pos.maxScrollExtent - pos.pixels) <= 120.0;
         if (wasEmpty || isNearBottom) {
+          if (_unreadCount.value != 0) _unreadCount.value = 0;
           _scrollController.animateTo(
             pos.maxScrollExtent,
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOut,
           );
+        } else {
+          _unreadCount.value = (_unreadCount.value + addedDelta).clamp(1, 99);
         }
       });
     }
@@ -132,40 +160,98 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: ShaderMask(
-        shaderCallback: _topFadeShader,
-        blendMode: BlendMode.dstIn,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14.w),
-          child: ListView.builder(
-            controller: _scrollController,
-            padding: EdgeInsets.only(top: 24.h, bottom: 4.h),
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
+    return Stack(
+      children: [
+        RepaintBoundary(
+          child: ShaderMask(
+            shaderCallback: _topFadeShader,
+            blendMode: BlendMode.dstIn,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14.w),
+              child: ListView.builder(
+                controller: _scrollController,
+                padding: EdgeInsets.only(top: 24.h, bottom: 4.h),
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                addAutomaticKeepAlives: false,
+                addRepaintBoundaries: true,
+                itemCount: _messages.length,
+                itemBuilder: (context, index) {
+                  final msg = _messages[index];
+                  if (msg.isSystem) {
+                    return _SystemChatBubble(
+                      key: ValueKey(msg.id),
+                      msg: msg,
+                    );
+                  }
+                  final senderId = msg.sender.id.toString();
+                  return _UserChatBubble(
+                    key: ValueKey(msg.id),
+                    msg: msg,
+                    isOwner: _hostId.isNotEmpty && _hostId == senderId,
+                    isAdmin: _adminIds.contains(senderId),
+                  );
+                },
+              ),
             ),
-            addAutomaticKeepAlives: false,
-            addRepaintBoundaries: true,
-            itemCount: _messages.length,
-            itemBuilder: (context, index) {
-              final msg = _messages[index];
-              if (msg.isSystem) {
-                return _SystemChatBubble(
-                  key: ValueKey(msg.id),
-                  msg: msg,
-                );
-              }
-              final senderId = msg.sender.id.toString();
-              return _UserChatBubble(
-                key: ValueKey(msg.id),
-                msg: msg,
-                isOwner: _hostId.isNotEmpty && _hostId == senderId,
-                isAdmin: _adminIds.contains(senderId),
+          ),
+        ),
+        Positioned(
+          left: 14.w,
+          bottom: 6.h,
+          child: ValueListenableBuilder<int>(
+            valueListenable: _unreadCount,
+            builder: (_, unread, __) {
+              if (unread <= 0) return const SizedBox.shrink();
+              final label = unread > 1 ? '$unread new messages' : 'New messages';
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _scrollToBottom,
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.5.h),
+                  decoration: BoxDecoration(
+                    color: const Color(0xEB1C1D22),
+                    borderRadius: BorderRadius.circular(14.r),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      width: 0.7,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          color: const Color(0xFF2CC5F8),
+                          fontSize: 10.5.sp,
+                          fontWeight: FontWeight.w500,
+                          height: 1.1,
+                        ),
+                      ),
+                      SizedBox(width: 3.w),
+                      Icon(
+                        Icons.arrow_downward_rounded,
+                        color: const Color(0xFF2CC5F8),
+                        size: 12.r,
+                      ),
+                    ],
+                  ),
+                ),
               );
             },
           ),
         ),
-      ),
+      ],
     );
   }
 }
