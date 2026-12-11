@@ -69,6 +69,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
   static const int _kDefaultDailyRoomCap = 55000;
 
   bool _loadingLevel = true;
+  bool _followBusy = false;
   late int _level;
   int _dailyTotalExp = 0;
   int _dailyRoomCap = _kDefaultDailyRoomCap;
@@ -219,6 +220,66 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
           color: Colors.white,
           fontSize: 7.5.sp,
           fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleFollowRoom(VoiceRoom liveRoom) async {
+    if (_followBusy) return;
+    HapticFeedback.lightImpact();
+    setState(() => _followBusy = true);
+    try {
+      if (liveRoom.isRoomFan) {
+        await widget.controller.unfollowRoom(liveRoom.id);
+      } else {
+        await widget.controller.followRoom(liveRoom.id);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _followBusy = false);
+      }
+    }
+  }
+
+  Widget _buildFollowPillButton(VoiceRoom liveRoom) {
+    final isFollowing = liveRoom.isRoomFan;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _followBusy ? null : () => _toggleFollowRoom(liveRoom),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        height: 32.w,
+        padding: EdgeInsets.symmetric(horizontal: 12.w),
+        decoration: BoxDecoration(
+          color: isFollowing ? const Color(0xFFF3F4F6) : const Color(0xFF2CC5F8),
+          borderRadius: BorderRadius.circular(16.r),
+          border: isFollowing
+              ? Border.all(color: const Color(0xFFE5E7EB), width: 0.8)
+              : null,
+        ),
+        alignment: Alignment.center,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isFollowing) ...[
+              Icon(
+                Icons.add_rounded,
+                size: 14.sp,
+                color: Colors.white,
+              ),
+              SizedBox(width: 2.w),
+            ],
+            Text(
+              isFollowing ? 'Following' : 'Follow',
+              style: TextStyle(
+                color: isFollowing ? const Color(0xFF4B5563) : Colors.white,
+                fontSize: 11.5.sp,
+                fontWeight: FontWeight.w500,
+                height: 1.1,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -509,6 +570,10 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
                             icon: Icons.share_outlined,
                             onTap: () => _shareRoom(liveRoom),
                           ),
+                          if (!isHost) ...[
+                            SizedBox(width: 8.w),
+                            _buildFollowPillButton(liveRoom),
+                          ],
                         ],
                       ),
                     ),
