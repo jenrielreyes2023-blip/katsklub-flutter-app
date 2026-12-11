@@ -26,6 +26,7 @@ class VoiceRoomChatStream extends StatefulWidget {
 class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<int> _unreadCount = ValueNotifier<int>(0);
+  final ValueNotifier<bool> _showTopFade = ValueNotifier<bool>(false);
 
   List<VoiceRoomMessage> _messages = const [];
   String _hostId = '';
@@ -64,11 +65,21 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _unreadCount.dispose();
+    _showTopFade.dispose();
     super.dispose();
+  }
+
+  void _updateTopFade() {
+    final shouldShow =
+        _scrollController.hasClients && _scrollController.position.pixels > 2.0;
+    if (_showTopFade.value != shouldShow) {
+      _showTopFade.value = shouldShow;
+    }
   }
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    _updateTopFade();
     final pos = _scrollController.position;
     final distFromBottom = pos.maxScrollExtent - pos.pixels;
     if (distFromBottom <= 40.0) {
@@ -218,6 +229,12 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
     }
   }
 
+  static Shader _noFadeShader(Rect bounds) {
+    return const LinearGradient(
+      colors: [Colors.white, Colors.white],
+    ).createShader(bounds);
+  }
+
   static Shader _topFadeShader(Rect bounds) {
     return const LinearGradient(
       begin: Alignment.topCenter,
@@ -233,65 +250,74 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
 
   @override
   Widget build(BuildContext context) {
+    final listChild = Padding(
+      padding: EdgeInsets.symmetric(horizontal: 14.w),
+      child: NotificationListener<Notification>(
+        onNotification: (notification) {
+          if (notification is ScrollStartNotification &&
+              notification.dragDetails != null) {
+            _isUserDragging = true;
+            _scrollEpoch++;
+            _autoScrollInProgress = false;
+          } else if (notification is ScrollEndNotification) {
+            _isUserDragging = false;
+            _onScroll();
+          } else if (notification is ScrollMetricsNotification) {
+            _updateTopFade();
+            // When an avatar/image loads asynchronously inside the last
+            // bubble and expands maxScrollExtent, keep the bottom visible
+            // if the user was pinned to the bottom.
+            if (_pinnedToBottom &&
+                !_isUserDragging &&
+                !_autoScrollInProgress) {
+              final m = notification.metrics;
+              if ((m.maxScrollExtent - m.pixels) > 0.5) {
+                _jumpToBottomSettled(maxRetries: 3);
+              }
+            }
+          }
+          return false;
+        },
+        child: ListView.builder(
+          controller: _scrollController,
+          padding: EdgeInsets.only(top: 6.h, bottom: 4.h),
+          physics: const ClampingScrollPhysics(),
+          addAutomaticKeepAlives: false,
+          addRepaintBoundaries: true,
+          itemCount: _messages.length,
+          itemBuilder: (context, index) {
+            final msg = _messages[index];
+            if (msg.isSystem) {
+              return _SystemChatBubble(
+                key: ValueKey(msg.id),
+                msg: msg,
+              );
+            }
+            final senderId = msg.sender.id.toString();
+            return _UserChatBubble(
+              key: ValueKey(msg.id),
+              msg: msg,
+              isOwner: _hostId.isNotEmpty && _hostId == senderId,
+              isAdmin: _adminIds.contains(senderId),
+            );
+          },
+        ),
+      ),
+    );
+
     return Stack(
       children: [
         RepaintBoundary(
-          child: ShaderMask(
-            shaderCallback: _topFadeShader,
-            blendMode: BlendMode.dstIn,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14.w),
-              child: NotificationListener<Notification>(
-                onNotification: (notification) {
-                  if (notification is ScrollStartNotification &&
-                      notification.dragDetails != null) {
-                    _isUserDragging = true;
-                    _scrollEpoch++;
-                    _autoScrollInProgress = false;
-                  } else if (notification is ScrollEndNotification) {
-                    _isUserDragging = false;
-                    _onScroll();
-                  } else if (notification is ScrollMetricsNotification) {
-                    // When an avatar/image loads asynchronously inside the last
-                    // bubble and expands maxScrollExtent, keep the bottom visible
-                    // if the user was pinned to the bottom.
-                    if (_pinnedToBottom &&
-                        !_isUserDragging &&
-                        !_autoScrollInProgress) {
-                      final m = notification.metrics;
-                      if ((m.maxScrollExtent - m.pixels) > 0.5) {
-                        _jumpToBottomSettled(maxRetries: 3);
-                      }
-                    }
-                  }
-                  return false;
-                },
-                child: ListView.builder(
-                  controller: _scrollController,
-                  padding: EdgeInsets.only(top: 12.h, bottom: 4.h),
-                  physics: const ClampingScrollPhysics(),
-                  addAutomaticKeepAlives: false,
-                  addRepaintBoundaries: true,
-                  itemCount: _messages.length,
-                  itemBuilder: (context, index) {
-                    final msg = _messages[index];
-                    if (msg.isSystem) {
-                      return _SystemChatBubble(
-                        key: ValueKey(msg.id),
-                        msg: msg,
-                      );
-                    }
-                    final senderId = msg.sender.id.toString();
-                    return _UserChatBubble(
-                      key: ValueKey(msg.id),
-                      msg: msg,
-                      isOwner: _hostId.isNotEmpty && _hostId == senderId,
-                      isAdmin: _adminIds.contains(senderId),
-                    );
-                  },
-                ),
-              ),
-            ),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _showTopFade,
+            child: listChild,
+            builder: (_, showFade, child) {
+              return ShaderMask(
+                shaderCallback: showFade ? _topFadeShader : _noFadeShader,
+                blendMode: BlendMode.dstIn,
+                child: child,
+              );
+            },
           ),
         ),
         Positioned(
