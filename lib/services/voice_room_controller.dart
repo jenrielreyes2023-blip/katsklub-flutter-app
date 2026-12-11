@@ -774,6 +774,72 @@ class VoiceRoomController extends ChangeNotifier {
     return false;
   }
 
+  /// Follow this specific voice room (per-room Fans)
+  Future<bool> followRoom(int roomId) async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.post(
+        ApiConfig.uri('/api/voice-rooms/$roomId/fans'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true) {
+          if (_currentRoom != null && _currentRoom!.id == roomId) {
+            final newCount = data['fansCount'] is int
+                ? data['fansCount'] as int
+                : (_currentRoom!.fansCount + 1);
+            _currentRoom = _currentRoom!.copyWith(
+              isRoomFan: true,
+              fansCount: newCount,
+            );
+            notifyListeners();
+          }
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[VoiceRoomController] followRoom error: $e');
+    }
+    return false;
+  }
+
+  /// Unfollow this specific voice room (per-room Fans)
+  Future<bool> unfollowRoom(int roomId) async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.delete(
+        ApiConfig.uri('/api/voice-rooms/$roomId/fans'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true) {
+          if (_currentRoom != null && _currentRoom!.id == roomId) {
+            final newCount = data['fansCount'] is int
+                ? data['fansCount'] as int
+                : (_currentRoom!.fansCount > 0 ? _currentRoom!.fansCount - 1 : 0);
+            _currentRoom = _currentRoom!.copyWith(
+              isRoomFan: false,
+              fansCount: newCount,
+            );
+            notifyListeners();
+          }
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[VoiceRoomController] unfollowRoom error: $e');
+    }
+    return false;
+  }
+
   /// Fetch blocked users for a room (host/admin only)
   Future<List<VoiceRoomUser>> fetchBlockedUsers(int roomId) async {
     try {
@@ -1356,6 +1422,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:user_joined');
     socket.off('voice_room:user_left');
     socket.off('voice_room:info_updated');
+    socket.off('voice_room:fans_updated');
     socket.off('voice_room:user_blocked');
     socket.off('voice_room:admins_updated');
     socket.off('voice_room:music_updated');
@@ -1555,6 +1622,19 @@ class VoiceRoomController extends ChangeNotifier {
         unawaited(ZegoVoiceService().setHighQualityMode(highQualityMode));
       }
       notifyListeners();
+    });
+
+    socket.on('voice_room:fans_updated', (data) {
+      if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
+      final newCount = data['fansCount'] is int
+          ? data['fansCount'] as int
+          : int.tryParse(data['fansCount']?.toString() ?? '');
+      if (newCount != null) {
+        _currentRoom = _currentRoom!.copyWith(fansCount: newCount);
+        notifyListeners();
+      }
     });
 
     socket.on('voice_room:user_blocked', (data) {

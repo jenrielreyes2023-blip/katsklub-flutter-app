@@ -892,6 +892,40 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                         ],
                                       ),
                                     ),
+                                    if (!controller.isHost && !room.isRoomFan) ...[
+                                      SizedBox(width: 6.w),
+                                      GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () async {
+                                          HapticFeedback.lightImpact();
+                                          final ok = await controller.followRoom(room.id);
+                                          if (!mounted) return;
+                                          if (ok) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(
+                                                content: Text('Followed ${room.title}!'),
+                                                duration: const Duration(seconds: 2),
+                                                behavior: SnackBarBehavior.floating,
+                                              ),
+                                            );
+                                          }
+                                        },
+                                        child: Container(
+                                          width: 20.r,
+                                          height: 20.r,
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFF38BDF8),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Icon(
+                                            Icons.add_rounded,
+                                            color: Colors.white,
+                                            size: 13.r,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),

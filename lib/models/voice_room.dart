@@ -222,6 +222,7 @@ class VoiceRoom {
   final List<VoiceRoomGuard>? _guards;
   List<VoiceRoomGuard> get guards => _guards ?? const [];
   final int fansCount;
+  final bool isRoomFan;
   final List<VoiceSeat> seats;
   int audienceCount;
 
@@ -256,6 +257,7 @@ class VoiceRoom {
     List<VoiceRoomUser>? admins,
     List<VoiceRoomGuard>? guards,
     this.fansCount = 0,
+    this.isRoomFan = false,
     required this.seats,
     this.audienceCount = 0,
   })  : level = level.clamp(1, 10),
@@ -339,6 +341,7 @@ class VoiceRoom {
     List<VoiceRoomUser>? admins,
     List<VoiceRoomGuard>? guards,
     int? fansCount,
+    bool? isRoomFan,
     List<VoiceSeat>? seats,
     int? audienceCount,
   }) {
@@ -373,6 +376,7 @@ class VoiceRoom {
       admins: admins ?? _admins ?? const [],
       guards: guards ?? _guards ?? const [],
       fansCount: fansCount ?? this.fansCount,
+      isRoomFan: isRoomFan ?? this.isRoomFan,
       seats: seats ?? this.seats,
       audienceCount: audienceCount ?? this.audienceCount,
     );
@@ -492,6 +496,7 @@ class VoiceRoom {
       fansCount: json['fansCount'] is int
           ? json['fansCount']
           : int.tryParse((json['fansCount'] ?? json['fans_count'] ?? '0').toString()) ?? 0,
+      isRoomFan: json['isRoomFan'] == true || json['is_room_fan'] == true,
       seats: parsedSeats,
       audienceCount: json['audienceCount'] is int ? json['audienceCount'] : 0,
     );
