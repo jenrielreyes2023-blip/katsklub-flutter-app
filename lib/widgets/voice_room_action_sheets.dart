@@ -47,7 +47,7 @@ class VoiceRoomActionSheets {
           alignment: Alignment.bottomCenter,
           child: Material(
             color: const Color(0xFF101012),
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+            borderRadius: BorderRadius.zero,
             clipBehavior: Clip.antiAlias,
             child: _VoiceRoomChatInputSheet(
               textController: textController,
@@ -480,8 +480,8 @@ class _VoiceRoomChatInputSheetState extends State<_VoiceRoomChatInputSheet> {
       padding: EdgeInsets.only(
         left: 10.w,
         right: 10.w,
-        top: 10.h,
-        bottom: bottomInset + 10.h,
+        top: 6.h,
+        bottom: bottomInset + 6.h,
       ),
       child: Row(
         children: [
@@ -552,7 +552,7 @@ class _VoiceRoomChatInputSheetState extends State<_VoiceRoomChatInputSheet> {
               child: TextField(
                 controller: widget.textController,
                 autofocus: true,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
+                style: TextStyle(color: Colors.white, fontSize: 14.sp),
                 onChanged: (val) {
                   final currentHasText = val.trim().isNotEmpty;
                   if (currentHasText != _hasText) {
@@ -563,9 +563,9 @@ class _VoiceRoomChatInputSheetState extends State<_VoiceRoomChatInputSheet> {
                 },
                 decoration: InputDecoration(
                   hintText: 'Type message...',
-                  hintStyle: const TextStyle(
+                  hintStyle: TextStyle(
                     color: Colors.white38,
-                    fontSize: 13,
+                    fontSize: 14.sp,
                   ),
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: 14.w,
