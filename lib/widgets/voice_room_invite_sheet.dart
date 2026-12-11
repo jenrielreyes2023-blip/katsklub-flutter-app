@@ -273,9 +273,29 @@ class _VoiceRoomInviteFriendsSheetState
         throw Exception('Could not open chat thread');
       }
 
+      final liveRoom = widget.controller.currentRoom ?? widget.room;
+      final effectiveCover = liveRoom.coverUrl.trim().isNotEmpty
+          ? liveRoom.coverUrl.trim()
+          : liveRoom.host.avatarUrl.trim();
+      final effectiveCategory = liveRoom.category.trim().isNotEmpty
+          ? liveRoom.category.trim()
+          : (liveRoom.roomMode.trim().isNotEmpty
+              ? liveRoom.roomMode.trim()
+              : 'Voice');
+      final effectiveCode =
+          liveRoom.roomCode.isNotEmpty ? liveRoom.roomCode : widget.roomCode;
+
       final sent = await _feedService.sendDirectMessage(
         thread.id,
-        _inviteText,
+        "I'm having fun in Voice Room, join me.",
+        metadata: {
+          'type': 'room_invite',
+          'roomId': liveRoom.id,
+          'roomCode': effectiveCode,
+          'title': liveRoom.title,
+          'coverUrl': effectiveCover,
+          'category': effectiveCategory,
+        },
       );
       if (sent == null) {
         throw Exception('Could not send invite message');

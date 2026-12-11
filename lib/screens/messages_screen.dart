@@ -42,6 +42,7 @@ import '../widgets/inapp_camera_sheet.dart';
 import '../services/presence_service.dart';
 import '../services/trtc_call_service.dart';
 import '../widgets/smooth_bottom_sheet.dart';
+import '../widgets/voice_room_invite_card.dart';
 import 'package:syncfusion_flutter_chat/chat.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
@@ -6502,7 +6503,34 @@ class _MessageBubble extends StatelessWidget {
           ),
         if (attachments.isNotEmpty && body.isNotEmpty)
           const SizedBox(height: 7),
-        if (body.isNotEmpty) ...[
+        if (message.isRoomInvite) ...[
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (body.isNotEmpty) ...[
+                Text(
+                  body,
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: isCyberpunkCustom
+                        ? const Color(0xFFF0FDFA)
+                        : (useCustomAsset ? customAssetTextColor : bubbleTextColor),
+                    fontSize: 13.sp,
+                    fontWeight: FontWeight.w500,
+                    height: 1.33,
+                  ),
+                ),
+                SizedBox(height: 7.h),
+              ],
+              VoiceRoomInviteCard(
+                metadata: message.metadata!,
+                sentByMe: sentByMe,
+                bubbleUsesColoredStyle: bubbleUsesColoredStyle,
+              ),
+            ],
+          ),
+        ] else if (body.isNotEmpty) ...[
           if (body.startsWith('📞'))
             _CallLogChip(
               body: body,

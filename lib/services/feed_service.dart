@@ -421,6 +421,7 @@ class DirectMessage {
     this.reactionSummary = const <ReactionSummary>[],
     this.isEdited = false,
     this.editedAt,
+    this.metadata,
   });
 
   final int id;
@@ -438,6 +439,10 @@ class DirectMessage {
   final List<ReactionSummary> reactionSummary;
   final bool isEdited;
   final String? editedAt;
+  final Map<String, dynamic>? metadata;
+
+  bool get isRoomInvite =>
+      metadata != null && metadata!['type']?.toString() == 'room_invite';
 
   DirectMessage copyWith({
     int? id,
@@ -455,6 +460,7 @@ class DirectMessage {
     List<ReactionSummary>? reactionSummary,
     bool? isEdited,
     String? editedAt,
+    Map<String, dynamic>? metadata,
   }) {
     return DirectMessage(
       id: id ?? this.id,
@@ -472,6 +478,7 @@ class DirectMessage {
       reactionSummary: reactionSummary ?? this.reactionSummary,
       isEdited: isEdited ?? this.isEdited,
       editedAt: editedAt ?? this.editedAt,
+      metadata: metadata ?? this.metadata,
     );
   }
 
@@ -547,6 +554,23 @@ class DirectMessage {
         ? (myId == senderId)
         : (json['sentByMe'] == true);
 
+    Map<String, dynamic>? parsedMetadata;
+    final rawMeta = json['metadata'];
+    if (rawMeta is Map) {
+      parsedMetadata = Map<String, dynamic>.from(
+        rawMeta.map((k, v) => MapEntry(k.toString(), v)),
+      );
+    } else if (rawMeta is String && rawMeta.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawMeta);
+        if (decoded is Map) {
+          parsedMetadata = Map<String, dynamic>.from(
+            decoded.map((k, v) => MapEntry(k.toString(), v)),
+          );
+        }
+      } catch (_) {}
+    }
+
     return DirectMessage(
       id: _readStaticInt(json['id']),
       conversationId: _readStaticInt(
@@ -569,6 +593,7 @@ class DirectMessage {
       reactionSummary: List<ReactionSummary>.unmodifiable(parsedSummary),
       isEdited: json['isEdited'] == true || json['is_edited'] == true,
       editedAt: json['editedAt']?.toString() ?? json['edited_at']?.toString(),
+      metadata: parsedMetadata,
     );
   }
 }
@@ -2972,6 +2997,7 @@ class FeedService {
     String? attachmentMime,
     List<Map<String, String>> attachmentItems = const <Map<String, String>>[],
     int? replyToMessageId,
+    Map<String, dynamic>? metadata,
   }) async {
     final cleanBody = body.trim();
     final cleanAttachmentDataUrl = attachmentDataUrl?.trim() ?? '';
@@ -2986,14 +3012,19 @@ class FeedService {
         )
         .where((item) => item['dataUrl']!.isNotEmpty)
         .toList();
+    final hasMetadata = metadata != null && metadata.isNotEmpty;
     if (threadId <= 0 ||
         (cleanBody.isEmpty &&
             cleanAttachmentDataUrl.isEmpty &&
-            cleanAttachmentItems.isEmpty)) {
+            cleanAttachmentItems.isEmpty &&
+            !hasMetadata)) {
       return null;
     }
 
     final payload = <String, dynamic>{'body': cleanBody};
+    if (hasMetadata) {
+      payload['metadata'] = metadata;
+    }
     if (cleanAttachmentItems.isNotEmpty) {
       payload['attachments'] = cleanAttachmentItems;
     } else if (cleanAttachmentDataUrl.isNotEmpty) {
