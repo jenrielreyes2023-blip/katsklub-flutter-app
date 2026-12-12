@@ -48,6 +48,9 @@ class EmojiEffectService {
   static const String animatedEmojiBaseUrl =
       'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/animated-emoji';
 
+  static const String notoLottieBaseUrl =
+      'https://fonts.gstatic.com/s/e/notoemoji/latest';
+
   static const Duration _downloadTimeout = Duration(seconds: 8);
 
   final Set<String> _missingKeys = <String>{};
@@ -55,6 +58,7 @@ class EmojiEffectService {
   final Map<String, Future<File?>> _inFlight = <String, Future<File?>>{};
   final Map<_EmojiAssetKind, Directory> _cachedDirs =
       <_EmojiAssetKind, Directory>{};
+  Directory? _cachedNotoDir;
 
   @visibleForTesting
   http.Client? httpClientOverride;
@@ -68,6 +72,7 @@ class EmojiEffectService {
     _resolvedFiles.clear();
     _inFlight.clear();
     _cachedDirs.clear();
+    _cachedNotoDir = null;
     httpClientOverride = null;
     cacheDirOverride = null;
   }
@@ -111,6 +116,25 @@ class EmojiEffectService {
   /// Builds the R2 URL for an in-bubble animated emoji asset.
   static String animatedEmojiUrl(String code, {int index = 0}) {
     return '$animatedEmojiBaseUrl/$code/$index.webp';
+  }
+
+  /// Maps an emoji string to Google Noto's lowercase hex `<CODE>` segment
+  /// joined by `_` (e.g. `1f600`, `1f525`, `2764_fe0f`).
+  ///
+  /// Preserves full multi-codepoint sequences (including `200d` ZWJ and skin
+  /// tones). Set [stripFe0f] to `true` for the single 404 fallback retry.
+  static String emojiToNotoCode(String emoji, {bool stripFe0f = false}) {
+    final parts = <String>[];
+    for (final rune in emoji.runes) {
+      if (stripFe0f && rune == 0xFE0F) continue;
+      parts.add(rune.toRadixString(16).toLowerCase());
+    }
+    return parts.join('_');
+  }
+
+  /// Builds the Google Noto Emoji Lottie JSON URL for [notoCode].
+  static String notoLottieUrl(String notoCode) {
+    return '$notoLottieBaseUrl/$notoCode/lottie.json';
   }
 
   static bool _isEmojiCluster(String cluster) {
@@ -181,6 +205,133 @@ class EmojiEffectService {
     final key = _cacheKeyFor(_EmojiAssetKind.animatedEmoji, rawText, index);
     if (key == null) return true;
     return _missingKeys.contains(key);
+  }
+
+  String? _notoCacheKeyFor(String rawText) {
+    final emoji = extractSingleEmoji(rawText);
+    if (emoji == null) return null;
+    final code = emojiToNotoCode(emoji);
+    if (code.isEmpty) return null;
+    return 'noto:$code';
+  }
+
+  /// Synchronously returns an already-resolved local Noto Lottie JSON [File].
+  File? getCachedNotoLottieFileSync(String rawText) {
+    final key = _notoCacheKeyFor(rawText);
+    if (key == null) return null;
+    return _resolvedFiles[key];
+  }
+
+  /// Returns `true` if this emoji already returned 404 from Google Noto Lottie.
+  bool isNotoLottieKnownMissing(String rawText) {
+    final key = _notoCacheKeyFor(rawText);
+    if (key == null) return true;
+    return _missingKeys.contains(key);
+  }
+
+  Future<Directory> _getNotoCacheDirectory() async {
+    if (cacheDirOverride != null) {
+      final sub = Directory('${cacheDirOverride!.path}/noto_lottie');
+      if (!await sub.exists()) {
+        await sub.create(recursive: true);
+      }
+      return sub;
+    }
+    if (_cachedNotoDir != null) return _cachedNotoDir!;
+    final tempDir = await getTemporaryDirectory();
+    final dir = Directory('${tempDir.path}/noto_lottie');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    _cachedNotoDir = dir;
+    return dir;
+  }
+
+  /// Resolves the local cached Google Noto Lottie JSON [File] for [rawText]
+  /// on demand. Retries once with `fe0f` stripped if the full sequence 404s.
+  Future<File?> resolveNotoLottieFile(String rawText) async {
+    final emoji = extractSingleEmoji(rawText);
+    if (emoji == null) return null;
+
+    final fullCode = emojiToNotoCode(emoji);
+    if (fullCode.isEmpty) return null;
+
+    final cacheKey = 'noto:$fullCode';
+    final memFile = _resolvedFiles[cacheKey];
+    if (memFile != null) return memFile;
+    if (_missingKeys.contains(cacheKey)) return null;
+
+    final existingInFlight = _inFlight[cacheKey];
+    if (existingInFlight != null) return existingInFlight;
+
+    final future = _fetchOrReadCachedNoto(emoji, fullCode, cacheKey);
+    _inFlight[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlight[cacheKey], future)) {
+        _inFlight.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<File?> _fetchOrReadCachedNoto(
+    String emoji,
+    String fullCode,
+    String cacheKey,
+  ) async {
+    try {
+      final dir = await _getNotoCacheDirectory();
+      final targetFile = File('${dir.path}/$fullCode.json');
+      if (await targetFile.exists()) {
+        final len = await targetFile.length();
+        if (len > 0) {
+          _resolvedFiles[cacheKey] = targetFile;
+          return targetFile;
+        }
+      }
+
+      final client = httpClientOverride ?? http.Client();
+      final ownsClient = httpClientOverride == null;
+      try {
+        var response = await client
+            .get(Uri.parse(notoLottieUrl(fullCode)))
+            .timeout(_downloadTimeout);
+
+        // If full sequence 404s and contains fe0f, retry once with fe0f stripped.
+        if (response.statusCode == 404) {
+          final strippedCode = emojiToNotoCode(emoji, stripFe0f: true);
+          if (strippedCode.isNotEmpty && strippedCode != fullCode) {
+            response = await client
+                .get(Uri.parse(notoLottieUrl(strippedCode)))
+                .timeout(_downloadTimeout);
+          }
+        }
+
+        if (response.statusCode == 404) {
+          _missingKeys.add(cacheKey);
+          return null;
+        }
+        if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+          return null;
+        }
+
+        final tmpFile = File('${targetFile.path}.tmp');
+        await tmpFile.writeAsBytes(response.bodyBytes, flush: true);
+        if (await targetFile.exists()) {
+          await targetFile.delete();
+        }
+        await tmpFile.rename(targetFile.path);
+        _resolvedFiles[cacheKey] = targetFile;
+        return targetFile;
+      } finally {
+        if (ownsClient) {
+          client.close();
+        }
+      }
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Directory> _getCacheDirectory(_EmojiAssetKind kind) async {

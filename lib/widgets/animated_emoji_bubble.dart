@@ -2,14 +2,22 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:lottie/lottie.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../services/emoji_effect_service.dart';
 import '../utils/emoji_presentation.dart';
 
-/// Renders a single-emoji DM chat message as a large animated WebP inside the
-/// bubble. Plays once (~3s) on appear or emoji change, then rests on the
-/// static glyph (no infinite looping). Tapping the bubble replays one cycle.
+/// Renders a single-emoji DM chat message using Google Noto Emoji Lottie
+/// (`fonts.gstatic.com/s/e/notoemoji/latest/<CODE>/lottie.json`).
+///
+/// - Shows the large static glyph at the exact same reserved [size] while
+///   downloading or parsing (zero empty frame, zero layout jump) and
+///   permanently on 404.
+/// - Strictly visibility-gated via [VisibilityDetector]: off-screen bubbles
+///   stop their [AnimationController] and unmount [Lottie.file] so zero CPU
+///   Lottie frames are decoded off-screen.
+/// - Plays once on appear/emoji change; tapping the bubble replays one cycle.
 class AnimatedEmojiBubble extends StatefulWidget {
   const AnimatedEmojiBubble({
     required this.emoji,
@@ -22,103 +30,98 @@ class AnimatedEmojiBubble extends StatefulWidget {
   final Key visibilityKey;
   final double size;
 
-  static const Duration _playCycleDuration = Duration(milliseconds: 3000);
-
   @override
   State<AnimatedEmojiBubble> createState() => _AnimatedEmojiBubbleState();
 }
 
-class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
+class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _lottieController;
   File? _file;
   bool _isVisible = true;
-  bool _isPlaying = false;
+  bool _lottieLoaded = false;
+  bool _hasError = false;
+  bool _pendingPlay = true;
   int _resolveGeneration = 0;
-  int _playEpoch = 0;
-  Timer? _stopTimer;
 
   @override
   void initState() {
     super.initState();
-    _syncEmojiAsset(autoPlay: true);
+    _lottieController = AnimationController(vsync: this);
+    _syncEmojiAsset();
   }
 
   @override
   void didUpdateWidget(covariant AnimatedEmojiBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.emoji != widget.emoji) {
-      _syncEmojiAsset(autoPlay: true);
+      _syncEmojiAsset();
     }
   }
 
   @override
   void dispose() {
-    _stopTimer?.cancel();
+    _lottieController.dispose();
     super.dispose();
   }
 
-  void _syncEmojiAsset({required bool autoPlay}) {
-    _stopTimer?.cancel();
+  void _syncEmojiAsset() {
+    _lottieController.stop();
+    _lottieLoaded = false;
+    _hasError = false;
+    _pendingPlay = true;
+
     final service = EmojiEffectService.instance;
-    final cached = service.getCachedAnimatedEmojiFileSync(widget.emoji);
+    final cached = service.getCachedNotoLottieFileSync(widget.emoji);
     if (cached != null) {
       _file = cached;
-      if (autoPlay) {
-        _startOneCycle();
-      }
       return;
     }
 
     _file = null;
-    _isPlaying = false;
-    if (service.isAnimatedEmojiKnownMissing(widget.emoji)) {
+    if (service.isNotoLottieKnownMissing(widget.emoji)) {
       return;
     }
 
     final gen = ++_resolveGeneration;
-    unawaited(_resolveAsync(widget.emoji, gen, autoPlay: autoPlay));
+    unawaited(_resolveAsync(widget.emoji, gen));
   }
 
-  Future<void> _resolveAsync(
-    String emoji,
-    int gen, {
-    required bool autoPlay,
-  }) async {
+  Future<void> _resolveAsync(String emoji, int gen) async {
     final resolved =
-        await EmojiEffectService.instance.resolveAnimatedEmojiFile(emoji);
+        await EmojiEffectService.instance.resolveNotoLottieFile(emoji);
     if (!mounted || gen != _resolveGeneration || resolved == null) {
       return;
     }
     setState(() {
       _file = resolved;
+      _lottieLoaded = false;
+      _hasError = false;
+      _pendingPlay = true;
     });
-    if (autoPlay && _isVisible) {
-      _startOneCycle();
+  }
+
+  void _onLottieLoaded(LottieComposition composition) {
+    if (!mounted) return;
+    _lottieController.duration = composition.duration;
+    setState(() {
+      _lottieLoaded = true;
+    });
+    if (_isVisible && _pendingPlay) {
+      _pendingPlay = false;
+      _lottieController.forward(from: 0);
     }
   }
 
-  void _startOneCycle() {
-    final file = _file;
-    if (file == null || !mounted) return;
-    _stopTimer?.cancel();
-    unawaited(FileImage(file).evict());
-    setState(() {
-      _isPlaying = true;
-      _playEpoch++;
-    });
-    _stopTimer = Timer(AnimatedEmojiBubble._playCycleDuration, () {
-      if (!mounted) return;
-      setState(() {
-        _isPlaying = false;
-      });
-    });
-  }
-
   void _handleTap() {
-    if (_file != null) {
-      _startOneCycle();
-    } else if (!EmojiEffectService.instance
-        .isAnimatedEmojiKnownMissing(widget.emoji)) {
-      _syncEmojiAsset(autoPlay: true);
+    if (_file != null && _lottieLoaded && !_hasError) {
+      if (_isVisible) {
+        _lottieController.forward(from: 0);
+      }
+      return;
+    }
+    if (!EmojiEffectService.instance.isNotoLottieKnownMissing(widget.emoji)) {
+      _syncEmojiAsset();
     }
   }
 
@@ -128,8 +131,10 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
     setState(() {
       _isVisible = nextVisible;
       if (!nextVisible) {
-        _stopTimer?.cancel();
-        _isPlaying = false;
+        _lottieController.stop();
+        _lottieLoaded = false;
+      } else {
+        _pendingPlay = false;
       }
     });
   }
@@ -151,7 +156,7 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
   @override
   Widget build(BuildContext context) {
     final file = _file;
-    final showAnimated = _isVisible && _isPlaying && file != null;
+    final mountLottie = _isVisible && file != null && !_hasError;
 
     return VisibilityDetector(
       key: widget.visibilityKey,
@@ -162,22 +167,34 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
         child: SizedBox(
           width: widget.size,
           height: widget.size,
-          child: showAnimated
-              ? RepaintBoundary(
-                  child: Image.file(
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (!mountLottie || !_lottieLoaded) _buildStaticGlyph(),
+              if (mountLottie)
+                RepaintBoundary(
+                  child: Lottie.file(
                     file,
-                    key: ValueKey('animated_emoji_webp_$_playEpoch'),
+                    key: ValueKey('noto_lottie_${file.path}'),
+                    controller: _lottieController,
                     width: widget.size,
                     height: widget.size,
-                    cacheWidth: 256,
-                    cacheHeight: 256,
                     fit: BoxFit.contain,
-                    gaplessPlayback: false,
-                    filterQuality: FilterQuality.medium,
-                    errorBuilder: (_, __, ___) => _buildStaticGlyph(),
+                    repeat: false,
+                    animate: false,
+                    onLoaded: _onLottieLoaded,
+                    errorBuilder: (_, __, ___) {
+                      if (!_hasError) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) setState(() => _hasError = true);
+                        });
+                      }
+                      return const SizedBox.shrink();
+                    },
                   ),
-                )
-              : _buildStaticGlyph(),
+                ),
+            ],
+          ),
         ),
       ),
     );

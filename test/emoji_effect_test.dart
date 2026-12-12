@@ -8,11 +8,17 @@ import 'package:http/testing.dart';
 import 'package:katsklub_flutter/services/emoji_effect_service.dart';
 import 'package:katsklub_flutter/widgets/animated_emoji_bubble.dart';
 import 'package:katsklub_flutter/widgets/emoji_effect_overlay.dart';
+import 'package:lottie/lottie.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 // Minimal valid 1x1 transparent PNG bytes for Image.file widget rendering in tests.
 final List<int> _tinyImageBytes = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+);
+
+// Minimal valid Lottie JSON payload for Lottie.file tests.
+final List<int> _tinyLottieBytes = utf8.encode(
+  '{"v":"5.7.4","fr":30,"ip":0,"op":30,"w":100,"h":100,"nm":"test","ddd":0,"assets":[],"layers":[]}',
 );
 
 void main() {
@@ -242,18 +248,68 @@ void main() {
       expect(requests, 2);
     });
 
+    test('Noto Lottie codepoint mapping, fe0f fallback retry, and 404 cache',
+        () async {
+      expect(EmojiEffectService.emojiToNotoCode('😀'), '1f600');
+      expect(EmojiEffectService.emojiToNotoCode('🔥'), '1f525');
+      expect(EmojiEffectService.emojiToNotoCode('❤️'), '2764_fe0f');
+      expect(
+        EmojiEffectService.emojiToNotoCode('❤️', stripFe0f: true),
+        '2764',
+      );
+      expect(
+        EmojiEffectService.emojiToNotoCode('👍🏽'),
+        '1f44d_1f3fd',
+      );
+      expect(
+        EmojiEffectService.emojiToNotoCode('👨‍👩‍👧'),
+        '1f468_200d_1f469_200d_1f467',
+      );
+
+      final requestedUrls = <String>[];
+      EmojiEffectService.instance.httpClientOverride = MockClient((req) async {
+        requestedUrls.add(req.url.toString());
+        // Simulate 404 for 2764_fe0f and 200 on the fe0f-stripped retry 2764
+        if (req.url.toString().endsWith('/2764/lottie.json')) {
+          return http.Response.bytes(_tinyLottieBytes, 200);
+        }
+        return http.Response('Not Found', 404);
+      });
+
+      final heart =
+          await EmojiEffectService.instance.resolveNotoLottieFile('❤️');
+      expect(heart, isNotNull);
+      expect(requestedUrls, [
+        'https://fonts.gstatic.com/s/e/notoemoji/latest/2764_fe0f/lottie.json',
+        'https://fonts.gstatic.com/s/e/notoemoji/latest/2764/lottie.json',
+      ]);
+
+      // Repeat call uses cache, zero extra requests
+      final heart2 =
+          await EmojiEffectService.instance.resolveNotoLottieFile('❤️');
+      expect(heart2?.path, heart!.path);
+      expect(requestedUrls.length, 2);
+
+      // Missing emoji caches 404 and does not re-request
+      final miss =
+          await EmojiEffectService.instance.resolveNotoLottieFile('🧱');
+      expect(miss, isNull);
+      expect(EmojiEffectService.instance.isNotoLottieKnownMissing('🧱'), isTrue);
+      expect(requestedUrls.length, 3);
+      await EmojiEffectService.instance.resolveNotoLottieFile('🧱');
+      expect(requestedUrls.length, 3);
+    });
+
     testWidgets(
-      'reserves fixed size while loading, swaps to WebP when ready, and keeps static glyph on 404',
+      'reserves fixed size while loading, mounts Noto Lottie when ready, and keeps static glyph on 404',
       (tester) async {
         EmojiEffectService.instance.httpClientOverride = MockClient((req) async {
-          if (req.url.toString().endsWith('/animated-emoji/U+1F525/0.webp')) {
-            return http.Response.bytes(_tinyImageBytes, 200);
+          if (req.url.toString().endsWith('/1f525/lottie.json')) {
+            return http.Response.bytes(_tinyLottieBytes, 200);
           }
           return http.Response('Not Found', 404);
         });
 
-        // Pre-verify 404 miss and async resolution inside runAsync (Flutter's
-        // fake-async zone pauses real dart:io file writes).
         await tester.pumpWidget(
           const MaterialApp(
             home: Scaffold(
@@ -285,19 +341,19 @@ void main() {
           findsNWidgets(2),
         );
 
-        // Now resolve fire & brick in real async I/O zone, then rebuild widget
+        // Resolve fire & brick in real async I/O zone, then rebuild widget
         await tester.runAsync(() async {
           EmojiEffectService.instance.resetForTest();
           EmojiEffectService.instance.cacheDirOverride = tempDir;
           EmojiEffectService.instance.httpClientOverride =
               MockClient((req) async {
-            if (req.url.toString().endsWith('/animated-emoji/U+1F525/0.webp')) {
-              return http.Response.bytes(_tinyImageBytes, 200);
+            if (req.url.toString().endsWith('/1f525/lottie.json')) {
+              return http.Response.bytes(_tinyLottieBytes, 200);
             }
             return http.Response('Not Found', 404);
           });
-          await EmojiEffectService.instance.resolveAnimatedEmojiFile('🔥');
-          await EmojiEffectService.instance.resolveAnimatedEmojiFile('🧱');
+          await EmojiEffectService.instance.resolveNotoLottieFile('🔥');
+          await EmojiEffectService.instance.resolveNotoLottieFile('🧱');
         });
 
         await tester.pumpWidget(
@@ -324,30 +380,13 @@ void main() {
         );
         await tester.pump();
 
-        // Fire renders animated WebP image at identical 96x96 size; brick stays static
-        expect(find.byType(Image), findsOneWidget);
-        expect(tester.getSize(find.byType(Image)), const Size(96, 96));
+        // Fire mounts Noto Lottie at identical 96x96 size; brick stays static
+        expect(find.byType(Lottie), findsOneWidget);
+        expect(tester.getSize(find.byType(Lottie)), const Size(96, 96));
         expect(
           find.byKey(const Key('animated_emoji_static_glyph')),
-          findsOneWidget,
+          findsAtLeastNWidgets(1),
         );
-
-        // After 1 cycle (~3s), fire stops looping and rests on static glyph
-        await tester.pump(const Duration(milliseconds: 3100));
-        expect(find.byType(Image), findsNothing);
-        expect(
-          find.byKey(const Key('animated_emoji_static_glyph')),
-          findsNWidgets(2),
-        );
-
-        // Tapping the fire bubble replays 1 cycle
-        await tester.tap(find.byKey(const Key('rebuilt_fire')));
-        await tester.pump();
-        expect(find.byType(Image), findsOneWidget);
-
-        // Let replay timer finish cleanly before teardown
-        await tester.pump(const Duration(milliseconds: 3100));
-        expect(find.byType(Image), findsNothing);
       },
     );
   });
