@@ -30,7 +30,6 @@ import '../models/post.dart';
 import '../services/auth_service.dart';
 import '../services/conversation_theme.dart';
 import '../services/dynamic_bubble_skin_store.dart';
-import '../services/emoji_effect_service.dart';
 import '../services/feed_service.dart';
 import '../widgets/emoji_effect_overlay.dart';
 import '../widgets/user_avatar_with_frame.dart';
@@ -132,7 +131,18 @@ class _MessagesScreenState extends State<MessagesScreen>
   int _dinoLocalId = -1000;
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  bool _isDmNearBottom = true;
+  int? _pendingReactionEffectMessageId;
+  String? _pendingReactionEffectEmoji;
+
+  bool _consumePendingReactionEffect(int messageId, String emoji) {
+    if (_pendingReactionEffectMessageId == messageId &&
+        _pendingReactionEffectEmoji == emoji) {
+      _pendingReactionEffectMessageId = null;
+      _pendingReactionEffectEmoji = null;
+      return true;
+    }
+    return false;
+  }
   final ImagePicker _imagePicker = ImagePicker();
   final AudioRecorder _audioRecorder = AudioRecorder();
   MessageThread? _thread;
@@ -663,13 +673,6 @@ class _MessagesScreenState extends State<MessagesScreen>
       }
     });
     _scrollToBottomSoon();
-
-    if (!event.message.sentByMe &&
-        event.message.attachments.isEmpty &&
-        _isDmNearBottom &&
-        EmojiEffectService.extractSingleEmoji(event.message.body) != null) {
-      unawaited(EmojiEffectOverlay.play(context, event.message.body));
-    }
 
     if (!event.message.sentByMe) {
       _feedService.markThreadRead(t.id);
@@ -3103,32 +3106,10 @@ class _MessagesScreenState extends State<MessagesScreen>
           final isLastOwn = chatMessage.isLastOwn;
           final seenByOther = chatMessage.seenByOther;
 
-          final isSingleEmoji = message.attachments.isEmpty &&
-              EmojiEffectService.extractSingleEmoji(message.body) != null;
-
           final bubble = Builder(
             builder: (bubbleContext) {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: isSingleEmoji
-                    ? () {
-                        final box =
-                            bubbleContext.findRenderObject() as RenderBox?;
-                        final anchor = (box != null && box.hasSize)
-                            ? box.localToGlobal(
-                                Offset(box.size.width / 2, box.size.height / 2),
-                              )
-                            : null;
-                        HapticFeedback.lightImpact();
-                        unawaited(
-                          EmojiEffectOverlay.play(
-                            bubbleContext,
-                            message.body,
-                            anchor: anchor,
-                          ),
-                        );
-                      }
-                    : null,
                 onLongPress: isKatswipeBot
                     ? null
                     : () => _showMessengerOverlay(
@@ -3177,20 +3158,6 @@ class _MessagesScreenState extends State<MessagesScreen>
       ),
     );
 
-    final trackedChatWidget = NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        final metrics = notification.metrics;
-        if (metrics.axis == Axis.vertical) {
-          final nearBottom = metrics.axisDirection == AxisDirection.up
-              ? metrics.pixels <= 140.0
-              : (metrics.maxScrollExtent - metrics.pixels) <= 140.0;
-          _isDmNearBottom = nearBottom;
-        }
-        return false;
-      },
-      child: chatWidget,
-    );
-
     if (_chatWallpaperPath != null &&
         _chatWallpaperPath!.isNotEmpty &&
         _chatWallpaperPath != 'none') {
@@ -3206,12 +3173,12 @@ class _MessagesScreenState extends State<MessagesScreen>
               color: Colors.black.withValues(alpha: _chatWallpaperDim.clamp(0.0, 0.9)),
             ),
           ),
-          Positioned.fill(child: trackedChatWidget),
+          Positioned.fill(child: chatWidget),
         ],
       );
     }
 
-    return trackedChatWidget;
+    return chatWidget;
   }
 
   void _startReplyTo(DirectMessage message) {
@@ -3274,18 +3241,11 @@ class _MessagesScreenState extends State<MessagesScreen>
               if (idx >= 0) {
                 _messages[idx] = _messages[idx].copyWith(myReaction: newReaction);
               }
+              if (newReaction != null) {
+                _pendingReactionEffectMessageId = message.id;
+                _pendingReactionEffectEmoji = newReaction;
+              }
             });
-            if (newReaction != null && mounted) {
-              final anchor = bubbleOffset +
-                  Offset(bubbleSize.width / 2, bubbleSize.height / 2);
-              unawaited(
-                EmojiEffectOverlay.play(
-                  context,
-                  newReaction,
-                  anchor: anchor,
-                ),
-              );
-            }
             await _feedService.reactToMessage(message.id, newReaction ?? '');
           },
           onReply: () => _startReplyTo(message),
@@ -5424,10 +5384,6 @@ class _MessagesScreenState extends State<MessagesScreen>
     if (sentMessages.isNotEmpty && stillSameThread) {
       _scrollToBottomSoon();
       MessageSoundService.playOutgoing();
-      if (attachments.isEmpty &&
-          EmojiEffectService.extractSingleEmoji(body) != null) {
-        unawaited(EmojiEffectOverlay.play(context, body));
-      }
     }
     if (failed) {
       _showComposerMessage(
@@ -10002,6 +9958,7 @@ class _MessageReactionBadges extends StatelessWidget {
                 final isMyReactionEmoji = myReaction == s.emoji;
                 return _MessengerReactionChip(
                   key: ValueKey('chip_${message.id}_${s.emoji}'),
+                  messageId: message.id,
                   emoji: s.emoji,
                   count: s.count,
                   isMyReaction: isMyReactionEmoji,
@@ -10021,6 +9978,7 @@ class _MessageReactionBadges extends StatelessWidget {
               if (showOverflow)
                 _MessengerReactionChip(
                   key: ValueKey('chip_${message.id}_plus_$overflowCount'),
+                  messageId: message.id,
                   emoji: '+$overflowCount',
                   count: 0,
                   isMyReaction: false,
@@ -10047,6 +10005,7 @@ class _MessageReactionBadges extends StatelessWidget {
 class _MessengerReactionChip extends StatefulWidget {
   const _MessengerReactionChip({
     super.key,
+    required this.messageId,
     required this.emoji,
     required this.count,
     required this.isMyReaction,
@@ -10057,6 +10016,7 @@ class _MessengerReactionChip extends StatefulWidget {
     required this.onTap,
   });
 
+  final int messageId;
   final String emoji;
   final int count;
   final bool isMyReaction;
@@ -10072,6 +10032,46 @@ class _MessengerReactionChip extends StatefulWidget {
 
 class _MessengerReactionChipState extends State<_MessengerReactionChip> {
   bool _isPressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _maybePlayReactionEffect();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MessengerReactionChip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _maybePlayReactionEffect();
+  }
+
+  void _maybePlayReactionEffect() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final screenState =
+          context.findAncestorStateOfType<_MessagesScreenState>();
+      if (screenState == null) return;
+      if (!screenState._consumePendingReactionEffect(
+        widget.messageId,
+        widget.emoji,
+      )) {
+        return;
+      }
+      final box = context.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) return;
+      final pillCenter = box.localToGlobal(
+        Offset(box.size.width / 2, box.size.height / 2),
+      );
+      unawaited(
+        EmojiEffectOverlay.play(
+          context,
+          widget.emoji,
+          anchor: pillCenter,
+          maxSize: 96.0,
+        ),
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
