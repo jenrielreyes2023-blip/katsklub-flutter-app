@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' show LoopMode;
 import 'package:katsklub_flutter/models/playlist.dart';
 import 'package:katsklub_flutter/models/track.dart';
+import 'package:katsklub_flutter/screens/now_playing_screen.dart';
 import 'package:katsklub_flutter/screens/playlist_screen.dart';
 import 'package:katsklub_flutter/services/global_audio_player_service.dart';
 import 'package:katsklub_flutter/services/music_service.dart';
@@ -152,9 +153,9 @@ void main() {
     });
   });
 
-  group('PlaylistScreen UI & controls', () {
+  group('Album Detail (PlaylistScreen) & NowPlayingScreen', () {
     testWidgets(
-      'renders Shuffle/Repeat/Add Song without redundant Now queued box',
+      'shows Album Cover, Play All, Shuffle, visible song list, and instant Add Song update',
       (tester) async {
         final playlist = Playlist(
           id: 1,
@@ -200,20 +201,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('All time favorite'), findsOneWidget);
         expect(find.text('Sample YT Song'), findsOneWidget);
-        expect(find.text('Now queued'), findsNothing);
+        expect(find.text('Songs (1)'), findsOneWidget);
+        expect(find.byKey(const Key('album_change_cover_btn')), findsOneWidget);
+        expect(find.byKey(const Key('album_play_all_btn')), findsOneWidget);
+        expect(find.byKey(const Key('album_shuffle_btn')), findsOneWidget);
         expect(find.byKey(const Key('playlist_add_song_btn')), findsOneWidget);
-        expect(find.byKey(const Key('playlist_shuffle_btn')), findsOneWidget);
-        expect(find.byKey(const Key('playlist_repeat_btn')), findsOneWidget);
-
-        // Shuffle & Repeat controls work
-        await tester.tap(find.byKey(const Key('playlist_shuffle_btn')));
-        await tester.pump();
-        expect(audioService.shuffleEnabled, isTrue);
-
-        await tester.tap(find.byKey(const Key('playlist_repeat_btn')));
-        await tester.pump();
-        expect(audioService.loopMode, LoopMode.all);
 
         // Add Song sheet opens cleanly and updates track count immediately
         // even when dismissed without tapping "Done"
@@ -235,7 +229,68 @@ void main() {
         Navigator.of(tester.element(find.text('Add Songs'))).pop();
         await tester.pumpAndSettle();
 
-        expect(find.text('Playlist Songs (2)'), findsOneWidget);
+        expect(find.text('Songs (2)'), findsOneWidget);
+        expect(find.text('Never Gonna Give You Up'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'NowPlayingScreen renders full-screen player controls cleanly',
+      (tester) async {
+        final audioService = GlobalAudioPlayerService();
+        addTearDown(audioService.dispose);
+        GlobalAudioPlayerService.youtubeResolverOverride =
+            (videoId, {bool forceRefresh = false}) async => null;
+        addTearDown(() => GlobalAudioPlayerService.youtubeResolverOverride = null);
+
+        await audioService.setPlaylist(
+          const [
+            GlobalAudioQueueItem(
+              id: 'yt-1',
+              src: '',
+              title: 'Now Playing Track',
+              artist: 'Artist Name',
+              artworkUrl: '',
+              source: 'youtube',
+              youtubeVideoId: 'dQw4w9WgXcQ',
+            ),
+            GlobalAudioQueueItem(
+              id: 'yt-2',
+              src: '',
+              title: 'Second Track',
+              artist: 'Artist 2',
+              artworkUrl: '',
+              source: 'youtube',
+              youtubeVideoId: 'TdrL3QxjyVw',
+            ),
+          ],
+          autoPlay: false,
+        );
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<GlobalAudioPlayerService>.value(
+            value: audioService,
+            child: const MaterialApp(
+              home: NowPlayingScreen(playlistTitle: 'All time favorite'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Now Playing Track'), findsOneWidget);
+        expect(find.text('All time favorite'), findsOneWidget);
+        expect(find.byKey(const Key('now_playing_shuffle')), findsOneWidget);
+        expect(find.byKey(const Key('now_playing_repeat')), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const Key('now_playing_shuffle')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('now_playing_shuffle')));
+        await tester.pump();
+        expect(audioService.shuffleEnabled, isTrue);
+
+        await tester.tap(find.byKey(const Key('now_playing_repeat')));
+        await tester.pump();
+        expect(audioService.loopMode, LoopMode.all);
       },
     );
   });

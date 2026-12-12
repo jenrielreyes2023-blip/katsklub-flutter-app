@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/playlist.dart';
 import '../screens/playlist_screen.dart';
@@ -97,6 +100,7 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
     final titleController = TextEditingController();
     final descriptionController = TextEditingController();
     var isSubmitting = false;
+    File? pickedCover;
     String? errorMessage;
 
     bool? created;
@@ -106,6 +110,20 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
         builder: (dialogContext) {
           return StatefulBuilder(
             builder: (context, setDialogState) {
+              Future<void> pickCover() async {
+                if (isSubmitting) return;
+                final picker = ImagePicker();
+                final picked = await picker.pickImage(
+                  source: ImageSource.gallery,
+                  maxWidth: 1200,
+                  maxHeight: 1200,
+                  imageQuality: 85,
+                );
+                if (picked != null) {
+                  setDialogState(() => pickedCover = File(picked.path));
+                }
+              }
+
               Future<void> submit() async {
                 final title = titleController.text.trim();
                 final description = descriptionController.text.trim();
@@ -118,9 +136,16 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
                   errorMessage = null;
                 });
 
+                String? uploadedCoverUrl;
+                if (pickedCover != null) {
+                  uploadedCoverUrl =
+                      await _musicService.uploadCoverImage(pickedCover!);
+                }
+
                 final playlist = await _musicService.createPlaylist(
                   title: title,
                   description: description.isEmpty ? null : description,
+                  coverUrl: uploadedCoverUrl,
                 );
 
                 if (!dialogContext.mounted) {
@@ -140,45 +165,84 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
 
               return AlertDialog(
                 title: const Text('Create playlist'),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleController,
-                      enabled: !isSubmitting,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(
-                        labelText: 'Title',
-                        hintText: 'My favorites',
-                      ),
-                      onSubmitted: (_) => submit(),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: descriptionController,
-                      enabled: !isSubmitting,
-                      maxLines: 3,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(
-                        labelText: 'Description',
-                        hintText: 'Optional',
-                      ),
-                    ),
-                    if (errorMessage != null) ...[
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          errorMessage!,
-                          style: const TextStyle(
-                            color: Color(0xFFB91C1C),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: pickCover,
+                        child: Container(
+                          width: 112,
+                          height: 112,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F4F6),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: const Color(0xFFE5E7EB)),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(17),
+                            child: pickedCover != null
+                                ? Image.file(pickedCover!, fit: BoxFit.cover)
+                                : const Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.add_photo_alternate_outlined,
+                                        color: Color(0xFF6B7280),
+                                        size: 28,
+                                      ),
+                                      SizedBox(height: 4),
+                                      Text(
+                                        'Album Cover',
+                                        style: TextStyle(
+                                          color: Color(0xFF6B7280),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                           ),
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: titleController,
+                        enabled: !isSubmitting,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Title',
+                          hintText: 'My favorites',
+                        ),
+                        onSubmitted: (_) => submit(),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: descriptionController,
+                        enabled: !isSubmitting,
+                        maxLines: 3,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: const InputDecoration(
+                          labelText: 'Description',
+                          hintText: 'Optional',
+                        ),
+                      ),
+                      if (errorMessage != null) ...[
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            errorMessage!,
+                            style: const TextStyle(
+                              color: Color(0xFFB91C1C),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
                 actions: [
                   TextButton(
@@ -223,6 +287,7 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
     final descriptionController =
         TextEditingController(text: playlist.description);
     var isSubmitting = false;
+    File? pickedCover;
     String? errorMessage;
 
     bool? updated;
@@ -232,6 +297,20 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
         builder: (dialogContext) {
           return StatefulBuilder(
             builder: (context, setDialogState) {
+              Future<void> pickCover() async {
+                if (isSubmitting) return;
+                final picker = ImagePicker();
+                final picked = await picker.pickImage(
+                  source: ImageSource.gallery,
+                  maxWidth: 1200,
+                  maxHeight: 1200,
+                  imageQuality: 85,
+                );
+                if (picked != null) {
+                  setDialogState(() => pickedCover = File(picked.path));
+                }
+              }
+
               Future<void> submit() async {
                 final title = titleController.text.trim();
                 final description = descriptionController.text.trim();
@@ -242,10 +321,17 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
                   errorMessage = null;
                 });
 
+                String? uploadedCoverUrl;
+                if (pickedCover != null) {
+                  uploadedCoverUrl =
+                      await _musicService.uploadCoverImage(pickedCover!);
+                }
+
                 final result = await _musicService.updatePlaylist(
                   playlist.id,
                   title: title,
                   description: description,
+                  coverUrl: uploadedCoverUrl,
                 );
 
                 if (!dialogContext.mounted) return;
@@ -261,40 +347,85 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
 
               return AlertDialog(
                 title: const Text('Edit playlist'),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleController,
-                      enabled: !isSubmitting,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Title'),
-                      onSubmitted: (_) => submit(),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: descriptionController,
-                      enabled: !isSubmitting,
-                      maxLines: 3,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration:
-                          const InputDecoration(labelText: 'Description'),
-                    ),
-                    if (errorMessage != null) ...[
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          errorMessage!,
-                          style: const TextStyle(
-                            color: Color(0xFFB91C1C),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: pickCover,
+                        child: Container(
+                          width: 112,
+                          height: 112,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F4F6),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: const Color(0xFFE5E7EB)),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(17),
+                            child: pickedCover != null
+                                ? Image.file(pickedCover!, fit: BoxFit.cover)
+                                : (playlist.resolvedCoverUrl.isNotEmpty
+                                    ? CachedNetworkImage(
+                                        imageUrl: playlist.resolvedCoverUrl,
+                                        fit: BoxFit.cover,
+                                      )
+                                    : const Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.add_photo_alternate_outlined,
+                                            color: Color(0xFF6B7280),
+                                            size: 28,
+                                          ),
+                                          SizedBox(height: 4),
+                                          Text(
+                                            'Change Cover',
+                                            style: TextStyle(
+                                              color: Color(0xFF6B7280),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      )),
                           ),
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: titleController,
+                        enabled: !isSubmitting,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(labelText: 'Title'),
+                        onSubmitted: (_) => submit(),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: descriptionController,
+                        enabled: !isSubmitting,
+                        maxLines: 3,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration:
+                            const InputDecoration(labelText: 'Description'),
+                      ),
+                      if (errorMessage != null) ...[
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            errorMessage!,
+                            style: const TextStyle(
+                              color: Color(0xFFB91C1C),
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
                 actions: [
                   TextButton(

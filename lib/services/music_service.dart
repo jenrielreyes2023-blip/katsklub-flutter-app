@@ -181,6 +181,76 @@ class MusicService {
     return Playlist.fromJson(playlistJson);
   }
 
+  /// Uploads a cover image and returns its R2 URL (used before creating a
+  /// playlist or when editing).
+  Future<String?> uploadCoverImage(File imageFile) async {
+    final token = await _authService.getToken();
+    if (token == null || token.isEmpty) return null;
+
+    try {
+      final request = http.MultipartRequest(
+        'POST',
+        ApiConfig.uri('/api/playlists/upload-cover'),
+      );
+      request.headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      });
+      request.files.add(
+        await http.MultipartFile.fromPath('cover', imageFile.path),
+      );
+      final streamed = await _client.send(request);
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final url = decoded['coverUrl']?.toString().trim() ?? '';
+        return url.isEmpty ? null : url;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Uploads a cover image and directly attaches it to an existing playlist.
+  Future<String?> updatePlaylistCover({
+    required int playlistId,
+    required File imageFile,
+  }) async {
+    final token = await _authService.getToken();
+    if (token == null || token.isEmpty) return null;
+
+    try {
+      final request = http.MultipartRequest(
+        'POST',
+        ApiConfig.uri('/api/playlists/$playlistId/cover'),
+      );
+      request.headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      });
+      request.files.add(
+        await http.MultipartFile.fromPath('cover', imageFile.path),
+      );
+      final streamed = await _client.send(request);
+      final response = await http.Response.fromStream(streamed);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final url = decoded['coverUrl']?.toString().trim() ?? '';
+        return url.isEmpty ? null : url;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Deletes the given playlist. Returns `true` on success.
   Future<bool> deletePlaylist(int playlistId) async {
     return _authenticatedDeleteOk(ApiConfig.playlistPath(playlistId));

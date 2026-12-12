@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../screens/playlist_screen.dart';
+import '../screens/now_playing_screen.dart';
 import '../services/global_audio_player_service.dart';
 
 class GlobalAudioMiniPlayer extends StatefulWidget {
@@ -124,36 +124,19 @@ class _GlobalAudioMiniPlayerState extends State<GlobalAudioMiniPlayer>
     _autoCollapseTimer = null;
   }
 
-  Future<void> _openPlaylist(BuildContext context, int? playlistId) async {
-    if (playlistId == null) {
-      return;
-    }
+  Future<void> _openTrackDetails(
+    BuildContext context,
+    GlobalAudioPlayerService player,
+    GlobalAudioQueueItem track,
+  ) async {
     _cancelAutoCollapse();
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PlaylistScreen(playlistId: playlistId),
-      ),
-    );
+    await Navigator.of(context).push(NowPlayingScreen.route());
     if (!mounted) {
       return;
     }
     setState(() {
       _isExpanded = false;
     });
-  }
-
-  Future<void> _openTrackDetails(
-    BuildContext context,
-    GlobalAudioPlayerService player,
-    GlobalAudioQueueItem track,
-  ) async {
-    if (track.playlistId != null) {
-      _cancelAutoCollapse();
-      await _openPlaylist(context, track.playlistId);
-      return;
-    }
-    _scheduleAutoCollapse();
-    await player.togglePlaying();
   }
 
   @override
