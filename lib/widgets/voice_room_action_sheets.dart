@@ -61,74 +61,170 @@ class VoiceRoomActionSheets {
     );
   }
 
+  static const List<({String emoji, String label})> _quickSeatReactions = [
+    (emoji: '❤️', label: 'Love'),
+    (emoji: '👍', label: 'Like'),
+    (emoji: '😂', label: 'Haha'),
+    (emoji: '😮', label: 'Whoa'),
+    (emoji: '😢', label: 'Cry'),
+    (emoji: '🔥', label: 'Fire'),
+    (emoji: '👏', label: 'Clap'),
+    (emoji: '🎉', label: 'Party'),
+    (emoji: '✨', label: 'Sparkle'),
+    (emoji: '💯', label: '100'),
+    (emoji: '😍', label: 'Crush'),
+    (emoji: '🥰', label: 'Adore'),
+    (emoji: '😘', label: 'Kiss'),
+    (emoji: '😭', label: 'Sob'),
+    (emoji: '😡', label: 'Mad'),
+    (emoji: '🤯', label: 'Mind'),
+    (emoji: '🤔', label: 'Think'),
+    (emoji: '🙌', label: 'Yay'),
+    (emoji: '🙏', label: 'Please'),
+    (emoji: '💔', label: 'Broken'),
+    (emoji: '😎', label: 'Cool'),
+    (emoji: '🥳', label: 'Bday'),
+    (emoji: '🤣', label: 'ROFL'),
+    (emoji: '🥺', label: 'Plead'),
+    (emoji: '😱', label: 'Shock'),
+    (emoji: '🤩', label: 'Starry'),
+    (emoji: '😴', label: 'Sleepy'),
+    (emoji: '🤡', label: 'Clown'),
+    (emoji: '💀', label: 'Dead'),
+    (emoji: '👻', label: 'Ghost'),
+    (emoji: '👀', label: 'Eyes'),
+    (emoji: '💪', label: 'Strong'),
+    (emoji: '🌹', label: 'Rose'),
+    (emoji: '⚡', label: 'Zap'),
+    (emoji: '👑', label: 'King'),
+  ];
+
   static void showQuickEmoji(BuildContext context) {
-    const emojis = [
-      '❤️', '👍', '😂', '😮', '😢', '🔥',
-      '👏', '🎉', '✨', '💯', '😍', '🤩',
-    ];
-    KatsBottomSheet.showCustom(
-      context,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.only(left: 4.w, bottom: 10.h),
-            child: Text(
-              'Quick Reactions',
-              style: TextStyle(
-                fontFamily: 'SF Pro Rounded',
-                color: Colors.white,
-                fontSize: 14.sp,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.2,
+    showGeneralDialog<void>(
+      context: context,
+      useRootNavigator: false,
+      barrierDismissible: true,
+      barrierLabel: 'VoiceRoomQuickReactionsSheet',
+      barrierColor: Colors.transparent,
+      transitionDuration: Duration.zero,
+      pageBuilder: (dialogContext, __, ___) {
+        final bottomPad = MediaQuery.paddingOf(dialogContext).bottom;
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: double.infinity,
+              padding: EdgeInsets.only(
+                left: 10.w,
+                right: 10.w,
+                top: 8.h,
+                bottom: bottomPad + 12.h,
               ),
-            ),
-          ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14.r),
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: Color(0xFF1E1E20),
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
-                child: Center(
-                  child: Wrap(
-                    spacing: 12.w,
-                    runSpacing: 12.h,
-                    children: emojis.map((e) {
-                      return GestureDetector(
-                        onTap: () {
-                          Navigator.pop(context);
-                          VoiceRoomController().sendSeatReaction(e);
-                        },
-                        child: Container(
-                          width: 44.r,
-                          height: 44.r,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(22.r),
-                            border: Border.all(
-                              color: const Color(0xFF2C2C2E),
-                              width: 0.5,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            e,
-                            style: TextStyle(fontSize: 22.sp),
-                          ),
-                        ),
-                      );
-                    }).toList(),
+              decoration: BoxDecoration(
+                color: const Color(0xFF121216),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+                border: Border(
+                  top: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    width: 0.7,
                   ),
                 ),
               ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 34.w,
+                      height: 3.5.h,
+                      margin: EdgeInsets.only(bottom: 8.h),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(left: 4.w, bottom: 8.h),
+                    child: Text(
+                      'Quick Reactions',
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: Colors.white,
+                        fontSize: 13.5.sp,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    height: 232.h,
+                    child: GridView.builder(
+                      padding: EdgeInsets.only(bottom: 6.h),
+                      physics: const BouncingScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 6,
+                        mainAxisSpacing: 8.h,
+                        crossAxisSpacing: 6.w,
+                        childAspectRatio: 0.82,
+                      ),
+                      itemCount: _quickSeatReactions.length,
+                      itemBuilder: (context, index) {
+                        final item = _quickSeatReactions[index];
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            Navigator.of(dialogContext).pop();
+                            VoiceRoomController().sendSeatReaction(item.emoji);
+                          },
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.05),
+                              borderRadius: BorderRadius.circular(12.r),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.06),
+                                width: 0.6,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  item.emoji,
+                                  style: TextStyle(
+                                    fontSize: 22.sp,
+                                    height: 1.1,
+                                  ),
+                                ),
+                                SizedBox(height: 3.h),
+                                Text(
+                                  item.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: Colors.white.withValues(alpha: 0.72),
+                                    fontSize: 9.sp,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.05,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
