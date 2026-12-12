@@ -73,6 +73,7 @@ class YouTubePlayerScreen extends StatefulWidget {
     this.author,
     this.thumbnail,
     this.streamUrl,
+    this.forceWebPlayer = false,
     super.key,
   });
 
@@ -81,6 +82,7 @@ class YouTubePlayerScreen extends StatefulWidget {
   final String? author;
   final String? thumbnail;
   final String? streamUrl;
+  final bool forceWebPlayer;
 
   static Route<void> route({
     required String videoId,
@@ -88,6 +90,7 @@ class YouTubePlayerScreen extends StatefulWidget {
     String? author,
     String? thumbnail,
     String? streamUrl,
+    bool forceWebPlayer = false,
   }) {
     return MaterialPageRoute<void>(
       builder: (_) => YouTubePlayerScreen(
@@ -96,6 +99,7 @@ class YouTubePlayerScreen extends StatefulWidget {
         author: author,
         thumbnail: thumbnail,
         streamUrl: streamUrl,
+        forceWebPlayer: forceWebPlayer,
       ),
     );
   }
@@ -126,22 +130,42 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
   }
 
   Future<void> _startPlayback({Duration? startAt}) async {
-    final stream = widget.streamUrl?.trim();
-    if (stream != null && stream.isNotEmpty) {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-        _useWebviewFallback = false;
-      });
-      try {
-        await _initializeChewiePlayer(stream, startAt: startAt);
-        return;
-      } catch (_) {}
+    if (widget.forceWebPlayer) {
+      _initCleanMobileWebPlayer(startAt: startAt);
+      return;
     }
 
-    // Launch the official clean mobile YouTube web player immediately
-    // (no wait on broken direct stream scrapers or 404 backend endpoints)
-    _initCleanMobileWebPlayer(startAt: startAt);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _useWebviewFallback = false;
+    });
+
+    try {
+      String? stream = widget.streamUrl?.trim();
+      if (stream == null || stream.isEmpty) {
+        final extracted = await extractYoutubeMuxedStreamsBackground(
+          widget.videoId,
+          timeout: const Duration(seconds: 10),
+        );
+        if (mounted && extracted.streams.isNotEmpty) {
+          setState(() {
+            _availableNativeStreams = extracted.streams;
+          });
+        }
+        stream = extracted.bestUrl;
+      }
+
+      if (stream != null && stream.isNotEmpty) {
+        await _initializeChewiePlayer(stream, startAt: startAt);
+        return;
+      }
+    } catch (_) {}
+
+    // Last-resort fallback inside YouTubePlayerScreen if native extraction fails
+    if (mounted) {
+      _initCleanMobileWebPlayer(startAt: startAt);
+    }
   }
 
   Future<void> _initializeChewiePlayer(String url, {Duration? startAt}) async {
@@ -150,10 +174,6 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
 
       final controller = VideoPlayerController.networkUrl(
         Uri.parse(url),
-        httpHeaders: {
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        },
       );
 
       await controller.initialize();
@@ -676,10 +696,6 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
 
       final controller = VideoPlayerController.networkUrl(
         Uri.parse(newUrl),
-        httpHeaders: {
-          'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        },
       );
       await controller.initialize();
       await controller.seekTo(currentPos);

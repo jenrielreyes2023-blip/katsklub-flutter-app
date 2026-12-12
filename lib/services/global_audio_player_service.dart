@@ -123,6 +123,9 @@ class GlobalAudioPlayerService extends ChangeNotifier {
   Duration get currentTime => _currentTime;
   Duration get duration => _duration;
   bool get playing => _playing;
+  bool get isBuffering =>
+      _processingState == ProcessingState.loading ||
+      _processingState == ProcessingState.buffering;
   bool get hidden => _hidden;
   bool get hasTrack => currentTrack != null;
   bool get hasPrevious => _currentIndex > 0;

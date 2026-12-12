@@ -730,7 +730,10 @@ class _PostCardState extends State<PostCard> {
     _showMessage('Link copied.');
   }
 
-  Future<void> _openLinkPreview({String? streamUrl}) async {
+  Future<void> _openLinkPreview({
+    String? streamUrl,
+    bool forceWebPlayer = false,
+  }) async {
     final preview = _post.resolvedLinkPreview;
     if (preview == null) {
       return;
@@ -750,6 +753,7 @@ class _PostCardState extends State<PostCard> {
             videoId: ytId,
             title: preview.title,
             streamUrl: streamUrl,
+            forceWebPlayer: forceWebPlayer,
           ),
         ),
       );
@@ -1337,8 +1341,13 @@ class _PostCardState extends State<PostCard> {
                         YouTubePreviewCard(
                           preview: _post.resolvedLinkPreview!,
                           videoId: _post.youtubeVideoId.trim(),
-                          onTap: ({streamUrl}) =>
-                              _openLinkPreview(streamUrl: streamUrl),
+                          author: _post.authorFullName.trim().isNotEmpty
+                              ? _post.authorFullName.trim()
+                              : _post.authorUsername.trim(),
+                          onOpenWebFallback: ({streamUrl}) => _openLinkPreview(
+                            streamUrl: streamUrl,
+                            forceWebPlayer: true,
+                          ),
                           onTapDown: _markInteractiveSurfaceTap,
                         )
                       else

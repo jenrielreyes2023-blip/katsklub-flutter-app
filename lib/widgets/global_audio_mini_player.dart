@@ -18,7 +18,8 @@ class _GlobalAudioMiniPlayerState extends State<GlobalAudioMiniPlayer>
     with SingleTickerProviderStateMixin {
   static const double _discSize = 52;
   static const double _collapsedVisibleWidth = _discSize / 2;
-  static const double _expandedPanelWidth = 144;
+  static const double _expandedPanelWidth = 216;
+  static const double _expandedHeight = 62;
   static const double _expandedGap = 8;
   static const double _expandedInset = 12;
   static const double _topInset = 20;
@@ -140,17 +141,18 @@ class _GlobalAudioMiniPlayerState extends State<GlobalAudioMiniPlayer>
     });
   }
 
-  Future<void> _openTrackDetails(BuildContext context, GlobalAudioQueueItem track) async {
-    _cancelAutoCollapse();
+  Future<void> _openTrackDetails(
+    BuildContext context,
+    GlobalAudioPlayerService player,
+    GlobalAudioQueueItem track,
+  ) async {
     if (track.playlistId != null) {
+      _cancelAutoCollapse();
       await _openPlaylist(context, track.playlistId);
-    }
-    if (!mounted) {
       return;
     }
-    setState(() {
-      _isExpanded = false;
-    });
+    _scheduleAutoCollapse();
+    await player.togglePlaying();
   }
 
   @override
@@ -185,6 +187,7 @@ class _GlobalAudioMiniPlayerState extends State<GlobalAudioMiniPlayer>
           top: top,
           left: left,
           child: GestureDetector(
+            key: const Key('mini_player_disc_gesture'),
             behavior: HitTestBehavior.opaque,
             onTap: () {
               if (!_isExpanded) {
@@ -194,8 +197,8 @@ class _GlobalAudioMiniPlayerState extends State<GlobalAudioMiniPlayer>
                 _scheduleAutoCollapse();
                 return;
               }
-              _cancelAutoCollapse();
-              unawaited(_openPlaylist(context, track.playlistId));
+              _scheduleAutoCollapse();
+              unawaited(player.togglePlaying());
             },
             onPanStart: (_) {
               _cancelAutoCollapse();
@@ -231,10 +234,12 @@ class _GlobalAudioMiniPlayerState extends State<GlobalAudioMiniPlayer>
               });
             },
             onPanCancel: () {
+              if (!_isDragging) {
+                return;
+              }
               _cancelAutoCollapse();
               setState(() {
                 _isDragging = false;
-                _isExpanded = false;
                 _dragLeft = null;
               });
             },
@@ -244,12 +249,37 @@ class _GlobalAudioMiniPlayerState extends State<GlobalAudioMiniPlayer>
               title: track.title,
               artist: track.artist,
               playing: player.playing,
+              progress: player.progress,
+              hasPrevious: player.hasPrevious,
+              hasNext: player.hasNext,
               isExpanded: _isExpanded,
               isDockedLeft: _isDockedLeft,
               canOpen: track.playlistId != null || track.source == 'youtube',
               onOpen: () {
+                unawaited(_openTrackDetails(context, player, track));
+              },
+              onTogglePlaying: () {
+                _scheduleAutoCollapse();
+                unawaited(player.togglePlaying());
+              },
+              onPrevious: player.hasPrevious
+                  ? () {
+                      _scheduleAutoCollapse();
+                      unawaited(player.playRelative(-1));
+                    }
+                  : null,
+              onNext: player.hasNext
+                  ? () {
+                      _scheduleAutoCollapse();
+                      unawaited(player.playRelative(1));
+                    }
+                  : null,
+              onClose: () {
                 _cancelAutoCollapse();
-                unawaited(_openTrackDetails(context, track));
+                setState(() {
+                  _isExpanded = false;
+                });
+                unawaited(player.clearPlayer());
               },
             ),
           ),
@@ -266,10 +296,17 @@ class _DiscBody extends StatelessWidget {
     required this.title,
     required this.artist,
     required this.playing,
+    required this.progress,
+    required this.hasPrevious,
+    required this.hasNext,
     required this.isExpanded,
     required this.isDockedLeft,
     required this.canOpen,
     required this.onOpen,
+    required this.onTogglePlaying,
+    required this.onClose,
+    this.onPrevious,
+    this.onNext,
   });
 
   final Animation<double> rotation;
@@ -277,79 +314,128 @@ class _DiscBody extends StatelessWidget {
   final String title;
   final String artist;
   final bool playing;
+  final double progress;
+  final bool hasPrevious;
+  final bool hasNext;
   final bool isExpanded;
   final bool isDockedLeft;
   final bool canOpen;
   final VoidCallback onOpen;
+  final VoidCallback onTogglePlaying;
+  final VoidCallback onClose;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
 
   @override
   Widget build(BuildContext context) {
     final safeTitle = title.trim().isEmpty ? 'Audio track' : title.trim();
     final safeArtist = artist.trim();
-    final alignment =
-        isDockedLeft ? Alignment.centerRight : Alignment.centerLeft;
 
     final panel = isExpanded
         ? Material(
             color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: canOpen ? onOpen : null,
-              child: Container(
-                width: _GlobalAudioMiniPlayerState._expandedPanelWidth,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.86),
-                  borderRadius: BorderRadius.circular(14),
+            child: Container(
+              width: _GlobalAudioMiniPlayerState._expandedPanelWidth,
+              height: _GlobalAudioMiniPlayerState._expandedHeight,
+              padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  width: 0.8,
                 ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: isDockedLeft
-                      ? CrossAxisAlignment.start
-                      : CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      safeTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign:
-                          isDockedLeft ? TextAlign.left : TextAlign.right,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: canOpen ? onOpen : null,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  safeTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.15,
+                                  ),
+                                ),
+                                if (safeArtist.isNotEmpty) ...[
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    safeArtist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xCCFFFFFF),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w500,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        if (hasPrevious && onPrevious != null)
+                          _MiniControlButton(
+                            key: const Key('mini_player_prev'),
+                            icon: Icons.skip_previous_rounded,
+                            tooltip: 'Previous',
+                            onTap: onPrevious!,
+                          ),
+                        _MiniControlButton(
+                          key: const Key('mini_player_play_pause'),
+                          icon: playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          tooltip: playing ? 'Pause' : 'Play',
+                          emphasized: true,
+                          onTap: onTogglePlaying,
+                        ),
+                        if (hasNext && onNext != null)
+                          _MiniControlButton(
+                            key: const Key('mini_player_next'),
+                            icon: Icons.skip_next_rounded,
+                            tooltip: 'Next',
+                            onTap: onNext!,
+                          ),
+                        _MiniControlButton(
+                          key: const Key('mini_player_close'),
+                          icon: Icons.close_rounded,
+                          tooltip: 'Stop',
+                          onTap: onClose,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: progress.clamp(0.0, 1.0),
+                      minHeight: 2.5,
+                      backgroundColor: Colors.white.withValues(alpha: 0.2),
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        Color(0xFFEF4444),
                       ),
                     ),
-                    if (safeArtist.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        safeArtist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign:
-                            isDockedLeft ? TextAlign.left : TextAlign.right,
-                        style: const TextStyle(
-                          color: Color(0xCCFFFFFF),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Align(
-                      alignment: alignment,
-                      child: Text(
-                        canOpen ? 'Tap to open player' : 'Player unavailable',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.76),
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           )
@@ -449,15 +535,10 @@ class _DiscBody extends StatelessWidget {
       ],
     );
 
-    return AnimatedContainer(
+    return AnimatedSize(
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeOutCubic,
-      width: isExpanded
-          ? _GlobalAudioMiniPlayerState._discSize +
-              _GlobalAudioMiniPlayerState._expandedGap +
-              _GlobalAudioMiniPlayerState._expandedPanelWidth
-          : _GlobalAudioMiniPlayerState._discSize,
-      height: _GlobalAudioMiniPlayerState._discSize,
+      alignment: isDockedLeft ? Alignment.centerLeft : Alignment.centerRight,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: isDockedLeft
@@ -479,6 +560,49 @@ class _DiscBody extends StatelessWidget {
                 ],
                 disc,
               ],
+      ),
+    );
+  }
+}
+
+class _MiniControlButton extends StatelessWidget {
+  const _MiniControlButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.emphasized = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool emphasized;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 28,
+          height: 28,
+          margin: const EdgeInsets.only(left: 3),
+          decoration: BoxDecoration(
+            color: emphasized
+                ? const Color(0xFFDC2626)
+                : Colors.white.withValues(alpha: 0.14),
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            icon,
+            size: 16,
+            color: Colors.white,
+          ),
+        ),
       ),
     );
   }

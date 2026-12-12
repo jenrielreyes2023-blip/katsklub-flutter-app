@@ -8,12 +8,256 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 
 import '../config/api_config.dart';
 
+/// Apple Vision Pro InnerTube client (mirrors yt-dlp `_DEFAULT_JSLESS_CLIENTS`).
+/// Serves audio & HLS streams without PO tokens or JavaScript cipher solving.
+const yte.YoutubeApiClient youtubeVisionOsClient = yte.YoutubeApiClient(
+  {
+    'context': {
+      'client': {
+        'clientName': 'VISIONOS',
+        'clientVersion': '1.02',
+        'deviceMake': 'Apple',
+        'deviceModel': 'RealityDevice17,1',
+        'userAgent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 '
+            '(KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+        'osName': 'visionOS',
+        'osVersion': '26.5.23O471',
+        'hl': 'en',
+        'timeZone': 'UTC',
+        'utcOffsetMinutes': 0,
+      },
+    },
+  },
+  'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+);
+
+/// iOS Producer InnerTube client (mirrors yt-dlp `ios_producer`).
+/// Works without PO tokens or JS solver, supports "Made for kids" videos, and
+/// returns clean H.264/AAC (mp4a itag 140) streams ideal for ExoPlayer/just_audio.
+const yte.YoutubeApiClient youtubeIosProducerClient = yte.YoutubeApiClient(
+  {
+    'context': {
+      'client': {
+        'clientName': 'IOS_PRODUCER',
+        'clientVersion': '0.147.945',
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'userAgent':
+            'com.google.ios.youtubeproducer/0.147.945 '
+            '(iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+        'osName': 'iPhone',
+        'osVersion': '18.3.2.22D82',
+        'hl': 'en',
+        'timeZone': 'UTC',
+        'utcOffsetMinutes': 0,
+      },
+    },
+  },
+  'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+);
+
+const List<yte.YoutubeApiClient> _preferredAudioClients = [
+  youtubeVisionOsClient,
+  youtubeIosProducerClient,
+  yte.YoutubeApiClient.androidSdkless,
+  yte.YoutubeApiClient.androidVr,
+];
+
+const List<yte.YoutubeApiClient> _preferredMuxedClients = [
+  yte.YoutubeApiClient.androidSdkless,
+  yte.YoutubeApiClient.androidVr,
+];
+
+String? _pickBestAudioUrlFromManifest(yte.StreamManifest manifest) {
+  if (manifest.audioOnly.isNotEmpty) {
+    final mp4Audio = manifest.audioOnly
+        .where(
+          (a) =>
+              a.container.name.toLowerCase() == 'mp4' ||
+              a.audioCodec.toLowerCase().contains('mp4a'),
+        )
+        .toList();
+    if (mp4Audio.isNotEmpty) {
+      mp4Audio.sort(
+        (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+      );
+      final bestMp4 = mp4Audio.first.url.toString();
+      if (bestMp4.isNotEmpty) return bestMp4;
+    }
+
+    final bestAny = manifest.audioOnly.withHighestBitrate().url.toString();
+    if (bestAny.isNotEmpty) return bestAny;
+  }
+
+  if (manifest.muxed.isNotEmpty) {
+    final muxedUrl = manifest.muxed.withHighestBitrate().url.toString();
+    if (muxedUrl.isNotEmpty) return muxedUrl;
+  }
+
+  final hlsAudio = manifest.streams.whereType<yte.HlsAudioStreamInfo>().toList();
+  if (hlsAudio.isNotEmpty) {
+    hlsAudio.sort(
+      (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+    );
+    final bestHls = hlsAudio.first.url.toString();
+    if (bestHls.isNotEmpty) return bestHls;
+  }
+
+  return null;
+}
+
+/// Direct InnerTube player fallback run inside the background isolate.
+/// Handles the case where `youtube_explode_dart`'s `getManifest` rejects a client
+/// because `streams.first` (often a video-only stream) returned 403 even though
+/// the audio stream (e.g. itag 140 MP4/AAC) is directly playable.
+Future<String?> _extractDirectInnertubeAudioUrl(
+  String videoId,
+  http.Client client,
+) async {
+  final endpoint = Uri.parse(
+    'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+  );
+
+  for (final apiClient in const [youtubeVisionOsClient, youtubeIosProducerClient]) {
+    try {
+      final clientMap =
+          (apiClient.payload['context'] as Map<String, dynamic>)['client']
+              as Map<String, dynamic>;
+      final body = jsonEncode({
+        'videoId': videoId,
+        'context': {'client': clientMap},
+        'contentCheckOk': true,
+        'racyCheckOk': true,
+      });
+
+      final response = await client
+          .post(
+            endpoint,
+            headers: const {'Content-Type': 'application/json'},
+            body: body,
+          )
+          .timeout(const Duration(seconds: 4));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        continue;
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) continue;
+
+      final playability = decoded['playabilityStatus'];
+      if (playability is Map<String, dynamic>) {
+        final status = playability['status']?.toString().toUpperCase() ?? '';
+        if (status.isNotEmpty && status != 'OK') continue;
+      }
+
+      final streamingData = decoded['streamingData'];
+      if (streamingData is! Map<String, dynamic>) continue;
+
+      final adaptive = (streamingData['adaptiveFormats'] as List?) ?? const [];
+      final formats = (streamingData['formats'] as List?) ?? const [];
+
+      final mp4Audio = <Map<String, dynamic>>[];
+      final otherAudio = <Map<String, dynamic>>[];
+      for (final raw in adaptive) {
+        if (raw is! Map<String, dynamic>) continue;
+        final url = raw['url']?.toString() ?? '';
+        if (url.isEmpty) continue;
+        final mime = raw['mimeType']?.toString().toLowerCase() ?? '';
+        if (!mime.startsWith('audio/')) continue;
+        if (mime.contains('audio/mp4') || mime.contains('mp4a')) {
+          mp4Audio.add(raw);
+        } else {
+          otherAudio.add(raw);
+        }
+      }
+
+      int bitrateOf(Map<String, dynamic> f) {
+        final b = f['bitrate'] ?? f['averageBitrate'];
+        return b is int ? b : int.tryParse(b?.toString() ?? '') ?? 0;
+      }
+
+      mp4Audio.sort((a, b) => bitrateOf(b).compareTo(bitrateOf(a)));
+      otherAudio.sort((a, b) => bitrateOf(b).compareTo(bitrateOf(a)));
+
+      final candidates = <String>[
+        ...mp4Audio.map((f) => f['url'].toString()),
+        ...otherAudio.map((f) => f['url'].toString()),
+        ...formats
+            .whereType<Map<String, dynamic>>()
+            .map((f) => f['url']?.toString() ?? '')
+            .where((u) => u.isNotEmpty),
+      ];
+
+      final hlsUrl = streamingData['hlsManifestUrl']?.toString() ?? '';
+      if (hlsUrl.isNotEmpty) {
+        candidates.add(hlsUrl);
+      }
+
+      for (final candidate in candidates.take(3)) {
+        try {
+          final probe = await client
+              .get(
+                Uri.parse(candidate),
+                headers: const {'Range': 'bytes=0-0'},
+              )
+              .timeout(const Duration(seconds: 3));
+          if (probe.statusCode == 200 || probe.statusCode == 206) {
+            return candidate;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  return null;
+}
+
+Future<String?> _extractDirectInnertubeHlsUrl(
+  String videoId,
+  http.Client client,
+) async {
+  final endpoint = Uri.parse(
+    'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+  );
+
+  for (final apiClient in const [youtubeVisionOsClient, youtubeIosProducerClient]) {
+    try {
+      final clientMap =
+          (apiClient.payload['context'] as Map<String, dynamic>)['client']
+              as Map<String, dynamic>;
+      final response = await client
+          .post(
+            endpoint,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'videoId': videoId,
+              'context': {'client': clientMap},
+              'contentCheckOk': true,
+              'racyCheckOk': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 4));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) continue;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) continue;
+      final streamingData = decoded['streamingData'];
+      if (streamingData is! Map<String, dynamic>) continue;
+      final hls = streamingData['hlsManifestUrl']?.toString() ?? '';
+      if (hls.isNotEmpty) return hls;
+    } catch (_) {}
+  }
+  return null;
+}
+
 /// Top-level worker isolate helpers so heavy YouTube HTML/JS/cipher parsing
 /// NEVER blocks Flutter's main UI thread or causes animation/scroll stutter.
 Future<({String? bestUrl, Map<String, String> streams})>
     extractYoutubeMuxedStreamsBackground(
   String videoId, {
-  Duration timeout = const Duration(seconds: 7),
+  Duration timeout = const Duration(seconds: 10),
 }) async {
   final cleanId = videoId.trim();
   if (cleanId.isEmpty) {
@@ -22,27 +266,43 @@ Future<({String? bestUrl, Map<String, String> streams})>
   try {
     return await Isolate.run(() async {
       final yt = yte.YoutubeExplode();
+      final client = http.Client();
       try {
-        final manifest = await yt.videos.streamsClient.getManifest(
-          cleanId,
-          requireWatchPage: false,
-        );
-        final streams = <String, String>{};
-        for (final s in manifest.muxed) {
-          streams[s.qualityLabel.toLowerCase()] = s.url.toString();
+        for (final apiClient in _preferredMuxedClients) {
+          try {
+            final manifest = await yt.videos.streamsClient.getManifest(
+              cleanId,
+              ytClients: [apiClient],
+              requireWatchPage: false,
+            );
+            final streams = <String, String>{};
+            for (final s in manifest.muxed) {
+              streams[s.qualityLabel.toLowerCase()] = s.url.toString();
+            }
+            if (manifest.muxed.isNotEmpty) {
+              final best = manifest.muxed.withHighestBitrate().url.toString();
+              if (best.isNotEmpty) {
+                return (bestUrl: best, streams: streams);
+              }
+            }
+          } catch (_) {}
         }
-        if (manifest.muxed.isEmpty) {
-          return (bestUrl: null, streams: streams);
+
+        // Fallback to HLS master manifest (video+audio) from VISIONOS / IOS_PRODUCER
+        final hlsUrl = await _extractDirectInnertubeHlsUrl(cleanId, client);
+        if (hlsUrl != null && hlsUrl.isNotEmpty) {
+          return (
+            bestUrl: hlsUrl,
+            streams: <String, String>{'auto': hlsUrl},
+          );
         }
-        final best = manifest.muxed.withHighestBitrate().url.toString();
-        return (
-          bestUrl: best.isNotEmpty ? best : null,
-          streams: streams,
-        );
+
+        return (bestUrl: null, streams: const <String, String>{});
       } catch (_) {
         return (bestUrl: null, streams: const <String, String>{});
       } finally {
         yt.close();
+        client.close();
       }
     }).timeout(
       timeout,
@@ -55,31 +315,40 @@ Future<({String? bestUrl, Map<String, String> streams})>
 
 Future<String?> extractYoutubeAudioUrlBackground(
   String videoId, {
-  Duration timeout = const Duration(seconds: 7),
+  Duration timeout = const Duration(seconds: 10),
 }) async {
   final cleanId = videoId.trim();
   if (cleanId.isEmpty) return null;
   try {
     return await Isolate.run(() async {
       final yt = yte.YoutubeExplode();
+      final client = http.Client();
       try {
-        final manifest = await yt.videos.streamsClient.getManifest(
-          cleanId,
-          requireWatchPage: false,
-        );
-        if (manifest.audioOnly.isNotEmpty) {
-          final audioUrl = manifest.audioOnly.withHighestBitrate().url.toString();
-          if (audioUrl.isNotEmpty) return audioUrl;
+        // 1. Try youtube_explode_dart with PO-token-free clients first
+        for (final apiClient in _preferredAudioClients) {
+          try {
+            final manifest = await yt.videos.streamsClient.getManifest(
+              cleanId,
+              ytClients: [apiClient],
+              requireWatchPage: false,
+            );
+            final url = _pickBestAudioUrlFromManifest(manifest);
+            if (url != null && url.isNotEmpty) {
+              return url;
+            }
+          } catch (_) {
+            // Try next client
+          }
         }
-        if (manifest.muxed.isNotEmpty) {
-          final muxedUrl = manifest.muxed.withHighestBitrate().url.toString();
-          if (muxedUrl.isNotEmpty) return muxedUrl;
-        }
-        return null;
+
+        // 2. Direct InnerTube player fallback (verifies chosen audio URL directly
+        //    so a 403 on an unused video-only stream never blocks audio playback)
+        return await _extractDirectInnertubeAudioUrl(cleanId, client);
       } catch (_) {
         return null;
       } finally {
         yt.close();
+        client.close();
       }
     }).timeout(timeout, onTimeout: () => null);
   } catch (_) {
@@ -340,48 +609,12 @@ class YouTubeService {
     return null;
   }
 
-  /// Retrieves direct audio stream URL (M4A / AAC / MP4) for music listening.
+  /// Retrieves direct audio stream URL (M4A / AAC / MP4) strictly on-device
+  /// in a background isolate. Never depends on VPS extraction (bot-blocked).
   Future<String?> getAudioStreamUrl(String videoId) async {
     final trimmed = videoId.trim();
     if (trimmed.isEmpty) return null;
-
-    // 1. Try client-side extraction in a background isolate (off the UI thread)
-    final extracted = await extractYoutubeAudioUrlBackground(trimmed);
-    if (extracted != null && extracted.isNotEmpty) {
-      return extracted;
-    }
-
-    // 2. Fallback to backend API (youtubei.js)
-    final uri = Uri.parse('$baseUrl${ApiConfig.youtubeAudioPath(trimmed)}');
-    try {
-      final response = await _client
-          .get(uri, headers: {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 5));
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic>) {
-          final url = decoded['audioUrl'] as String? ?? decoded['streamUrl'] as String? ?? decoded['url'] as String?;
-          if (url != null && url.isNotEmpty) return url;
-        }
-      }
-    } catch (_) {}
-
-    // 3. Last fallback: backend stream endpoint
-    try {
-      final streamUri = Uri.parse('$baseUrl${ApiConfig.youtubeStreamPath(trimmed)}');
-      final response = await _client
-          .get(streamUri, headers: {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 5));
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final decoded = jsonDecode(response.body);
-        if (decoded is Map<String, dynamic>) {
-          final url = decoded['url'] as String? ?? decoded['streamUrl'] as String?;
-          if (url != null && url.isNotEmpty) return url;
-        }
-      }
-    } catch (_) {}
-
-    return null;
+    return extractYoutubeAudioUrlBackground(trimmed);
   }
 
   /// Downloads or retrieves cached audio track for [videoId].
@@ -402,32 +635,52 @@ class YouTubeService {
         return Uri.file(cacheFile.path).toString();
       }
 
-      // 2. Fetch stream manifest via youtube_explode_dart (with proper cleanup)
+      // 2. Fetch stream manifest via youtube_explode_dart (with PO-token-free clients)
       final yt = yte.YoutubeExplode();
       try {
-        final manifest = await yt.videos.streamsClient.getManifest(
-          cleanId,
-          requireWatchPage: false,
-        );
+        yte.StreamManifest? manifest;
+        for (final apiClient in _preferredAudioClients) {
+          try {
+            manifest = await yt.videos.streamsClient.getManifest(
+              cleanId,
+              ytClients: [apiClient],
+              requireWatchPage: false,
+            );
+            if (manifest.audioOnly.isNotEmpty) break;
+          } catch (_) {}
+        }
 
-        // AAC (m4a, itag 140) or Opus (webm, itag 251) - both work with just_audio/ExoPlayer
-        final streamInfo = manifest.audioOnly.withHighestBitrate();
+        if (manifest != null && manifest.audioOnly.isNotEmpty) {
+          final mp4Streams = manifest.audioOnly
+              .where(
+                (a) =>
+                    a.container.name.toLowerCase() == 'mp4' ||
+                    a.audioCodec.toLowerCase().contains('mp4a'),
+              )
+              .toList();
+          mp4Streams.sort(
+            (a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond),
+          );
+          final streamInfo = mp4Streams.isNotEmpty
+              ? mp4Streams.first
+              : manifest.audioOnly.withHighestBitrate();
 
-        final totalBytes = streamInfo.size.totalBytes;
-        final tempSink = cacheFile.openWrite();
-        int received = 0;
+          final totalBytes = streamInfo.size.totalBytes;
+          final tempSink = cacheFile.openWrite();
+          int received = 0;
 
-        try {
-          final stream = yt.videos.streamsClient.get(streamInfo);
-          await for (final chunk in stream) {
-            tempSink.add(chunk);
-            received += chunk.length;
-            if (totalBytes > 0 && onProgress != null) {
-              onProgress(received / totalBytes);
+          try {
+            final stream = yt.videos.streamsClient.get(streamInfo);
+            await for (final chunk in stream) {
+              tempSink.add(chunk);
+              received += chunk.length;
+              if (totalBytes > 0 && onProgress != null) {
+                onProgress(received / totalBytes);
+              }
             }
+          } finally {
+            await tempSink.close();
           }
-        } finally {
-          await tempSink.close();
         }
       } finally {
         yt.close();
@@ -438,7 +691,7 @@ class YouTubeService {
       }
     } catch (_) {}
 
-    // 3. Fallback to direct streaming URL
+    // 3. Fallback to direct device-side streaming URL
     return getAudioStreamUrl(cleanId);
   }
 }

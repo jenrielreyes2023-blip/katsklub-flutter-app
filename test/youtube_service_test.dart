@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:katsklub_flutter/services/youtube_service.dart';
 
 void main() {
@@ -28,18 +29,27 @@ void main() {
     });
   });
 
-  group('YouTubeService Live Backend Test', () {
-    test('searches and extracts stream URL successfully from local backend', () async {
+  group('YouTubeService On-Device Extraction & Search', () {
+    test('extracts playable audio stream on-device in background isolate', () async {
+      final audioUrl = await extractYoutubeAudioUrlBackground('dQw4w9WgXcQ');
+      expect(audioUrl, isNotNull);
+      expect(audioUrl, startsWith('https://'));
+
+      final resp = await http.get(
+        Uri.parse(audioUrl!),
+        headers: const {'Range': 'bytes=0-16383'},
+      );
+      expect(resp.statusCode, anyOf(equals(200), equals(206)));
+      expect(resp.bodyBytes.length, greaterThan(1024));
+    });
+
+    test('searches videos via local backend with client fallback intact', () async {
       final service = YouTubeService(baseUrl: 'http://localhost:5000');
 
       final results = await service.searchVideos('flutter');
       expect(results, isNotEmpty);
       expect(results.first.id, isNotEmpty);
       expect(results.first.title, isNotEmpty);
-
-      final streamUrl = await service.getStreamUrl('dQw4w9WgXcQ');
-      expect(streamUrl, isNotNull);
-      expect(streamUrl, startsWith('https://'));
     });
   });
 }
