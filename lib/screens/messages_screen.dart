@@ -9770,7 +9770,8 @@ class _MessengerOverlayContentState extends State<_MessengerOverlayContent>
                         return _EmojiReactionButton(
                           emoji: emoji,
                           isSelected: isSelected,
-                          size: 28,
+                          size: 26,
+                          animated: false,
                           onTap: () {
                             HapticFeedback.lightImpact();
                             _dismissWithAction(() {
@@ -9888,12 +9889,14 @@ class _EmojiReactionButton extends StatefulWidget {
     required this.isSelected,
     required this.onTap,
     this.size = 28.0,
+    this.animated = true,
   });
 
   final String emoji;
   final bool isSelected;
   final VoidCallback onTap;
   final double size;
+  final bool animated;
 
   @override
   State<_EmojiReactionButton> createState() => _EmojiReactionButtonState();
@@ -9923,10 +9926,25 @@ class _EmojiReactionButtonState extends State<_EmojiReactionButton> {
                 : Colors.transparent,
             shape: BoxShape.circle,
           ),
-          child: AnimatedEmojiGlyph(
-            emoji: widget.emoji,
-            size: widget.size,
-          ),
+          child: widget.animated
+              ? AnimatedEmojiGlyph(
+                  emoji: widget.emoji,
+                  size: widget.size,
+                )
+              : SizedBox(
+                  width: widget.size,
+                  height: widget.size,
+                  child: Center(
+                    child: Text(
+                      ensureEmojiPresentation(widget.emoji),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: widget.size * 0.78,
+                        height: 1.05,
+                      ),
+                    ),
+                  ),
+                ),
         ),
       ),
     );
@@ -10129,6 +10147,7 @@ class _MessengerReactionChip extends StatefulWidget {
 
 class _MessengerReactionChipState extends State<_MessengerReactionChip> {
   bool _isPressed = false;
+  int _playTrigger = 0;
 
   @override
   void initState() {
@@ -10154,6 +10173,7 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
       )) {
         return;
       }
+      setState(() => _playTrigger++);
       final box = context.findRenderObject() as RenderBox?;
       if (box == null || !box.hasSize) return;
       final pillCenter = box.localToGlobal(
@@ -10187,20 +10207,25 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
       onTapDown: (_) => setState(() => _isPressed = true),
       onTapUp: (_) => setState(() => _isPressed = false),
       onTapCancel: () => setState(() => _isPressed = false),
-      onTap: widget.onTap,
+      onTap: () {
+        if (!widget.emoji.startsWith('+')) {
+          setState(() => _playTrigger++);
+        }
+        widget.onTap();
+      },
       child: AnimatedScale(
         scale: targetScale,
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOutCubic,
         child: Container(
-          height: 20,
+          height: 22,
           padding: EdgeInsets.symmetric(
-            horizontal: widget.count > 1 ? 5.5 : 4.5,
+            horizontal: widget.count > 1 ? 6.0 : 5.0,
             vertical: 1,
           ),
           decoration: BoxDecoration(
             color: chipBgColor,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(11),
             border: Border.all(
               color: chipBorderColor,
               width: widget.isMyReaction ? 1.0 : 0.8,
@@ -10232,7 +10257,10 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
               else
                 AnimatedEmojiGlyph(
                   emoji: widget.emoji,
-                  size: 16,
+                  size: 18,
+                  autoPlayOnMount: false,
+                  playTrigger: _playTrigger,
+                  cacheDimension: 64,
                 ),
               if (widget.count > 1) ...[
                 const SizedBox(width: 2.5),

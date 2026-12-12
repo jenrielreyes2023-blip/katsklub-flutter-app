@@ -325,15 +325,29 @@ void main() {
         await tester.pump();
 
         // Fire renders animated WebP image at identical 96x96 size; brick stays static
-        expect(find.byKey(const Key('animated_emoji_webp_image')), findsOneWidget);
-        expect(
-          tester.getSize(find.byKey(const Key('animated_emoji_webp_image'))),
-          const Size(96, 96),
-        );
+        expect(find.byType(Image), findsOneWidget);
+        expect(tester.getSize(find.byType(Image)), const Size(96, 96));
         expect(
           find.byKey(const Key('animated_emoji_static_glyph')),
           findsOneWidget,
         );
+
+        // After 1 cycle (~3s), fire stops looping and rests on static glyph
+        await tester.pump(const Duration(milliseconds: 3100));
+        expect(find.byType(Image), findsNothing);
+        expect(
+          find.byKey(const Key('animated_emoji_static_glyph')),
+          findsNWidgets(2),
+        );
+
+        // Tapping the fire bubble replays 1 cycle
+        await tester.tap(find.byKey(const Key('rebuilt_fire')));
+        await tester.pump();
+        expect(find.byType(Image), findsOneWidget);
+
+        // Let replay timer finish cleanly before teardown
+        await tester.pump(const Duration(milliseconds: 3100));
+        expect(find.byType(Image), findsNothing);
       },
     );
   });

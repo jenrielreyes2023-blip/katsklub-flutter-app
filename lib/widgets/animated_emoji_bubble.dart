@@ -7,9 +7,9 @@ import 'package:visibility_detector/visibility_detector.dart';
 import '../services/emoji_effect_service.dart';
 import '../utils/emoji_presentation.dart';
 
-/// Renders a single-emoji DM chat message as a large looping animated WebP
-/// inside the bubble, with instant static-glyph placeholder and visibility
-/// gating so off-screen bubbles stop decoding WebP frames.
+/// Renders a single-emoji DM chat message as a large animated WebP inside the
+/// bubble. Plays once (~3s) on appear or emoji change, then rests on the
+/// static glyph (no infinite looping). Tapping the bubble replays one cycle.
 class AnimatedEmojiBubble extends StatefulWidget {
   const AnimatedEmojiBubble({
     required this.emoji,
@@ -22,6 +22,8 @@ class AnimatedEmojiBubble extends StatefulWidget {
   final Key visibilityKey;
   final double size;
 
+  static const Duration _playCycleDuration = Duration(milliseconds: 3000);
+
   @override
   State<AnimatedEmojiBubble> createState() => _AnimatedEmojiBubbleState();
 }
@@ -29,40 +31,58 @@ class AnimatedEmojiBubble extends StatefulWidget {
 class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
   File? _file;
   bool _isVisible = true;
+  bool _isPlaying = false;
   int _resolveGeneration = 0;
+  int _playEpoch = 0;
+  Timer? _stopTimer;
 
   @override
   void initState() {
     super.initState();
-    _syncEmojiAsset();
+    _syncEmojiAsset(autoPlay: true);
   }
 
   @override
   void didUpdateWidget(covariant AnimatedEmojiBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.emoji != widget.emoji) {
-      _syncEmojiAsset();
+      _syncEmojiAsset(autoPlay: true);
     }
   }
 
-  void _syncEmojiAsset() {
+  @override
+  void dispose() {
+    _stopTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncEmojiAsset({required bool autoPlay}) {
+    _stopTimer?.cancel();
     final service = EmojiEffectService.instance;
     final cached = service.getCachedAnimatedEmojiFileSync(widget.emoji);
     if (cached != null) {
       _file = cached;
+      if (autoPlay) {
+        _startOneCycle();
+      }
       return;
     }
 
     _file = null;
+    _isPlaying = false;
     if (service.isAnimatedEmojiKnownMissing(widget.emoji)) {
       return;
     }
 
     final gen = ++_resolveGeneration;
-    unawaited(_resolveAsync(widget.emoji, gen));
+    unawaited(_resolveAsync(widget.emoji, gen, autoPlay: autoPlay));
   }
 
-  Future<void> _resolveAsync(String emoji, int gen) async {
+  Future<void> _resolveAsync(
+    String emoji,
+    int gen, {
+    required bool autoPlay,
+  }) async {
     final resolved =
         await EmojiEffectService.instance.resolveAnimatedEmojiFile(emoji);
     if (!mounted || gen != _resolveGeneration || resolved == null) {
@@ -71,6 +91,35 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
     setState(() {
       _file = resolved;
     });
+    if (autoPlay && _isVisible) {
+      _startOneCycle();
+    }
+  }
+
+  void _startOneCycle() {
+    final file = _file;
+    if (file == null || !mounted) return;
+    _stopTimer?.cancel();
+    unawaited(FileImage(file).evict());
+    setState(() {
+      _isPlaying = true;
+      _playEpoch++;
+    });
+    _stopTimer = Timer(AnimatedEmojiBubble._playCycleDuration, () {
+      if (!mounted) return;
+      setState(() {
+        _isPlaying = false;
+      });
+    });
+  }
+
+  void _handleTap() {
+    if (_file != null) {
+      _startOneCycle();
+    } else if (!EmojiEffectService.instance
+        .isAnimatedEmojiKnownMissing(widget.emoji)) {
+      _syncEmojiAsset(autoPlay: true);
+    }
   }
 
   void _onVisibilityChanged(VisibilityInfo info) {
@@ -78,6 +127,10 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
     if (nextVisible == _isVisible || !mounted) return;
     setState(() {
       _isVisible = nextVisible;
+      if (!nextVisible) {
+        _stopTimer?.cancel();
+        _isPlaying = false;
+      }
     });
   }
 
@@ -98,47 +151,62 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
   @override
   Widget build(BuildContext context) {
     final file = _file;
-    final showAnimated = _isVisible && file != null;
+    final showAnimated = _isVisible && _isPlaying && file != null;
 
     return VisibilityDetector(
       key: widget.visibilityKey,
       onVisibilityChanged: _onVisibilityChanged,
-      child: SizedBox(
-        width: widget.size,
-        height: widget.size,
-        child: showAnimated
-            ? RepaintBoundary(
-                child: Image.file(
-                  file,
-                  key: const Key('animated_emoji_webp_image'),
-                  width: widget.size,
-                  height: widget.size,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  filterQuality: FilterQuality.medium,
-                  errorBuilder: (_, __, ___) => _buildStaticGlyph(),
-                ),
-              )
-            : _buildStaticGlyph(),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _handleTap,
+        child: SizedBox(
+          width: widget.size,
+          height: widget.size,
+          child: showAnimated
+              ? RepaintBoundary(
+                  child: Image.file(
+                    file,
+                    key: ValueKey('animated_emoji_webp_$_playEpoch'),
+                    width: widget.size,
+                    height: widget.size,
+                    cacheWidth: 256,
+                    cacheHeight: 256,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: false,
+                    filterQuality: FilterQuality.medium,
+                    errorBuilder: (_, __, ___) => _buildStaticGlyph(),
+                  ),
+                )
+              : _buildStaticGlyph(),
+        ),
       ),
     );
   }
 }
 
-/// Compact looping animated WebP emoji glyph for reaction bars, reaction
-/// dropdown grids, and reaction pills.
+/// Compact downsampled animated WebP emoji glyph for the 6-item DM reaction
+/// bar and reaction pills.
 ///
-/// Reuses [EmojiEffectService]'s disk/memory cache and 404 negative cache,
-/// reserving a fixed [size] square so layout never jumps while downloading.
+/// Plays **one cycle (~2.8s)** when [autoPlayOnMount] is true, when [emoji]
+/// changes, or when [playTrigger] increments — then rests on the crisp static
+/// glyph so it never loops infinitely or drains CPU.
 class AnimatedEmojiGlyph extends StatefulWidget {
   const AnimatedEmojiGlyph({
     required this.emoji,
     this.size = 28.0,
+    this.autoPlayOnMount = true,
+    this.playTrigger = 0,
+    this.cacheDimension = 84,
     super.key,
   });
 
   final String emoji;
   final double size;
+  final bool autoPlayOnMount;
+  final int playTrigger;
+  final int cacheDimension;
+
+  static const Duration _playCycleDuration = Duration(milliseconds: 2800);
 
   @override
   State<AnimatedEmojiGlyph> createState() => _AnimatedEmojiGlyphState();
@@ -146,31 +214,53 @@ class AnimatedEmojiGlyph extends StatefulWidget {
 
 class _AnimatedEmojiGlyphState extends State<AnimatedEmojiGlyph> {
   File? _file;
+  bool _isPlaying = false;
   int _gen = 0;
+  int _playEpoch = 0;
+  Timer? _stopTimer;
 
   @override
   void initState() {
     super.initState();
-    _sync();
+    _sync(shouldPlay: widget.autoPlayOnMount);
   }
 
   @override
   void didUpdateWidget(covariant AnimatedEmojiGlyph oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.emoji != widget.emoji) {
-      _sync();
+      _sync(shouldPlay: true);
+    } else if (oldWidget.playTrigger != widget.playTrigger) {
+      if (_file != null) {
+        _startOneCycle();
+      } else {
+        _sync(shouldPlay: true);
+      }
     }
   }
 
-  void _sync() {
+  @override
+  void dispose() {
+    _stopTimer?.cancel();
+    super.dispose();
+  }
+
+  void _sync({required bool shouldPlay}) {
+    _stopTimer?.cancel();
     final service = EmojiEffectService.instance;
     final cached = service.getCachedAnimatedEmojiFileSync(widget.emoji);
     if (cached != null) {
       _file = cached;
+      if (shouldPlay) {
+        _startOneCycle();
+      } else {
+        _isPlaying = false;
+      }
       return;
     }
     _file = null;
-    if (service.isAnimatedEmojiKnownMissing(widget.emoji)) {
+    _isPlaying = false;
+    if (!shouldPlay || service.isAnimatedEmojiKnownMissing(widget.emoji)) {
       return;
     }
     final gen = ++_gen;
@@ -181,7 +271,23 @@ class _AnimatedEmojiGlyphState extends State<AnimatedEmojiGlyph> {
     final file =
         await EmojiEffectService.instance.resolveAnimatedEmojiFile(emoji);
     if (!mounted || gen != _gen || file == null) return;
-    setState(() => _file = file);
+    _file = file;
+    _startOneCycle();
+  }
+
+  void _startOneCycle() {
+    final file = _file;
+    if (file == null || !mounted) return;
+    _stopTimer?.cancel();
+    unawaited(FileImage(file).evict());
+    setState(() {
+      _isPlaying = true;
+      _playEpoch++;
+    });
+    _stopTimer = Timer(AnimatedEmojiGlyph._playCycleDuration, () {
+      if (!mounted) return;
+      setState(() => _isPlaying = false);
+    });
   }
 
   Widget _staticFallback() {
@@ -190,7 +296,7 @@ class _AnimatedEmojiGlyphState extends State<AnimatedEmojiGlyph> {
         ensureEmojiPresentation(widget.emoji),
         textAlign: TextAlign.center,
         style: TextStyle(
-          fontSize: widget.size * 0.72,
+          fontSize: widget.size * 0.74,
           height: 1.05,
         ),
       ),
@@ -200,17 +306,21 @@ class _AnimatedEmojiGlyphState extends State<AnimatedEmojiGlyph> {
   @override
   Widget build(BuildContext context) {
     final file = _file;
+    final showAnimated = _isPlaying && file != null;
     return SizedBox(
       width: widget.size,
       height: widget.size,
-      child: file != null
+      child: showAnimated
           ? RepaintBoundary(
               child: Image.file(
                 file,
+                key: ValueKey('anim_glyph_${widget.emoji}_$_playEpoch'),
                 width: widget.size,
                 height: widget.size,
+                cacheWidth: widget.cacheDimension,
+                cacheHeight: widget.cacheDimension,
                 fit: BoxFit.contain,
-                gaplessPlayback: true,
+                gaplessPlayback: false,
                 filterQuality: FilterQuality.medium,
                 errorBuilder: (_, __, ___) => _staticFallback(),
               ),
