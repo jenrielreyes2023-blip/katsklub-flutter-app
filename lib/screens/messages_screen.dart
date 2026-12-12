@@ -30,7 +30,9 @@ import '../models/post.dart';
 import '../services/auth_service.dart';
 import '../services/conversation_theme.dart';
 import '../services/dynamic_bubble_skin_store.dart';
+import '../services/emoji_effect_service.dart';
 import '../services/feed_service.dart';
+import '../widgets/animated_emoji_bubble.dart';
 import '../widgets/emoji_effect_overlay.dart';
 import '../widgets/user_avatar_with_frame.dart';
 import '../services/ai_chat_service.dart';
@@ -6553,6 +6555,12 @@ class _MessageBubble extends StatelessWidget {
               body: body,
               sentByMe: bubbleUsesColoredStyle,
               theme: effectiveBubbleTheme,
+            )
+          else if (attachments.isEmpty &&
+              EmojiEffectService.extractSingleEmoji(body) != null)
+            AnimatedEmojiBubble(
+              emoji: EmojiEffectService.extractSingleEmoji(body)!,
+              visibilityKey: ValueKey('dm_anim_emoji_${message.id}_$body'),
             )
           else
             LinkifiedText(

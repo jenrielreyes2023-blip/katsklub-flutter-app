@@ -6,8 +6,37 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
-/// On-demand downloader, codepoint mapper, and disk cache for Telegram-style
-/// full-screen animated WebP emoji effects hosted on Cloudflare R2.
+enum _EmojiAssetKind {
+  effect(
+    baseUrl:
+        'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/emoji-effects',
+    cacheSubdir: 'emoji_effects',
+    keyPrefix: 'effect',
+  ),
+  animatedEmoji(
+    baseUrl:
+        'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/animated-emoji',
+    cacheSubdir: 'animated_emoji',
+    keyPrefix: 'animated',
+  );
+
+  const _EmojiAssetKind({
+    required this.baseUrl,
+    required this.cacheSubdir,
+    required this.keyPrefix,
+  });
+
+  final String baseUrl;
+  final String cacheSubdir;
+  final String keyPrefix;
+}
+
+/// On-demand downloader, codepoint mapper, and disk cache for:
+/// 1. Reaction pill animated WebP effects (`emoji-effects/<CODE>/<INDEX>.webp`)
+/// 2. In-bubble animated WebP emojis (`animated-emoji/<CODE>/<INDEX>.webp`)
+///
+/// Both sets share identical Unicode codepoint mapping, single-emoji detection,
+/// in-flight deduplication, 404 negative caching, and atomic disk caching.
 class EmojiEffectService {
   EmojiEffectService._();
 
@@ -16,11 +45,16 @@ class EmojiEffectService {
   static const String baseUrl =
       'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/emoji-effects';
 
+  static const String animatedEmojiBaseUrl =
+      'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/animated-emoji';
+
   static const Duration _downloadTimeout = Duration(seconds: 8);
 
   final Set<String> _missingKeys = <String>{};
+  final Map<String, File> _resolvedFiles = <String, File>{};
   final Map<String, Future<File?>> _inFlight = <String, Future<File?>>{};
-  Directory? _cachedDir;
+  final Map<_EmojiAssetKind, Directory> _cachedDirs =
+      <_EmojiAssetKind, Directory>{};
 
   @visibleForTesting
   http.Client? httpClientOverride;
@@ -31,8 +65,9 @@ class EmojiEffectService {
   @visibleForTesting
   void resetForTest() {
     _missingKeys.clear();
+    _resolvedFiles.clear();
     _inFlight.clear();
-    _cachedDir = null;
+    _cachedDirs.clear();
     httpClientOverride = null;
     cacheDirOverride = null;
   }
@@ -68,9 +103,14 @@ class EmojiEffectService {
     return parts.join('_');
   }
 
-  /// Builds the R2 URL for the given `<CODE>` and variant [index].
+  /// Builds the R2 URL for an emoji effect asset.
   static String effectUrl(String code, {int index = 0}) {
     return '$baseUrl/$code/$index.webp';
+  }
+
+  /// Builds the R2 URL for an in-bubble animated emoji asset.
+  static String animatedEmojiUrl(String code, {int index = 0}) {
+    return '$animatedEmojiBaseUrl/$code/$index.webp';
   }
 
   static bool _isEmojiCluster(String cluster) {
@@ -119,36 +159,83 @@ class EmojiEffectService {
     }
   }
 
-  Future<Directory> _getCacheDirectory() async {
+  String? _cacheKeyFor(_EmojiAssetKind kind, String rawText, int index) {
+    final emoji = extractSingleEmoji(rawText);
+    if (emoji == null) return null;
+    final code = emojiToCode(emoji);
+    if (code.isEmpty) return null;
+    return '${kind.keyPrefix}:${code}_$index';
+  }
+
+  /// Synchronously returns an already-resolved local [File] for an in-bubble
+  /// animated emoji if previously loaded in this session, avoiding any frame
+  /// flicker when scrolling back to cached bubbles.
+  File? getCachedAnimatedEmojiFileSync(String rawText, {int index = 0}) {
+    final key = _cacheKeyFor(_EmojiAssetKind.animatedEmoji, rawText, index);
+    if (key == null) return null;
+    return _resolvedFiles[key];
+  }
+
+  /// Returns `true` if this emoji already returned 404 for animated-emoji.
+  bool isAnimatedEmojiKnownMissing(String rawText, {int index = 0}) {
+    final key = _cacheKeyFor(_EmojiAssetKind.animatedEmoji, rawText, index);
+    if (key == null) return true;
+    return _missingKeys.contains(key);
+  }
+
+  Future<Directory> _getCacheDirectory(_EmojiAssetKind kind) async {
     if (cacheDirOverride != null) {
-      if (!await cacheDirOverride!.exists()) {
-        await cacheDirOverride!.create(recursive: true);
+      final sub = Directory('${cacheDirOverride!.path}/${kind.cacheSubdir}');
+      if (!await sub.exists()) {
+        await sub.create(recursive: true);
       }
-      return cacheDirOverride!;
+      return sub;
     }
-    if (_cachedDir != null) return _cachedDir!;
+    final existing = _cachedDirs[kind];
+    if (existing != null) return existing;
+
     final tempDir = await getTemporaryDirectory();
-    final dir = Directory('${tempDir.path}/emoji_effects');
+    final dir = Directory('${tempDir.path}/${kind.cacheSubdir}');
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
-    _cachedDir = dir;
+    _cachedDirs[kind] = dir;
     return dir;
   }
 
-  /// Resolves the local cached animated WebP [File] for [rawText] on demand.
-  ///
-  /// - Returns `null` silently if [rawText] is not a single emoji, if the R2
-  ///   asset returns 404, or on network failure.
-  /// - Never preloads; caches downloaded files on disk for instant replay.
-  Future<File?> resolveEffectFile(String rawText, {int index = 0}) async {
+  /// Resolves the local cached animated WebP [File] for a reaction pill effect.
+  Future<File?> resolveEffectFile(String rawText, {int index = 0}) {
+    return _resolveAssetFile(_EmojiAssetKind.effect, rawText, index: index);
+  }
+
+  /// Resolves the local cached animated WebP [File] for an in-bubble animated
+  /// emoji (`animated-emoji/<CODE>/<index>.webp`).
+  Future<File?> resolveAnimatedEmojiFile(String rawText, {int index = 0}) {
+    return _resolveAssetFile(
+      _EmojiAssetKind.animatedEmoji,
+      rawText,
+      index: index,
+    );
+  }
+
+  Future<File?> _resolveAssetFile(
+    _EmojiAssetKind kind,
+    String rawText, {
+    int index = 0,
+  }) async {
     final emoji = extractSingleEmoji(rawText);
     if (emoji == null) return null;
 
     final code = emojiToCode(emoji);
     if (code.isEmpty) return null;
 
-    final cacheKey = '${code}_$index';
+    final fileStem = '${code}_$index';
+    final cacheKey = '${kind.keyPrefix}:$fileStem';
+
+    final memFile = _resolvedFiles[cacheKey];
+    if (memFile != null) {
+      return memFile;
+    }
     if (_missingKeys.contains(cacheKey)) {
       return null;
     }
@@ -158,7 +245,7 @@ class EmojiEffectService {
       return existingInFlight;
     }
 
-    final future = _fetchOrReadCached(code, index, cacheKey);
+    final future = _fetchOrReadCached(kind, code, index, fileStem, cacheKey);
     _inFlight[cacheKey] = future;
     try {
       return await future;
@@ -170,21 +257,24 @@ class EmojiEffectService {
   }
 
   Future<File?> _fetchOrReadCached(
+    _EmojiAssetKind kind,
     String code,
     int index,
+    String fileStem,
     String cacheKey,
   ) async {
     try {
-      final dir = await _getCacheDirectory();
-      final targetFile = File('${dir.path}/$cacheKey.webp');
+      final dir = await _getCacheDirectory(kind);
+      final targetFile = File('${dir.path}/$fileStem.webp');
       if (await targetFile.exists()) {
         final len = await targetFile.length();
         if (len > 0) {
+          _resolvedFiles[cacheKey] = targetFile;
           return targetFile;
         }
       }
 
-      final uri = Uri.parse(effectUrl(code, index: index));
+      final uri = Uri.parse('${kind.baseUrl}/$code/$index.webp');
       final client = httpClientOverride ?? http.Client();
       final ownsClient = httpClientOverride == null;
 
@@ -204,6 +294,7 @@ class EmojiEffectService {
           await targetFile.delete();
         }
         await tmpFile.rename(targetFile.path);
+        _resolvedFiles[cacheKey] = targetFile;
         return targetFile;
       } finally {
         if (ownsClient) {

@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:katsklub_flutter/services/emoji_effect_service.dart';
+import 'package:katsklub_flutter/widgets/animated_emoji_bubble.dart';
 import 'package:katsklub_flutter/widgets/emoji_effect_overlay.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 // Minimal valid 1x1 transparent PNG bytes for Image.file widget rendering in tests.
 final List<int> _tinyImageBytes = base64Decode(
@@ -181,5 +183,158 @@ void main() {
       await tester.pump();
       expect(EmojiEffectOverlay.isShowing, isFalse);
     });
+  });
+
+  group('AnimatedEmojiBubble & animated-emoji cache', () {
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('anim_emoji_test_');
+      EmojiEffectService.instance.resetForTest();
+      EmojiEffectService.instance.cacheDirOverride = tempDir;
+      VisibilityDetectorController.instance.updateInterval = Duration.zero;
+    });
+
+    tearDown(() async {
+      EmojiEffectService.instance.resetForTest();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('resolves animated-emoji separately from effects and caches 404s',
+        () async {
+      var requests = 0;
+      EmojiEffectService.instance.httpClientOverride = MockClient((req) async {
+        requests++;
+        if (req.url.toString().endsWith('/animated-emoji/U+2764/0.webp')) {
+          return http.Response.bytes(_tinyImageBytes, 200);
+        }
+        return http.Response('Not Found', 404);
+      });
+
+      final heart =
+          await EmojiEffectService.instance.resolveAnimatedEmojiFile('❤️');
+      expect(heart, isNotNull);
+      expect(requests, 1);
+      expect(
+        EmojiEffectService.instance.getCachedAnimatedEmojiFileSync('❤️')?.path,
+        heart!.path,
+      );
+
+      // Repeat call uses cache, zero extra HTTP requests
+      final heart2 =
+          await EmojiEffectService.instance.resolveAnimatedEmojiFile('❤️');
+      expect(heart2?.path, heart.path);
+      expect(requests, 1);
+
+      // 404 is remembered in missing-keys set
+      final miss =
+          await EmojiEffectService.instance.resolveAnimatedEmojiFile('🧱');
+      expect(miss, isNull);
+      expect(
+        EmojiEffectService.instance.isAnimatedEmojiKnownMissing('🧱'),
+        isTrue,
+      );
+      expect(requests, 2);
+
+      await EmojiEffectService.instance.resolveAnimatedEmojiFile('🧱');
+      expect(requests, 2);
+    });
+
+    testWidgets(
+      'reserves fixed size while loading, swaps to WebP when ready, and keeps static glyph on 404',
+      (tester) async {
+        EmojiEffectService.instance.httpClientOverride = MockClient((req) async {
+          if (req.url.toString().endsWith('/animated-emoji/U+1F525/0.webp')) {
+            return http.Response.bytes(_tinyImageBytes, 200);
+          }
+          return http.Response('Not Found', 404);
+        });
+
+        // Pre-verify 404 miss and async resolution inside runAsync (Flutter's
+        // fake-async zone pauses real dart:io file writes).
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  AnimatedEmojiBubble(
+                    emoji: '🔥',
+                    visibilityKey: Key('vis_fire'),
+                    size: 96,
+                  ),
+                  AnimatedEmojiBubble(
+                    emoji: '🧱',
+                    visibilityKey: Key('vis_brick'),
+                    size: 96,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        // Reserved size is immediately 96x96 with static glyph before download completes
+        expect(
+          tester.getSize(find.byType(AnimatedEmojiBubble).first),
+          const Size(96, 96),
+        );
+        expect(
+          find.byKey(const Key('animated_emoji_static_glyph')),
+          findsNWidgets(2),
+        );
+
+        // Now resolve fire & brick in real async I/O zone, then rebuild widget
+        await tester.runAsync(() async {
+          EmojiEffectService.instance.resetForTest();
+          EmojiEffectService.instance.cacheDirOverride = tempDir;
+          EmojiEffectService.instance.httpClientOverride =
+              MockClient((req) async {
+            if (req.url.toString().endsWith('/animated-emoji/U+1F525/0.webp')) {
+              return http.Response.bytes(_tinyImageBytes, 200);
+            }
+            return http.Response('Not Found', 404);
+          });
+          await EmojiEffectService.instance.resolveAnimatedEmojiFile('🔥');
+          await EmojiEffectService.instance.resolveAnimatedEmojiFile('🧱');
+        });
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  AnimatedEmojiBubble(
+                    key: Key('rebuilt_fire'),
+                    emoji: '🔥',
+                    visibilityKey: Key('vis_fire_2'),
+                    size: 96,
+                  ),
+                  AnimatedEmojiBubble(
+                    key: Key('rebuilt_brick'),
+                    emoji: '🧱',
+                    visibilityKey: Key('vis_brick_2'),
+                    size: 96,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Fire renders animated WebP image at identical 96x96 size; brick stays static
+        expect(find.byKey(const Key('animated_emoji_webp_image')), findsOneWidget);
+        expect(
+          tester.getSize(find.byKey(const Key('animated_emoji_webp_image'))),
+          const Size(96, 96),
+        );
+        expect(
+          find.byKey(const Key('animated_emoji_static_glyph')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
