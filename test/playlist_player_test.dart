@@ -215,11 +215,27 @@ void main() {
         await tester.pump();
         expect(audioService.loopMode, LoopMode.all);
 
-        // Add Song sheet opens cleanly
+        // Add Song sheet opens cleanly and updates track count immediately
+        // even when dismissed without tapping "Done"
         await tester.tap(find.byKey(const Key('playlist_add_song_btn')));
         await tester.pumpAndSettle();
         expect(find.text('Add Songs'), findsOneWidget);
         expect(find.text('YouTube'), findsOneWidget);
+
+        await tester.enterText(find.byType(TextField), 'rick');
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        expect(find.text('Never Gonna Give You Up'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.add_circle_outline_rounded));
+        await tester.pumpAndSettle();
+        expect(fakeMusic.addedVideoIds, ['dQw4w9WgXcQ']);
+
+        // Dismiss sheet via Navigator.pop() (simulating swipe-down / scrim tap)
+        Navigator.of(tester.element(find.text('Add Songs'))).pop();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Playlist Songs (2)'), findsOneWidget);
       },
     );
   });

@@ -76,14 +76,20 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
         .toList(growable: false);
   }
 
-  Future<void> _loadPlaylist() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _loadPlaylist({bool showLoader = true}) async {
+    if (showLoader) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
 
     final playlist = await _musicService.getPlaylist(widget.playlistId);
     if (!mounted) {
+      return;
+    }
+
+    if (playlist == null && !showLoader && _playlist != null) {
       return;
     }
 
@@ -144,11 +150,27 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     _showMessage('Removed "${track.title}".');
   }
 
+  void _appendTrackLocally(Track track) {
+    final playlist = _playlist;
+    if (playlist == null) return;
+    if (playlist.tracks.any((t) => t.id == track.id)) return;
+    final nextCover = playlist.coverUrl.isEmpty && track.artworkUrl.isNotEmpty
+        ? track.artworkUrl
+        : playlist.coverUrl;
+    final updated = playlist.copyWith(
+      coverUrl: nextCover,
+      tracks: [...playlist.tracks, track],
+    );
+    _rebuildCachedQueue(updated);
+    setState(() => _playlist = updated);
+  }
+
   Future<void> _openAddTrackSheet() async {
     final playlist = _playlist;
     if (playlist == null || !playlist.ownedByMe) return;
 
-    final addedAny = await showModalBottomSheet<bool>(
+    var addedAny = false;
+    await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.62),
@@ -157,11 +179,17 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
         playlistId: playlist.id,
         musicService: _musicService,
         youtubeService: _youtubeService,
+        onTrackAdded: (track) {
+          addedAny = true;
+          if (mounted) {
+            _appendTrackLocally(track);
+          }
+        },
       ),
     );
 
-    if (addedAny == true && mounted) {
-      await _loadPlaylist();
+    if (addedAny && mounted) {
+      unawaited(_loadPlaylist(showLoader: false));
     }
   }
 
@@ -1430,11 +1458,13 @@ class _AddTrackBottomSheet extends StatefulWidget {
     required this.playlistId,
     required this.musicService,
     required this.youtubeService,
+    this.onTrackAdded,
   });
 
   final int playlistId;
   final MusicService musicService;
   final YouTubeService youtubeService;
+  final ValueChanged<Track>? onTrackAdded;
 
   @override
   State<_AddTrackBottomSheet> createState() => _AddTrackBottomSheetState();
@@ -1445,7 +1475,6 @@ class _AddTrackBottomSheetState extends State<_AddTrackBottomSheet> {
   Timer? _debounce;
   int _activeTab = 0; // 0 = YouTube, 1 = Library
   bool _isSearching = false;
-  bool _addedAny = false;
   String? _error;
 
   List<YouTubeVideoItem> _ytResults = const <YouTubeVideoItem>[];
@@ -1524,7 +1553,7 @@ class _AddTrackBottomSheetState extends State<_AddTrackBottomSheet> {
       _addingIds.remove(key);
       if (track != null) {
         _addedIds.add(key);
-        _addedAny = true;
+        widget.onTrackAdded?.call(track);
       } else {
         _error = 'Could not add "${item.title}".';
       }
@@ -1546,7 +1575,7 @@ class _AddTrackBottomSheetState extends State<_AddTrackBottomSheet> {
       _addingIds.remove(key);
       if (track != null) {
         _addedIds.add(key);
-        _addedAny = true;
+        widget.onTrackAdded?.call(track);
       } else {
         _error = 'Could not add "${item.title}".';
       }
@@ -1592,7 +1621,7 @@ class _AddTrackBottomSheetState extends State<_AddTrackBottomSheet> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => Navigator.of(context).pop(_addedAny),
+                    onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Done'),
                   ),
                 ],
