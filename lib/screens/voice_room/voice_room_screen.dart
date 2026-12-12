@@ -1296,48 +1296,36 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       ),
                       SizedBox(width: 5.w),
 
-                      // 2. Microphone Pill Button (Pure white when ON; crossed-out dim white when OFF)
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          if (!controller.isOnMic) {
-                            final empty = seats.firstWhere(
-                              (s) => s.user == null && !s.isLocked,
-                              orElse: () => VoiceSeat(seatIndex: -1),
-                            );
-                            if (empty.seatIndex >= 0) {
-                              controller.takeSeat(empty.seatIndex);
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('All mic seats are occupied')),
-                              );
-                            }
-                          } else {
+                      // 2. Microphone Pill Button (shown only when seated / on mic)
+                      if (controller.isOnMic) ...[
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
                             controller.toggleMute();
                             setState(() {});
-                          }
-                        },
-                        child: Container(
-                          width: 30.r,
-                          height: 30.r,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF212227),
-                            shape: BoxShape.circle,
+                          },
+                          child: Container(
+                            width: 30.r,
+                            height: 30.r,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF212227),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: controller.isMuted
+                                ? CustomIcons.micOffParty(
+                                    color: Colors.white.withValues(alpha: 0.45),
+                                    size: 17.r,
+                                  )
+                                : CustomIcons.micParty(
+                                    color: Colors.white,
+                                    size: 17.r,
+                                  ),
                           ),
-                          alignment: Alignment.center,
-                          child: (!controller.isOnMic || controller.isMuted)
-                              ? CustomIcons.micOffParty(
-                                  color: Colors.white.withValues(alpha: 0.45),
-                                  size: 17.r,
-                                )
-                              : CustomIcons.micParty(
-                                  color: Colors.white,
-                                  size: 17.r,
-                                ),
                         ),
-                      ),
-                      SizedBox(width: 5.w),
+                        SizedBox(width: 5.w),
+                      ],
 
                       // 3. Type message... Pill Input (Takes flex)
                       Expanded(
@@ -1382,29 +1370,31 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       ),
                       SizedBox(width: 5.w),
 
-                      // 4. Emoji Reaction Pill Button
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          _showQuickEmojiSheet();
-                        },
-                        child: Container(
-                          width: 30.r,
-                          height: 30.r,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF212227),
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            Icons.sentiment_satisfied_alt_rounded,
-                            color: Colors.white,
-                            size: 17.r,
+                      // 4. Emoji Reaction Pill Button (shown only when seated / on mic)
+                      if (controller.isOnMic) ...[
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            _showQuickEmojiSheet();
+                          },
+                          child: Container(
+                            width: 30.r,
+                            height: 30.r,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF212227),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.sentiment_satisfied_alt_rounded,
+                              color: Colors.white,
+                              size: 17.r,
+                            ),
                           ),
                         ),
-                      ),
-                      SizedBox(width: 5.w),
+                        SizedBox(width: 5.w),
+                      ],
 
                       // 5. Gift Pill Button
                       GestureDetector(

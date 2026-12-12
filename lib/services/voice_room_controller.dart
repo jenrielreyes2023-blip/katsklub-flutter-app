@@ -100,6 +100,11 @@ class VoiceRoomController extends ChangeNotifier {
   User? _currentUser;
   bool _isMinimized = false;
   int? _mySeatIndex;
+  final ValueNotifier<Map<int, ({String id, String emoji})>>
+      seatReactionsNotifier =
+      ValueNotifier<Map<int, ({String id, String emoji})>>(const {});
+  final Map<int, Timer> _seatReactionTimers = <int, Timer>{};
+  int _seatReactionSeq = 0;
   bool _isMuted = false;
   bool _isHostMuted = false;
   bool _isSpeakerMuted = false;
@@ -1448,6 +1453,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:sync_state');
     socket.off('voice_room:host_presence');
     socket.off('voice_room:seat_updated');
+    socket.off('voice_room:seat_reaction');
     socket.off('voice_room:seat_mute_changed');
     socket.off('voice_room:seat_lock_changed');
     socket.off('voice_room:host_mute_changed');
@@ -1772,6 +1778,26 @@ class VoiceRoomController extends ChangeNotifier {
         }
         notifyListeners();
       }
+    });
+
+    socket.on('voice_room:seat_reaction', (data) {
+      if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) {
+        return;
+      }
+      final senderId = data['userId']?.toString() ?? '';
+      // Local sender already triggered optimistically in sendSeatReaction.
+      if (senderId.isNotEmpty &&
+          _currentUser != null &&
+          senderId == _currentUser!.id.toString()) {
+        return;
+      }
+      final seatIndex = int.tryParse(data['seatIndex']?.toString() ?? '');
+      final emoji = data['emoji']?.toString().trim() ?? '';
+      final id = data['id']?.toString() ?? 'sr_${++_seatReactionSeq}';
+      if (seatIndex == null || emoji.isEmpty) return;
+      _showSeatReaction(seatIndex, emoji, id);
     });
 
     socket.on('voice_room:seat_updated', (data) {
@@ -2392,6 +2418,52 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   /// Send chat message. Returns false when blocked by local flood-control lock.
+  void _showSeatReaction(int seatIndex, String emoji, String id) {
+    _seatReactionTimers[seatIndex]?.cancel();
+    final next = Map<int, ({String id, String emoji})>.from(
+      seatReactionsNotifier.value,
+    );
+    next[seatIndex] = (id: id, emoji: emoji);
+    seatReactionsNotifier.value = Map.unmodifiable(next);
+
+    _seatReactionTimers[seatIndex] = Timer(
+      const Duration(milliseconds: 3200),
+      () {
+        _seatReactionTimers.remove(seatIndex);
+        final current = seatReactionsNotifier.value;
+        if (current[seatIndex]?.id != id) return;
+        final updated = Map<int, ({String id, String emoji})>.from(current)
+          ..remove(seatIndex);
+        seatReactionsNotifier.value = Map.unmodifiable(updated);
+      },
+    );
+  }
+
+  /// Sends an ephemeral Noto Lottie reaction displayed on the user's own seat
+  /// avatar circle (does NOT post a chat message bubble).
+  bool sendSeatReaction(String emoji) {
+    final clean = emoji.trim();
+    if (_currentRoom == null || _currentUser == null || clean.isEmpty) {
+      return false;
+    }
+    final seatIdx = isHost ? 99 : _mySeatIndex;
+    if (seatIdx == null || (!isHost && seatIdx < 0)) {
+      return false;
+    }
+    final localId = 'local_${++_seatReactionSeq}';
+    _showSeatReaction(seatIdx, clean, localId);
+
+    final socket = FeedService.getSocket();
+    if (socket != null && socket.connected) {
+      socket.emit('voice_room:seat_reaction', {
+        'roomId': _currentRoom!.id,
+        'seatIndex': seatIdx,
+        'emoji': clean,
+      });
+    }
+    return true;
+  }
+
   bool sendChatMessage(String text) {
     if (_currentRoom == null || _currentUser == null || text.trim().isEmpty) {
       return false;

@@ -5,7 +5,6 @@ import 'package:zego_express_engine/zego_express_engine.dart';
 import '../models/voice_room.dart';
 import '../services/voice_room_controller.dart';
 import '../services/zego_voice_service.dart';
-import 'animated_emoji_bubble.dart';
 import 'custom_icons.dart';
 import 'smooth_bottom_sheet.dart';
 
@@ -99,11 +98,10 @@ class VoiceRoomActionSheets {
                     spacing: 12.w,
                     runSpacing: 12.h,
                     children: emojis.map((e) {
-                      final isAnimatedQuick = kQuickReactionEmojis.contains(e);
                       return GestureDetector(
                         onTap: () {
                           Navigator.pop(context);
-                          VoiceRoomController().sendChatMessage(e);
+                          VoiceRoomController().sendSeatReaction(e);
                         },
                         child: Container(
                           width: 44.r,
@@ -117,17 +115,10 @@ class VoiceRoomActionSheets {
                             ),
                           ),
                           alignment: Alignment.center,
-                          child: isAnimatedQuick
-                              ? AnimatedEmojiGlyph(
-                                  emoji: e,
-                                  size: 28.r,
-                                  autoPlayOnMount: true,
-                                  cacheDimension: 84,
-                                )
-                              : Text(
-                                  e,
-                                  style: TextStyle(fontSize: 22.sp),
-                                ),
+                          child: Text(
+                            e,
+                            style: TextStyle(fontSize: 22.sp),
+                          ),
                         ),
                       );
                     }).toList(),

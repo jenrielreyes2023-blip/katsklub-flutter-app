@@ -1,7 +1,14 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:lottie/lottie.dart';
 import '../models/voice_room.dart';
 import '../services/auth_service.dart';
+import '../services/emoji_effect_service.dart';
+import '../services/voice_room_controller.dart';
+import '../utils/emoji_presentation.dart';
 import 'user_avatar_with_frame.dart';
 
 /// Compact, interactive microphone seat widget with SVG badges and ambient speaking ring
@@ -132,6 +139,23 @@ class VoiceSeatWidget extends StatelessWidget {
                           ),
                         ),
                       ),
+                    // Ephemeral Google Noto Lottie reaction on this seat's avatar circle
+                    ValueListenableBuilder<Map<int, ({String id, String emoji})>>(
+                      valueListenable:
+                          VoiceRoomController().seatReactionsNotifier,
+                      builder: (context, reactions, _) {
+                        final seatKey = isHost ? 99 : seat.seatIndex;
+                        final active = reactions[seatKey];
+                        if (active == null) return const SizedBox.shrink();
+                        return IgnorePointer(
+                          child: _SeatNotoReactionBadge(
+                            key: ValueKey('seat_react_${seatKey}_${active.id}'),
+                            emoji: active.emoji,
+                            size: avatarSize * 0.95,
+                          ),
+                        );
+                      },
+                    ),
                   ],
                 )
               else if (seat.isLocked)
@@ -423,4 +447,126 @@ class _GlassWavePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _GlassWavePainter oldDelegate) =>
       oldDelegate.baseRadius != baseRadius || oldDelegate.maxRadius != maxRadius;
+}
+
+/// Ephemeral Google Noto Lottie emoji overlay rendered on top of a Voice Room
+/// seat avatar circle. Plays one cycle (non-looping) inside a [RepaintBoundary]
+/// with a static glyph fallback while downloading or on 404.
+class _SeatNotoReactionBadge extends StatefulWidget {
+  const _SeatNotoReactionBadge({
+    required this.emoji,
+    required this.size,
+    super.key,
+  });
+
+  final String emoji;
+  final double size;
+
+  @override
+  State<_SeatNotoReactionBadge> createState() => _SeatNotoReactionBadgeState();
+}
+
+class _SeatNotoReactionBadgeState extends State<_SeatNotoReactionBadge>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _lottieController;
+  File? _file;
+  bool _loaded = false;
+  bool _hasError = false;
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lottieController = AnimationController(vsync: this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _visible = true);
+    });
+    _resolve();
+  }
+
+  @override
+  void dispose() {
+    _lottieController.dispose();
+    super.dispose();
+  }
+
+  void _resolve() {
+    final service = EmojiEffectService.instance;
+    final cached = service.getCachedNotoLottieFileSync(widget.emoji);
+    if (cached != null) {
+      _file = cached;
+      return;
+    }
+    if (service.isNotoLottieKnownMissing(widget.emoji)) return;
+    unawaited(() async {
+      final resolved = await service.resolveNotoLottieFile(widget.emoji);
+      if (!mounted || resolved == null) return;
+      setState(() => _file = resolved);
+    }());
+  }
+
+  Widget _staticFallback() {
+    return Center(
+      child: Text(
+        ensureEmojiPresentation(widget.emoji),
+        style: TextStyle(fontSize: widget.size * 0.68, height: 1.05),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final file = _file;
+    final mountLottie = file != null && !_hasError;
+    return AnimatedScale(
+      scale: _visible ? 1.0 : 0.65,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutBack,
+      child: AnimatedOpacity(
+        opacity: _visible ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 160),
+        child: Container(
+          width: widget.size,
+          height: widget.size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.black.withValues(alpha: 0.36),
+          ),
+          alignment: Alignment.center,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (!mountLottie || !_loaded) _staticFallback(),
+              if (mountLottie)
+                RepaintBoundary(
+                  child: Lottie.file(
+                    file,
+                    controller: _lottieController,
+                    width: widget.size * 0.88,
+                    height: widget.size * 0.88,
+                    fit: BoxFit.contain,
+                    repeat: false,
+                    animate: false,
+                    onLoaded: (composition) {
+                      if (!mounted) return;
+                      _lottieController.duration = composition.duration;
+                      setState(() => _loaded = true);
+                      _lottieController.forward(from: 0);
+                    },
+                    errorBuilder: (_, __, ___) {
+                      if (!_hasError) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) setState(() => _hasError = true);
+                        });
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
