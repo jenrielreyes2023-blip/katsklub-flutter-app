@@ -3110,26 +3110,28 @@ class _MessagesScreenState extends State<MessagesScreen>
             builder: (bubbleContext) {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onLongPress: isSingleEmoji
+                onTap: isSingleEmoji
                     ? () {
+                        final box =
+                            bubbleContext.findRenderObject() as RenderBox?;
+                        final anchor = (box != null && box.hasSize)
+                            ? box.localToGlobal(
+                                Offset(box.size.width / 2, box.size.height / 2),
+                              )
+                            : null;
                         HapticFeedback.lightImpact();
                         unawaited(
-                          EmojiEffectOverlay.play(bubbleContext, message.body),
+                          EmojiEffectOverlay.play(
+                            bubbleContext,
+                            message.body,
+                            anchor: anchor,
+                          ),
                         );
                       }
-                    : (isKatswipeBot
-                        ? null
-                        : () => _showMessengerOverlay(
-                              message,
-                              bubbleContext,
-                              prev,
-                              next,
-                              isLastOwn,
-                              seenByOther,
-                              theme,
-                            )),
-                onDoubleTap: isSingleEmoji && !isKatswipeBot
-                    ? () => _showMessengerOverlay(
+                    : null,
+                onLongPress: isKatswipeBot
+                    ? null
+                    : () => _showMessengerOverlay(
                           message,
                           bubbleContext,
                           prev,
@@ -3137,8 +3139,7 @@ class _MessagesScreenState extends State<MessagesScreen>
                           isLastOwn,
                           seenByOther,
                           theme,
-                        )
-                    : null,
+                        ),
                 child: _MessageBubble(
                   message: message,
                   threadId: t?.id,
@@ -3274,6 +3275,17 @@ class _MessagesScreenState extends State<MessagesScreen>
                 _messages[idx] = _messages[idx].copyWith(myReaction: newReaction);
               }
             });
+            if (newReaction != null && mounted) {
+              final anchor = bubbleOffset +
+                  Offset(bubbleSize.width / 2, bubbleSize.height / 2);
+              unawaited(
+                EmojiEffectOverlay.play(
+                  context,
+                  newReaction,
+                  anchor: anchor,
+                ),
+              );
+            }
             await _feedService.reactToMessage(message.id, newReaction ?? '');
           },
           onReply: () => _startReplyTo(message),

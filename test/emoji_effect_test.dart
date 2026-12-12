@@ -155,12 +155,24 @@ void main() {
       await tester.pump();
       expect(EmojiEffectOverlay.isShowing, isFalse);
 
-      // 3. New effect replaces previous one (only 1 overlay at a time)
+      // 3. New effect replaces previous one (only 1 overlay at a time) and
+      // supports bubble-anchored positioning
       await tester.runAsync(() => EmojiEffectOverlay.play(savedContext, '🎉'));
       await tester.pump();
-      await tester.runAsync(() => EmojiEffectOverlay.play(savedContext, '🔥'));
+      await tester.runAsync(
+        () => EmojiEffectOverlay.play(
+          savedContext,
+          '🔥',
+          anchor: const Offset(180, 240),
+        ),
+      );
       await tester.pump();
       expect(find.byKey(const Key('emoji_effect_overlay_image')), findsOneWidget);
+      final center = tester.getCenter(
+        find.byKey(const Key('emoji_effect_overlay_image')),
+      );
+      expect(center.dx, closeTo(180, 1.0));
+      expect(center.dy, closeTo(240, 1.0));
 
       // 4. Auto-dismisses after playDurationOverride (500ms)
       await tester.runAsync(

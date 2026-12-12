@@ -35,7 +35,16 @@ class EmojiEffectOverlay {
 
   /// Resolves and plays the emoji effect for [rawText] if it is a single emoji
   /// with an available effect on R2. Does nothing silently otherwise.
-  static Future<void> play(BuildContext context, String rawText) async {
+  ///
+  /// When [anchor] (in global screen coordinates) is provided, the effect
+  /// plays centered over that bubble position (clamped inside screen bounds).
+  /// Otherwise it plays centered on screen.
+  static Future<void> play(
+    BuildContext context,
+    String rawText, {
+    Offset? anchor,
+    double? maxSize,
+  }) async {
     final emoji = EmojiEffectService.extractSingleEmoji(rawText);
     if (emoji == null) return;
 
@@ -61,12 +70,15 @@ class EmojiEffectOverlay {
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (overlayContext) {
-        final shortest = MediaQuery.sizeOf(overlayContext).shortestSide;
-        final size = math.min(320.0, shortest * 0.85);
+        final screenSize = MediaQuery.sizeOf(overlayContext);
+        final defaultCap = anchor != null ? 220.0 : 320.0;
+        final cap = maxSize ?? defaultCap;
+        final size = math.min(cap, screenSize.shortestSide * 0.85);
         return _EmojiEffectOverlayView(
           key: ValueKey('emoji_effect_overlay_$gen'),
           file: file,
           size: size,
+          anchor: anchor,
           fadeOutListenable: fadeOutNotifier,
           onDismissTap: () => dismiss(),
         );
@@ -122,11 +134,13 @@ class _EmojiEffectOverlayView extends StatefulWidget {
     required this.size,
     required this.fadeOutListenable,
     required this.onDismissTap,
+    this.anchor,
     super.key,
   });
 
   final File file;
   final double size;
+  final Offset? anchor;
   final ValueNotifier<bool> fadeOutListenable;
   final VoidCallback onDismissTap;
 
@@ -150,6 +164,42 @@ class _EmojiEffectOverlayViewState extends State<_EmojiEffectOverlayView> {
 
   @override
   Widget build(BuildContext context) {
+    final imageWidget = IgnorePointer(
+      child: RepaintBoundary(
+        child: Image.file(
+          widget.file,
+          key: const Key('emoji_effect_overlay_image'),
+          width: widget.size,
+          height: widget.size,
+          fit: BoxFit.contain,
+          gaplessPlayback: false,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        ),
+      ),
+    );
+
+    Widget positionedEffect;
+    final anchor = widget.anchor;
+    if (anchor != null) {
+      final screen = MediaQuery.sizeOf(context);
+      final padding = MediaQuery.paddingOf(context);
+      final half = widget.size / 2;
+      final minLeft = 8.0;
+      final maxLeft = math.max(minLeft, screen.width - widget.size - 8.0);
+      final minTop = padding.top + 8.0;
+      final maxTop =
+          math.max(minTop, screen.height - padding.bottom - widget.size - 8.0);
+      final left = (anchor.dx - half).clamp(minLeft, maxLeft).toDouble();
+      final top = (anchor.dy - half).clamp(minTop, maxTop).toDouble();
+      positionedEffect = Stack(
+        children: [
+          Positioned(left: left, top: top, child: imageWidget),
+        ],
+      );
+    } else {
+      positionedEffect = Center(child: imageWidget);
+    }
+
     return Positioned.fill(
       child: GestureDetector(
         key: const Key('emoji_effect_overlay_tap_target'),
@@ -169,21 +219,7 @@ class _EmojiEffectOverlayViewState extends State<_EmojiEffectOverlayView> {
               child: child,
             );
           },
-          child: Center(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: Image.file(
-                  widget.file,
-                  key: const Key('emoji_effect_overlay_image'),
-                  width: widget.size,
-                  height: widget.size,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: false,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                ),
-              ),
-            ),
-          ),
+          child: positionedEffect,
         ),
       ),
     );
