@@ -545,6 +545,8 @@ class _SeatNotoReactionBadgeState extends State<_SeatNotoReactionBadge>
                     width: widget.size * 0.88,
                     height: widget.size * 0.88,
                     fit: BoxFit.contain,
+                    frameRate: const FrameRate(30),
+                    renderCache: RenderCache.raster,
                     repeat: false,
                     animate: false,
                     onLoaded: (composition) {

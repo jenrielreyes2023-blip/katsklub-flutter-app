@@ -180,6 +180,8 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble>
                     width: widget.size,
                     height: widget.size,
                     fit: BoxFit.contain,
+                    frameRate: const FrameRate(30),
+                    renderCache: RenderCache.raster,
                     repeat: false,
                     animate: false,
                     onLoaded: _onLottieLoaded,

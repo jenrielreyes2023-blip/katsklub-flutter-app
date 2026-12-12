@@ -105,6 +105,8 @@ class VoiceRoomController extends ChangeNotifier {
       ValueNotifier<Map<int, ({String id, String emoji})>>(const {});
   final Map<int, Timer> _seatReactionTimers = <int, Timer>{};
   int _seatReactionSeq = 0;
+  DateTime? _lastSeatReactionAt;
+  static const Duration _seatReactionCooldown = Duration(milliseconds: 2500);
   bool _isMuted = false;
   bool _isHostMuted = false;
   bool _isSpeakerMuted = false;
@@ -2446,10 +2448,16 @@ class VoiceRoomController extends ChangeNotifier {
     if (_currentRoom == null || _currentUser == null || clean.isEmpty) {
       return false;
     }
+    final now = DateTime.now();
+    if (_lastSeatReactionAt != null &&
+        now.difference(_lastSeatReactionAt!) < _seatReactionCooldown) {
+      return false;
+    }
     final seatIdx = isHost ? 99 : _mySeatIndex;
     if (seatIdx == null || (!isHost && seatIdx < 0)) {
       return false;
     }
+    _lastSeatReactionAt = now;
     final localId = 'local_${++_seatReactionSeq}';
     _showSeatReaction(seatIdx, clean, localId);
 
