@@ -2451,6 +2451,7 @@ class VoiceRoomController extends ChangeNotifier {
     final now = DateTime.now();
     if (_lastSeatReactionAt != null &&
         now.difference(_lastSeatReactionAt!) < _seatReactionCooldown) {
+      triggerChatErrorToast('Sending too frequently, please wait');
       return false;
     }
     final seatIdx = isHost ? 99 : _mySeatIndex;
