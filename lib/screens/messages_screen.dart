@@ -30,7 +30,9 @@ import '../models/post.dart';
 import '../services/auth_service.dart';
 import '../services/conversation_theme.dart';
 import '../services/dynamic_bubble_skin_store.dart';
+import '../services/emoji_effect_service.dart';
 import '../services/feed_service.dart';
+import '../widgets/emoji_effect_overlay.dart';
 import '../widgets/user_avatar_with_frame.dart';
 import '../services/ai_chat_service.dart';
 import '../services/message_sound_service.dart';
@@ -130,6 +132,7 @@ class _MessagesScreenState extends State<MessagesScreen>
   int _dinoLocalId = -1000;
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  bool _isDmNearBottom = true;
   final ImagePicker _imagePicker = ImagePicker();
   final AudioRecorder _audioRecorder = AudioRecorder();
   MessageThread? _thread;
@@ -660,6 +663,13 @@ class _MessagesScreenState extends State<MessagesScreen>
       }
     });
     _scrollToBottomSoon();
+
+    if (!event.message.sentByMe &&
+        event.message.attachments.isEmpty &&
+        _isDmNearBottom &&
+        EmojiEffectService.extractSingleEmoji(event.message.body) != null) {
+      unawaited(EmojiEffectOverlay.play(context, event.message.body));
+    }
 
     if (!event.message.sentByMe) {
       _feedService.markThreadRead(t.id);
@@ -3093,13 +3103,33 @@ class _MessagesScreenState extends State<MessagesScreen>
           final isLastOwn = chatMessage.isLastOwn;
           final seenByOther = chatMessage.seenByOther;
 
+          final isSingleEmoji = message.attachments.isEmpty &&
+              EmojiEffectService.extractSingleEmoji(message.body) != null;
+
           final bubble = Builder(
             builder: (bubbleContext) {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onLongPress: isKatswipeBot
-                    ? null
-                    : () => _showMessengerOverlay(
+                onLongPress: isSingleEmoji
+                    ? () {
+                        HapticFeedback.lightImpact();
+                        unawaited(
+                          EmojiEffectOverlay.play(bubbleContext, message.body),
+                        );
+                      }
+                    : (isKatswipeBot
+                        ? null
+                        : () => _showMessengerOverlay(
+                              message,
+                              bubbleContext,
+                              prev,
+                              next,
+                              isLastOwn,
+                              seenByOther,
+                              theme,
+                            )),
+                onDoubleTap: isSingleEmoji && !isKatswipeBot
+                    ? () => _showMessengerOverlay(
                           message,
                           bubbleContext,
                           prev,
@@ -3107,7 +3137,8 @@ class _MessagesScreenState extends State<MessagesScreen>
                           isLastOwn,
                           seenByOther,
                           theme,
-                        ),
+                        )
+                    : null,
                 child: _MessageBubble(
                   message: message,
                   threadId: t?.id,
@@ -3145,6 +3176,20 @@ class _MessagesScreenState extends State<MessagesScreen>
       ),
     );
 
+    final trackedChatWidget = NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        final metrics = notification.metrics;
+        if (metrics.axis == Axis.vertical) {
+          final nearBottom = metrics.axisDirection == AxisDirection.up
+              ? metrics.pixels <= 140.0
+              : (metrics.maxScrollExtent - metrics.pixels) <= 140.0;
+          _isDmNearBottom = nearBottom;
+        }
+        return false;
+      },
+      child: chatWidget,
+    );
+
     if (_chatWallpaperPath != null &&
         _chatWallpaperPath!.isNotEmpty &&
         _chatWallpaperPath != 'none') {
@@ -3160,12 +3205,12 @@ class _MessagesScreenState extends State<MessagesScreen>
               color: Colors.black.withValues(alpha: _chatWallpaperDim.clamp(0.0, 0.9)),
             ),
           ),
-          Positioned.fill(child: chatWidget),
+          Positioned.fill(child: trackedChatWidget),
         ],
       );
     }
 
-    return chatWidget;
+    return trackedChatWidget;
   }
 
   void _startReplyTo(DirectMessage message) {
@@ -5367,6 +5412,10 @@ class _MessagesScreenState extends State<MessagesScreen>
     if (sentMessages.isNotEmpty && stillSameThread) {
       _scrollToBottomSoon();
       MessageSoundService.playOutgoing();
+      if (attachments.isEmpty &&
+          EmojiEffectService.extractSingleEmoji(body) != null) {
+        unawaited(EmojiEffectOverlay.play(context, body));
+      }
     }
     if (failed) {
       _showComposerMessage(

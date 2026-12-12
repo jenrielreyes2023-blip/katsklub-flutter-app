@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
+import '../services/emoji_effect_service.dart';
 import '../services/voice_room_controller.dart';
 import 'custom_icons.dart';
+import 'emoji_effect_overlay.dart';
 
 /// Isolated, high-performance live chat stream for Voice Rooms.
 ///
@@ -36,6 +40,7 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
   int _lastMessagesVersion = -1;
   String? _lastFirstId;
   String? _lastLastId;
+  String? _lastPlayedEffectMsgId;
   String _lastAdminsSignature = '';
   bool _autoScrollInProgress = false;
   bool _pinnedToBottom = true;
@@ -220,6 +225,19 @@ class _VoiceRoomChatStreamState extends State<VoiceRoomChatStream> {
         _jumpToBottomSettled();
       } else {
         _unreadCount.value = (_unreadCount.value + addedDelta).clamp(1, 99);
+      }
+
+      if (!initial && count > 0) {
+        final latest = msgs.last;
+        final isEligible = !latest.isSystem &&
+            !latest.isGiftMessage &&
+            latest.id != _lastPlayedEffectMsgId &&
+            EmojiEffectService.extractSingleEmoji(latest.message) != null;
+        final canInterruptViewer = isFromMe || wasNearBottom || _pinnedToBottom;
+        if (isEligible && canInterruptViewer && mounted) {
+          _lastPlayedEffectMsgId = latest.id;
+          unawaited(EmojiEffectOverlay.play(context, latest.message));
+        }
       }
     }
   }
@@ -831,55 +849,66 @@ class _UserChatBubble extends StatelessWidget {
           else
             Padding(
               padding: EdgeInsets.only(left: 18.w),
-              child: Container(
-                padding: isMedia
-                    ? EdgeInsets.all(3.r)
-                    : EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF212227),
-                  borderRadius: BorderRadius.circular(12.r),
-                ),
-                child: isMedia
-                    ? ClipRRect(
-                        borderRadius: BorderRadius.circular(9.r),
-                        child: CachedNetworkImage(
-                          imageUrl: msg.message,
-                          height: 95.h,
-                          memCacheHeight: _isAnimatedMedia(msg.message) ? null : 285,
-                          fadeInDuration: Duration.zero,
-                          fadeOutDuration: Duration.zero,
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => Container(
-                            width: 95.w,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onLongPress: !isMedia &&
+                        EmojiEffectService.extractSingleEmoji(msg.message) !=
+                            null
+                    ? () {
+                        HapticFeedback.lightImpact();
+                        unawaited(EmojiEffectOverlay.play(context, msg.message));
+                      }
+                    : null,
+                child: Container(
+                  padding: isMedia
+                      ? EdgeInsets.all(3.r)
+                      : EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.5.h),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF212227),
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                  child: isMedia
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(9.r),
+                          child: CachedNetworkImage(
+                            imageUrl: msg.message,
                             height: 95.h,
-                            color: Colors.white10,
-                            child: const Center(
-                              child: SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Color(0xFFFF7A45),
+                            memCacheHeight: _isAnimatedMedia(msg.message) ? null : 285,
+                            fadeInDuration: Duration.zero,
+                            fadeOutDuration: Duration.zero,
+                            fit: BoxFit.cover,
+                            placeholder: (_, __) => Container(
+                              width: 95.w,
+                              height: 95.h,
+                              color: Colors.white10,
+                              child: const Center(
+                                child: SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xFFFF7A45),
+                                  ),
                                 ),
                               ),
                             ),
+                            errorWidget: (_, __, ___) => const Icon(
+                              Icons.broken_image_rounded,
+                              color: Colors.white38,
+                              size: 24,
+                            ),
                           ),
-                          errorWidget: (_, __, ___) => const Icon(
-                            Icons.broken_image_rounded,
-                            color: Colors.white38,
-                            size: 24,
+                        )
+                      : Text(
+                          msg.message,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.95),
+                            fontSize: 11.5.sp,
+                            fontWeight: FontWeight.w400,
+                            height: 1.28,
                           ),
                         ),
-                      )
-                    : Text(
-                        msg.message,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.95),
-                          fontSize: 11.5.sp,
-                          fontWeight: FontWeight.w400,
-                          height: 1.28,
-                        ),
-                      ),
+                ),
               ),
             ),
         ],
