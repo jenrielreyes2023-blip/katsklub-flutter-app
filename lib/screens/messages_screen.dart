@@ -10161,6 +10161,24 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
     _maybePlayReactionEffect();
   }
 
+  void _playPillEffect() {
+    if (!mounted || widget.emoji.startsWith('+')) return;
+    setState(() => _playTrigger++);
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final pillCenter = box.localToGlobal(
+      Offset(box.size.width / 2, box.size.height / 2),
+    );
+    unawaited(
+      EmojiEffectOverlay.play(
+        context,
+        widget.emoji,
+        anchor: pillCenter,
+        maxSize: 96.0,
+      ),
+    );
+  }
+
   void _maybePlayReactionEffect() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -10173,20 +10191,7 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
       )) {
         return;
       }
-      setState(() => _playTrigger++);
-      final box = context.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) return;
-      final pillCenter = box.localToGlobal(
-        Offset(box.size.width / 2, box.size.height / 2),
-      );
-      unawaited(
-        EmojiEffectOverlay.play(
-          context,
-          widget.emoji,
-          anchor: pillCenter,
-          maxSize: 96.0,
-        ),
-      );
+      _playPillEffect();
     });
   }
 
@@ -10208,9 +10213,7 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
       onTapUp: (_) => setState(() => _isPressed = false),
       onTapCancel: () => setState(() => _isPressed = false),
       onTap: () {
-        if (!widget.emoji.startsWith('+')) {
-          setState(() => _playTrigger++);
-        }
+        _playPillEffect();
         widget.onTap();
       },
       child: AnimatedScale(
