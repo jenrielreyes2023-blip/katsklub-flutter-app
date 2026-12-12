@@ -65,7 +65,7 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
       }
 
       List<Playlist> suggestions = const <Playlist>[];
-      if (playlists.isEmpty) {
+      if (playlists.isEmpty && widget.canManagePlaylists) {
         try {
           suggestions = await _musicService.getSuggestedPlaylists();
         } catch (_) {}
@@ -207,11 +207,194 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
     }
   }
 
-  void _openPlaylist(Playlist playlist) {
-    Navigator.of(context).push(
+  Future<void> _openPlaylist(Playlist playlist) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PlaylistScreen(playlistId: playlist.id),
       ),
+    );
+    if (mounted) {
+      await _loadPlaylists();
+    }
+  }
+
+  Future<void> _showRenamePlaylistDialog(Playlist playlist) async {
+    final titleController = TextEditingController(text: playlist.title);
+    final descriptionController =
+        TextEditingController(text: playlist.description);
+    var isSubmitting = false;
+    String? errorMessage;
+
+    bool? updated;
+    try {
+      updated = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              Future<void> submit() async {
+                final title = titleController.text.trim();
+                final description = descriptionController.text.trim();
+                if (title.isEmpty || isSubmitting) return;
+
+                setDialogState(() {
+                  isSubmitting = true;
+                  errorMessage = null;
+                });
+
+                final result = await _musicService.updatePlaylist(
+                  playlist.id,
+                  title: title,
+                  description: description,
+                );
+
+                if (!dialogContext.mounted) return;
+                if (result == null) {
+                  setDialogState(() {
+                    isSubmitting = false;
+                    errorMessage = 'Failed to update playlist.';
+                  });
+                  return;
+                }
+                Navigator.of(dialogContext).pop(true);
+              }
+
+              return AlertDialog(
+                title: const Text('Edit playlist'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: titleController,
+                      enabled: !isSubmitting,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(labelText: 'Title'),
+                      onSubmitted: (_) => submit(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: descriptionController,
+                      enabled: !isSubmitting,
+                      maxLines: 3,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration:
+                          const InputDecoration(labelText: 'Description'),
+                    ),
+                    if (errorMessage != null) ...[
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          errorMessage!,
+                          style: const TextStyle(
+                            color: Color(0xFFB91C1C),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: isSubmitting ? null : submit,
+                    child: Text(isSubmitting ? 'Saving...' : 'Save'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      titleController.dispose();
+      descriptionController.dispose();
+    }
+
+    if (updated == true && mounted) {
+      await _loadPlaylists();
+    }
+  }
+
+  Future<void> _confirmDeletePlaylist(Playlist playlist) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete playlist?'),
+        content: Text(
+          'Delete "${playlist.title}" and all tracks inside it?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    final ok = await _musicService.deletePlaylist(playlist.id);
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Deleted "${playlist.title}".')),
+      );
+      await _loadPlaylists();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to delete playlist.')),
+      );
+    }
+  }
+
+  Widget _buildManageMenu(Playlist playlist) {
+    return PopupMenuButton<String>(
+      icon: const Icon(Icons.more_vert_rounded, color: Color(0xFF9CA3AF)),
+      onSelected: (value) {
+        if (value == 'edit') {
+          _showRenamePlaylistDialog(playlist);
+        } else if (value == 'delete') {
+          _confirmDeletePlaylist(playlist);
+        }
+      },
+      itemBuilder: (_) => const [
+        PopupMenuItem<String>(
+          value: 'edit',
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 18),
+              SizedBox(width: 8),
+              Text('Edit'),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'delete',
+          child: Row(
+            children: [
+              Icon(Icons.delete_outline_rounded,
+                  size: 18, color: Color(0xFFDC2626)),
+              SizedBox(width: 8),
+              Text('Delete', style: TextStyle(color: Color(0xFFDC2626))),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -280,6 +463,9 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
                     child: _PlaylistCard(
                       playlist: playlist,
                       onTap: () => _openPlaylist(playlist),
+                      trailing: widget.canManagePlaylists
+                          ? _buildManageMenu(playlist)
+                          : null,
                     ),
                   ),
               ],
@@ -383,7 +569,7 @@ class _CreatePlaylistCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Organize your favorite uploaded tracks',
+                      'Build a playlist with YouTube or library songs',
                       style: TextStyle(
                         fontSize: 13,
                         color: isDark ? const Color(0xFFB0B3B8) : const Color(0xFF6B7280),
