@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -249,7 +250,8 @@ class _GlobalAudioMiniPlayerState extends State<GlobalAudioMiniPlayer>
               title: track.title,
               artist: track.artist,
               playing: player.playing,
-              progress: player.progress,
+              positionListenable: player.positionNotifier,
+              duration: player.duration,
               hasPrevious: player.hasPrevious,
               hasNext: player.hasNext,
               isExpanded: _isExpanded,
@@ -296,7 +298,8 @@ class _DiscBody extends StatelessWidget {
     required this.title,
     required this.artist,
     required this.playing,
-    required this.progress,
+    required this.positionListenable,
+    required this.duration,
     required this.hasPrevious,
     required this.hasNext,
     required this.isExpanded,
@@ -314,7 +317,8 @@ class _DiscBody extends StatelessWidget {
   final String title;
   final String artist;
   final bool playing;
-  final double progress;
+  final ValueListenable<Duration> positionListenable;
+  final Duration duration;
   final bool hasPrevious;
   final bool hasNext;
   final bool isExpanded;
@@ -426,13 +430,24 @@ class _DiscBody extends StatelessWidget {
                   const SizedBox(height: 4),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(999),
-                    child: LinearProgressIndicator(
-                      value: progress.clamp(0.0, 1.0),
-                      minHeight: 2.5,
-                      backgroundColor: Colors.white.withValues(alpha: 0.2),
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        Color(0xFFEF4444),
-                      ),
+                    child: ValueListenableBuilder<Duration>(
+                      valueListenable: positionListenable,
+                      builder: (context, position, _) {
+                        final totalMs = duration.inMilliseconds;
+                        final ratio = totalMs <= 0
+                            ? 0.0
+                            : (position.inMilliseconds / totalMs)
+                                .clamp(0.0, 1.0)
+                                .toDouble();
+                        return LinearProgressIndicator(
+                          value: ratio,
+                          minHeight: 2.5,
+                          backgroundColor: Colors.white.withValues(alpha: 0.2),
+                          valueColor: const AlwaysStoppedAnimation<Color>(
+                            Color(0xFFEF4444),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -441,7 +456,8 @@ class _DiscBody extends StatelessWidget {
           )
         : null;
 
-    final disc = Stack(
+    final disc = RepaintBoundary(
+      child: Stack(
       clipBehavior: Clip.none,
       alignment: Alignment.center,
       children: [
@@ -533,6 +549,7 @@ class _DiscBody extends StatelessWidget {
           ),
         ),
       ],
+    ),
     );
 
     return AnimatedSize(

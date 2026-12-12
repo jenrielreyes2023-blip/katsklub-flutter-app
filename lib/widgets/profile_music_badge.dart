@@ -8,6 +8,7 @@ import 'package:audioplayers/audioplayers.dart';
 
 import '../config/api_config.dart';
 import '../models/user.dart';
+import '../services/global_audio_player_service.dart';
 import '../services/voice_room_controller.dart';
 import '../utils/app_route_observer.dart';
 
@@ -58,6 +59,7 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
     WidgetsBinding.instance.addObserver(this);
     ProfileMusicBadge._activeInstances.add(this);
     VoiceRoomController.addSilenceAudioHook(ProfileMusicBadge.pauseAll);
+    GlobalAudioPlayerService.addBeforePlayHook(ProfileMusicBadge.pauseAll);
     VoiceRoomController().addListener(_onVoiceRoomChanged);
 
     _discController = AnimationController(
@@ -139,6 +141,7 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
     ProfileMusicBadge._activeInstances.remove(this);
     if (ProfileMusicBadge._activeInstances.isEmpty) {
       VoiceRoomController.removeSilenceAudioHook(ProfileMusicBadge.pauseAll);
+      GlobalAudioPlayerService.removeBeforePlayHook(ProfileMusicBadge.pauseAll);
     }
     _discController.dispose();
     _disposePlayer();

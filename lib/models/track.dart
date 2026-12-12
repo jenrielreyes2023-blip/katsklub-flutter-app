@@ -41,13 +41,35 @@ class Track {
   final DateTime? createdAt;
 
   bool get hasAudio => audioUrl.trim().isNotEmpty;
+  bool get isYouTube =>
+      audioUrl.trim().startsWith('youtube:') ||
+      trackType == 'youtube' ||
+      source == 'youtube';
+
+  String? get youtubeVideoId {
+    final trimmed = audioUrl.trim();
+    if (trimmed.startsWith('youtube:')) {
+      final id = trimmed.substring('youtube:'.length).trim();
+      return id.isNotEmpty ? id : null;
+    }
+    return null;
+  }
+
   bool get isUploaded =>
-      hasAudio || trackType == 'uploaded' || trackType == 'uploaded_audio';
+      !isYouTube &&
+      (hasAudio || trackType == 'uploaded' || trackType == 'uploaded_audio');
   bool get isApplePreview =>
       !hasAudio && (trackType == 'apple_music' || previewUrl.trim().isNotEmpty);
 
-  /// The URL that should be played, regardless of track type.
+  /// True when this track can be played directly OR via on-device YouTube
+  /// audio extraction.
+  bool get isPlayable =>
+      (isYouTube && youtubeVideoId != null) || playableUrl.isNotEmpty;
+
+  /// The direct audio URL for non-YouTube tracks. YouTube tracks return empty
+  /// here because their stream URL is extracted on-device on demand.
   String get playableUrl {
+    if (isYouTube) return '';
     final raw = hasAudio ? audioUrl : previewUrl;
     return raw.isEmpty ? '' : ApiConfig.assetUrl(raw);
   }

@@ -115,6 +115,8 @@ class MusicService {
     final List<dynamic> list;
     if (raw is List) {
       list = raw;
+    } else if (raw is Map<String, dynamic> && raw['tracks'] is List) {
+      list = raw['tracks'] as List<dynamic>;
     } else if (raw is Map<String, dynamic> && raw['songs'] is List) {
       list = raw['songs'] as List<dynamic>;
     } else if (raw is Map<String, dynamic> && raw['results'] is List) {
@@ -196,6 +198,35 @@ class MusicService {
     final data = await _authenticatedPost(
       ApiConfig.playlistTrackFromLibraryPath(playlistId),
       body: {'musicId': musicId},
+    );
+    final trackJson = _extractTrackJson(data);
+    if (trackJson.isEmpty) {
+      return null;
+    }
+    return Track.fromJson(trackJson);
+  }
+
+  /// Adds a YouTube track to a playlist (stored as `youtube:<videoId>` and
+  /// extracted on-device when played).
+  Future<Track?> addYouTubeTrack({
+    required int playlistId,
+    required String videoId,
+    required String title,
+    required String artist,
+    String? artworkUrl,
+    int? durationSeconds,
+  }) async {
+    final data = await _authenticatedPost(
+      '/api/playlists/$playlistId/tracks/youtube',
+      body: {
+        'videoId': videoId,
+        'title': title,
+        'artist': artist,
+        if (artworkUrl != null && artworkUrl.isNotEmpty)
+          'artworkUrl': artworkUrl,
+        if (durationSeconds != null && durationSeconds > 0)
+          'duration': durationSeconds,
+      },
     );
     final trackJson = _extractTrackJson(data);
     if (trackJson.isEmpty) {

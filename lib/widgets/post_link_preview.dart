@@ -731,83 +731,87 @@ class _InlineAudioProgressBarState extends State<_InlineAudioProgressBar> {
 
   @override
   Widget build(BuildContext context) {
-    return Selector<GlobalAudioPlayerService,
-        ({Duration position, Duration duration, double progress})>(
-      selector: (_, player) => (
-        position: player.currentTime,
-        duration: player.duration,
-        progress: player.progress,
-      ),
-      builder: (context, data, _) {
-        final durationMs = data.duration.inMilliseconds;
-        final sliderValue = (_dragValue ?? data.progress).clamp(0.0, 1.0);
-        final displayPosition = _dragValue != null && durationMs > 0
-            ? Duration(milliseconds: (durationMs * _dragValue!).round())
-            : data.position;
+    final player = context.read<GlobalAudioPlayerService>();
+    return Selector<GlobalAudioPlayerService, Duration>(
+      selector: (_, p) => p.duration,
+      builder: (context, duration, _) {
+        final durationMs = duration.inMilliseconds;
+        return ValueListenableBuilder<Duration>(
+          valueListenable: player.positionNotifier,
+          builder: (context, position, _) {
+            final progress = durationMs <= 0
+                ? 0.0
+                : (position.inMilliseconds / durationMs)
+                    .clamp(0.0, 1.0)
+                    .toDouble();
+            final sliderValue = (_dragValue ?? progress).clamp(0.0, 1.0);
+            final displayPosition = _dragValue != null && durationMs > 0
+                ? Duration(milliseconds: (durationMs * _dragValue!).round())
+                : position;
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {}, // Consume taps so seeking doesn't toggle card play/pause
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 3,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 6,
-                  ),
-                  overlayShape: const RoundSliderOverlayShape(
-                    overlayRadius: 12,
-                  ),
-                  activeTrackColor: const Color(0xFFEF4444),
-                  inactiveTrackColor: Colors.white.withValues(alpha: 0.32),
-                  thumbColor: Colors.white,
-                ),
-                child: Slider(
-                  value: sliderValue,
-                  onChangeStart: durationMs > 0
-                      ? (value) => setState(() => _dragValue = value)
-                      : null,
-                  onChanged: durationMs > 0
-                      ? (value) => setState(() => _dragValue = value)
-                      : null,
-                  onChangeEnd: durationMs > 0
-                      ? (value) {
-                          setState(() => _dragValue = null);
-                          final target = Duration(
-                            milliseconds: (durationMs * value).round(),
-                          );
-                          unawaited(
-                            context.read<GlobalAudioPlayerService>().seek(target),
-                          );
-                        }
-                      : null,
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {}, // Consume taps so seeking doesn't toggle card play/pause
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    _formatDuration(displayPosition),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 6,
+                      ),
+                      overlayShape: const RoundSliderOverlayShape(
+                        overlayRadius: 12,
+                      ),
+                      activeTrackColor: const Color(0xFFEF4444),
+                      inactiveTrackColor: Colors.white.withValues(alpha: 0.32),
+                      thumbColor: Colors.white,
+                    ),
+                    child: Slider(
+                      value: sliderValue,
+                      onChangeStart: durationMs > 0
+                          ? (value) => setState(() => _dragValue = value)
+                          : null,
+                      onChanged: durationMs > 0
+                          ? (value) => setState(() => _dragValue = value)
+                          : null,
+                      onChangeEnd: durationMs > 0
+                          ? (value) {
+                              setState(() => _dragValue = null);
+                              final target = Duration(
+                                milliseconds: (durationMs * value).round(),
+                              );
+                              unawaited(player.seek(target));
+                            }
+                          : null,
                     ),
                   ),
-                  Text(
-                    durationMs > 0 ? _formatDuration(data.duration) : '--:--',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.85),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        _formatDuration(displayPosition),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        durationMs > 0 ? _formatDuration(duration) : '--:--',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
