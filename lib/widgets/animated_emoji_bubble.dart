@@ -124,3 +124,128 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble> {
     );
   }
 }
+
+/// Compact looping animated WebP emoji glyph for reaction bars, reaction
+/// dropdown grids, and reaction pills.
+///
+/// Reuses [EmojiEffectService]'s disk/memory cache and 404 negative cache,
+/// reserving a fixed [size] square so layout never jumps while downloading.
+class AnimatedEmojiGlyph extends StatefulWidget {
+  const AnimatedEmojiGlyph({
+    required this.emoji,
+    this.size = 28.0,
+    super.key,
+  });
+
+  final String emoji;
+  final double size;
+
+  @override
+  State<AnimatedEmojiGlyph> createState() => _AnimatedEmojiGlyphState();
+}
+
+class _AnimatedEmojiGlyphState extends State<AnimatedEmojiGlyph> {
+  File? _file;
+  int _gen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant AnimatedEmojiGlyph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.emoji != widget.emoji) {
+      _sync();
+    }
+  }
+
+  void _sync() {
+    final service = EmojiEffectService.instance;
+    final cached = service.getCachedAnimatedEmojiFileSync(widget.emoji);
+    if (cached != null) {
+      _file = cached;
+      return;
+    }
+    _file = null;
+    if (service.isAnimatedEmojiKnownMissing(widget.emoji)) {
+      return;
+    }
+    final gen = ++_gen;
+    unawaited(_load(widget.emoji, gen));
+  }
+
+  Future<void> _load(String emoji, int gen) async {
+    final file =
+        await EmojiEffectService.instance.resolveAnimatedEmojiFile(emoji);
+    if (!mounted || gen != _gen || file == null) return;
+    setState(() => _file = file);
+  }
+
+  Widget _staticFallback() {
+    return Center(
+      child: Text(
+        ensureEmojiPresentation(widget.emoji),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: widget.size * 0.72,
+          height: 1.05,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final file = _file;
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: file != null
+          ? RepaintBoundary(
+              child: Image.file(
+                file,
+                width: widget.size,
+                height: widget.size,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (_, __, ___) => _staticFallback(),
+              ),
+            )
+          : _staticFallback(),
+    );
+  }
+}
+
+/// Curated list of verified R2 animated emojis for the DM reaction dropdown.
+/// Every entry is verified HTTP 200 on `animated-emoji/<CODE>/0.webp`.
+const List<String> kQuickReactionEmojis = <String>[
+  '❤️',
+  '👍',
+  '😂',
+  '😮',
+  '😢',
+  '🔥',
+];
+
+const List<String> kExtendedReactionEmojis = <String>[
+  '😍', '🥰', '😘', '😭', '😡', '🤯',
+  '🤔', '👏', '🙌', '🙏', '🎉', '✨',
+  '💯', '💔', '😎', '🥳', '🤣', '🥺',
+  '😱', '🤩', '😴', '🤮', '🤡', '💀',
+  '👻', '👀', '🫡', '🤝', '💪', '🫶',
+  '🌹', '⚡', '💥', '🏆', '🎵', '☕',
+  '🍕', '👎', '😁', '😅', '😊', '😉',
+  '😇', '😋', '😜', '🤪', '🤨', '😏',
+  '😒', '🙄', '😬', '😌', '😔', '😷',
+  '🤒', '🤕', '🥵', '🥶', '🥴', '😵',
+  '🤠', '😈', '💩', '🙈', '🙉', '🙊',
+  '💋', '💌', '💘', '💝', '💖', '💗',
+  '💓', '💞', '💕', '💟', '❣️', '🧡',
+  '💛', '💚', '💙', '💜', '🖤', '🤍',
+  '👌', '✌️', '🤞', '🤟', '🤘', '🤙',
+  '👋', '👑', '💎', '🌟', '🌈', '🎈',
+];

@@ -9471,6 +9471,7 @@ class _MessengerOverlayContentState extends State<_MessengerOverlayContent>
   late Animation<double> _fadeAnimation;
   late Animation<double> _scaleAnimation;
   late Animation<double> _slideAnimation;
+  bool _showMoreReactions = false;
 
   @override
   void initState() {
@@ -9546,8 +9547,9 @@ class _MessengerOverlayContentState extends State<_MessengerOverlayContent>
     final spaceBelow = screenSize.height - (widget.bubbleOffset.dy + widget.bubbleSize.height) - padding.bottom;
 
     // Reactions Pill Dimensions
-    const reactionBarHeight = 44.0;
-    const reactionBarWidth = 240.0;
+    const reactionBarHeight = 48.0;
+    final reactionBarWidth =
+        (screenSize.width - 24.0).clamp(240.0, 292.0).toDouble();
 
     // Action Sheet Dimensions
     const actionSheetWidth = 185.0;
@@ -9597,7 +9599,14 @@ class _MessengerOverlayContentState extends State<_MessengerOverlayContent>
       actionSheetX = widget.bubbleOffset.dx.clamp(12.0, screenSize.width - actionSheetWidth - 12.0);
     }
 
-    final quickEmojis = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
+    const quickEmojis = kQuickReactionEmojis;
+    const dropdownHeight = 216.0;
+    final spaceBelowBar =
+        screenSize.height - padding.bottom - (reactionBarY + reactionBarHeight) - 10.0;
+    final double dropdownY = spaceBelowBar >= dropdownHeight
+        ? reactionBarY + reactionBarHeight + 8.0
+        : (reactionBarY - dropdownHeight - 8.0)
+            .clamp(padding.top + 6.0, screenSize.height - padding.bottom - dropdownHeight - 6.0);
 
     return PopScope(
       canPop: false,
@@ -9679,26 +9688,104 @@ class _MessengerOverlayContentState extends State<_MessengerOverlayContent>
                     boxShadow: overlayShadow,
                   ),
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: quickEmojis.map((emoji) {
-                      final isSelected = widget.message.myReaction == emoji;
-                      return _EmojiReactionButton(
-                        emoji: emoji,
-                        isSelected: isSelected,
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      ...quickEmojis.map((emoji) {
+                        final isSelected = widget.message.myReaction == emoji;
+                        return _EmojiReactionButton(
+                          emoji: emoji,
+                          isSelected: isSelected,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            _dismissWithAction(() {
+                              widget.onSelectReaction(emoji);
+                            });
+                          },
+                        );
+                      }),
+                      GestureDetector(
+                        key: const Key('reaction_more_dropdown_btn'),
                         onTap: () {
-                          HapticFeedback.lightImpact();
-                          _dismissWithAction(() {
-                            widget.onSelectReaction(emoji);
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _showMoreReactions = !_showMoreReactions;
                           });
                         },
-                      );
-                    }).toList(),
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : Colors.black.withValues(alpha: 0.06),
+                            shape: BoxShape.circle,
+                          ),
+                          child: AnimatedRotation(
+                            turns: _showMoreReactions ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            child: Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 20,
+                              color: onSurfaceColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
 
+            // 3b. Expandable Animated Emoji Reaction Dropdown
+            if (_showMoreReactions)
+              Positioned(
+                left: reactionBarX,
+                top: dropdownY,
+                width: reactionBarWidth,
+                height: dropdownHeight,
+                child: Container(
+                  key: const Key('reaction_more_dropdown_panel'),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(18),
+                    border: overlayBorder,
+                    boxShadow: overlayShadow,
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: GridView.builder(
+                      padding: const EdgeInsets.all(8),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 6,
+                        mainAxisSpacing: 6,
+                        crossAxisSpacing: 4,
+                      ),
+                      itemCount: kExtendedReactionEmojis.length,
+                      itemBuilder: (context, index) {
+                        final emoji = kExtendedReactionEmojis[index];
+                        final isSelected = widget.message.myReaction == emoji;
+                        return _EmojiReactionButton(
+                          emoji: emoji,
+                          isSelected: isSelected,
+                          size: 28,
+                          onTap: () {
+                            HapticFeedback.lightImpact();
+                            _dismissWithAction(() {
+                              widget.onSelectReaction(emoji);
+                            });
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+
             // 4. Separate Floating Action Sheet Card
+            if (!_showMoreReactions)
             Positioned(
               left: actionSheetX,
               top: actionSheetY,
@@ -9800,11 +9887,13 @@ class _EmojiReactionButton extends StatefulWidget {
     required this.emoji,
     required this.isSelected,
     required this.onTap,
+    this.size = 28.0,
   });
 
   final String emoji;
   final bool isSelected;
   final VoidCallback onTap;
+  final double size;
 
   @override
   State<_EmojiReactionButton> createState() => _EmojiReactionButtonState();
@@ -9821,7 +9910,7 @@ class _EmojiReactionButtonState extends State<_EmojiReactionButton> {
       onTapCancel: () => setState(() => _isPressed = false),
       onTap: widget.onTap,
       child: AnimatedScale(
-        scale: _isPressed ? 1.3 : (widget.isSelected ? 1.15 : 1.0),
+        scale: _isPressed ? 1.28 : (widget.isSelected ? 1.12 : 1.0),
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOutCubic,
         child: Container(
@@ -9834,9 +9923,9 @@ class _EmojiReactionButtonState extends State<_EmojiReactionButton> {
                 : Colors.transparent,
             shape: BoxShape.circle,
           ),
-          child: Text(
-            widget.emoji,
-            style: TextStyle(fontFamily: 'SF Pro Rounded', fontSize: 19.sp),
+          child: AnimatedEmojiGlyph(
+            emoji: widget.emoji,
+            size: widget.size,
           ),
         ),
       ),
@@ -10129,14 +10218,22 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                widget.emoji,
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  fontSize: 11.5.sp,
-                  height: 1.1,
+              if (widget.emoji.startsWith('+'))
+                Text(
+                  widget.emoji,
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    fontSize: 11.sp,
+                    fontWeight: FontWeight.w700,
+                    color: widget.textColor,
+                    height: 1.1,
+                  ),
+                )
+              else
+                AnimatedEmojiGlyph(
+                  emoji: widget.emoji,
+                  size: 16,
                 ),
-              ),
               if (widget.count > 1) ...[
                 const SizedBox(width: 2.5),
                 AnimatedSwitcher(
