@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user.dart';
 import '../models/voice_room.dart';
 import '../config/api_config.dart';
@@ -501,7 +502,11 @@ class VoiceRoomController extends ChangeNotifier {
     return null;
   }
 
-  Future<void> playCdnMusic(VoiceRoomMusicTrack track, {int? queueIndex}) async {
+  Future<void> playCdnMusic(
+    VoiceRoomMusicTrack track, {
+    int? queueIndex,
+    int startPositionMs = 0,
+  }) async {
     if (!isHost) {
       // Remote guest DJ / owner: emit play event to socket so host device plays it via Aux for everyone
       final user = currentUser;
@@ -579,6 +584,7 @@ class VoiceRoomController extends ChangeNotifier {
         resolvedStreamUrl,
         volume: _roomMusicVolume,
         playLocally: true,
+        startPositionMs: startPositionMs,
       );
 
       // Fallback to original HTTP streamUrl if direct YouTube URL failed in ZegoMediaPlayer
@@ -612,7 +618,7 @@ class VoiceRoomController extends ChangeNotifier {
       _isRoomMusicPlaying = true;
       _isRoomMusicLoading = false;
       _roomMusicCurrentDuration = ZegoVoiceService().mediaPlayerDurationNotifier.value;
-      _syncedMusicPositionMs = 0;
+      _syncedMusicPositionMs = startPositionMs > 0 ? startPositionMs : 0;
       _syncedMusicDurationMs = _roomMusicCurrentDuration?.inMilliseconds ?? (track.durationSeconds * 1000);
       _syncedMusicReceivedAt = DateTime.now();
       _startHostMusicSyncTimer();
@@ -818,10 +824,80 @@ class VoiceRoomController extends ChangeNotifier {
     });
   }
 
+  static const String _prefActiveRoomId = 'active_vr_room_id';
+  static const String _prefActiveRoomUserId = 'active_vr_user_id';
+  static const String _prefActiveRoomSavedAt = 'active_vr_saved_at_ms';
+  static const int _graceRestoreWindowMs = 2 * 60 * 1000; // 2 minutes
+
+  Future<void> _persistActiveRoomSession(int roomId, String userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_prefActiveRoomId, roomId);
+      await prefs.setString(_prefActiveRoomUserId, userId);
+      await prefs.setInt(_prefActiveRoomSavedAt, DateTime.now().millisecondsSinceEpoch);
+    } catch (_) {}
+  }
+
+  Future<void> _clearActiveRoomSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefActiveRoomId);
+      await prefs.remove(_prefActiveRoomUserId);
+      await prefs.remove(_prefActiveRoomSavedAt);
+    } catch (_) {}
+  }
+
+  /// Attempts to auto-restore the user's previous voice room in minimized pill mode
+  /// if the app was swiped out / force-closed within the 2-minute grace window.
+  Future<void> tryRestoreActiveRoom(User user) async {
+    if (_currentRoom != null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedRoomId = prefs.getInt(_prefActiveRoomId);
+      final savedUserId = prefs.getString(_prefActiveRoomUserId);
+      final savedAtMs = prefs.getInt(_prefActiveRoomSavedAt) ?? 0;
+
+      if (savedRoomId == null || savedUserId == null || savedAtMs <= 0) return;
+
+      final elapsed = DateTime.now().millisecondsSinceEpoch - savedAtMs;
+      if (savedUserId != user.id.toString() || elapsed < 0 || elapsed > _graceRestoreWindowMs) {
+        await _clearActiveRoomSession();
+        return;
+      }
+
+      final token = await AuthService().getToken();
+      final res = await http.get(
+        ApiConfig.uri('/api/voice-rooms/$savedRoomId'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true && data['room'] is Map) {
+          final room = VoiceRoom.fromJson(Map<String, dynamic>.from(data['room']));
+          if (_currentRoom == null) {
+            debugPrint('[VoiceRoomController] 🔄 Auto-restoring VR $savedRoomId (minimized) after ${elapsed}ms');
+            await enterRoom(room, user, minimized: true);
+            return;
+          }
+        }
+      }
+      await _clearActiveRoomSession();
+    } catch (e) {
+      debugPrint('[VoiceRoomController] tryRestoreActiveRoom error: $e');
+    }
+  }
+
   void _sendHeartbeat() {
     if (_currentRoom == null) return;
     final socket = FeedService.getSocket();
     final user = currentUser;
+    if (user != null) {
+      unawaited(_persistActiveRoomSession(_currentRoom!.id, user.id.toString()));
+    }
     if (socket != null && socket.connected && user != null) {
       socket.emit('voice_room:heartbeat', {
         'roomId': _currentRoom!.id,
@@ -1367,10 +1443,11 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   /// Joins a voice room, connects Zego audio, and registers socket listeners
-  Future<bool> enterRoom(VoiceRoom room, User user) async {
+  Future<bool> enterRoom(VoiceRoom room, User user, {bool minimized = false}) async {
     // If already in the same room, just un-minimize
     if (_currentRoom?.id == room.id) {
-      _isMinimized = false;
+      _isMinimized = minimized;
+      unawaited(_persistActiveRoomSession(room.id, user.id.toString()));
       unawaited(VoiceRoomForegroundService.start(
         roomId: room.id.toString(),
         title: 'In a voiceroom. ID: ${room.id}',
@@ -1395,8 +1472,9 @@ class VoiceRoomController extends ChangeNotifier {
       isHostInRoom: isUserHost ? true : room.isHostInRoom,
     );
     _currentUser = user;
-    _isMinimized = false;
+    _isMinimized = minimized;
     _isMusicPillVisible = true;
+    unawaited(_persistActiveRoomSession(room.id, user.id.toString()));
     _mySeatIndex = null;
     _isMuted = false;
     _isHostMuted = false;
@@ -3016,6 +3094,7 @@ class VoiceRoomController extends ChangeNotifier {
 
     // Stop voice room foreground service
     unawaited(VoiceRoomForegroundService.stop());
+    unawaited(_clearActiveRoomSession());
 
     _currentRoom = null;
     _currentUser = null;
@@ -3168,13 +3247,18 @@ class VoiceRoomController extends ChangeNotifier {
         return;
       }
 
-      // 2. If a track is marked as actively playing in the room (e.g. started by guest DJ or host):
+      // 2. If a track is marked as actively playing in the room (e.g. started by admin or restored after rejoin):
       if (isPlaying && _roomCdnTrack != null) {
         final currentZegoTrack = _roomCdnTrack!;
         if (!_localPlaybackActive || _currentPlayingTrackId != currentZegoTrack.id) {
-          debugPrint('[VoiceRoomController] Host starting Zego Aux playback for track: "${currentZegoTrack.title}"');
+          final resumePosMs = (data['positionMs'] as num?)?.toInt() ?? 0;
+          debugPrint('[VoiceRoomController] Host starting Zego Aux playback for track: "${currentZegoTrack.title}" (resumePosMs=$resumePosMs)');
           _currentPlayingTrackId = currentZegoTrack.id;
-          unawaited(playCdnMusic(currentZegoTrack, queueIndex: _currentQueueIndex));
+          unawaited(playCdnMusic(
+            currentZegoTrack,
+            queueIndex: _currentQueueIndex,
+            startPositionMs: resumePosMs > 1000 ? resumePosMs : 0,
+          ));
           return;
         }
       }

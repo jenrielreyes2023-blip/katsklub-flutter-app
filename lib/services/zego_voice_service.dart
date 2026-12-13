@@ -357,6 +357,7 @@ class ZegoVoiceService {
     String url, {
     double volume = 0.85,
     bool playLocally = true,
+    int startPositionMs = 0,
   }) async {
     try {
       await ensureInitialized();
@@ -479,6 +480,22 @@ class ZegoVoiceService {
       // Diagnostic 3: Call start() AFTER loadResource succeeds
       debugPrint('[ZegoVoiceService] Calling player.start()...');
       await player.start();
+
+      // Resume from saved position (e.g., after accidental swipe-out / force close rejoin)
+      if (startPositionMs > 1000) {
+        final maxSeek = _mediaPlayerTotalDurationMs > 2000
+            ? _mediaPlayerTotalDurationMs - 1500
+            : startPositionMs;
+        if (startPositionMs < maxSeek || _mediaPlayerTotalDurationMs == 0) {
+          try {
+            debugPrint('[ZegoVoiceService] Seeking resumed track to ${startPositionMs}ms...');
+            await player.seekTo(startPositionMs);
+            mediaPlayerProgressNotifier.value = Duration(milliseconds: startPositionMs);
+          } catch (e) {
+            debugPrint('[ZegoVoiceService] seekTo($startPositionMs) failed: $e');
+          }
+        }
+      }
 
       // Re-apply aux and volumes after start() because native audio device init can reset routing
       await player.enableAux(true);

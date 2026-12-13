@@ -119,6 +119,9 @@ class _KatsKlubAppState extends State<KatsKlubApp> {
     _currentUser = widget.initialUser;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       UpdateChecker.checkForUpdates();
+      if (_currentUser != null) {
+        VoiceRoomController().tryRestoreActiveRoom(_currentUser!);
+      }
     });
   }
 
