@@ -1,6 +1,27 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+/// Embedded 64x64 WebP of the KatsKlub orange fingerheart launcher icon (Dart-only / Shorebird OTA safe).
+final Uint8List _kKatsFingerHeartLogoBytes = base64Decode(
+  'UklGRkIDAABXRUJQVlA4IDYDAABwEgCdASpAAEAAPjEYiUMiIaEUDAWoIAMEtgBoQa99k/HT9Vfg'
+  'Ep78R+/mIA/jv0A6wHeAdYD9VfUB+uHUA9AD+k9QB6AHle/sB8DP7eewB+z9LoWmAwR5PdB4AaSO'
+  'Y/4qfpH2BPy+6+no4fscbHwlIN8FTAdAobbHgdzK2lC7x4reUURfWzrLusMfCqegmG7AYikdxFwG'
+  'TISxytgA/vKIf//I3cFrDyn7//GTZ6T7xdPD6G7LH50f0Ifrw2/+Iup39puBQX1qppDUiKr8kB7V'
+  '6G+9CbKsb+Jlro92OrkEdWif+hMejwNVgXY2aY82p4obGVlnLAS3dpB+NUomHrnp9mWXLzMIvEWH'
+  '+Tee7QzJRSF+qLnYeJ8e1weoJcsNPDRkOlIPPf9X4TIGjpxWvN5g6Rud/MyuDYtmr5bmy5fOLgj7'
+  't9wEcJ1M+/ahwxTcZeCiq5xJeBCckmO1g+T6GJ8BlPohNkWNU0JByP+ZGntvclcOfSBkJCC9YHql'
+  'TCMfc4XSFANAQ/QCrMoVuDLgwTaTjtkLyBuTECHrhaPP5X1nNPLdrcvFsAvHBv6a7jTUJr3PZsU0'
+  'Qd3tcvchtho37MXpH/x23uL2Lqun0oOSp9VvmZ0IBauYErMIgTleT/Uu60ioYOWktfIF3d9fx4Mv'
+  'WuXSVnIV/5sBCWgUnDd1V1g3OhCdkmRo+c3670uF6SYDgpNbMjMmrKMogIV/k0zxB4eyUsu2ZEPj'
+  'WuHJUlG2/ZESJCAsqrNOH0m8R8pevnyrZfnQl3zoVE8sO+P5Xut4tIKaHdxLMt+I7KH6fSYNfTSO'
+  'PaoJbRfywxhjZlpZZCy/X3fgp2ltwjJ2F+xiQGSy+Wqyv+AIEtWMlrBMBtWhkezWv+Zrd6s/221v'
+  'Ub+cqnqRj7cITyJiHu3g8vQCxLkEPeHyusVfaYqdd8TTl4RDfDlHf/F0exMfgAlauvfRbAXPOMD8'
+  'lj3Zy0FuS/4YX+xhTycCP3PppJAo6Pdazdv7IEuXl/IngH1WjbJaWcpl1XfvpI+OSOUkSGLxEOBg'
+  '22nYdj5I2ZC/LpHfSzytd51Da0bQ66XE/cy6W9lt+PeAoahBwpN46EilIAA=',
+);
 
 /// Non-blocking WePlay-style floating dark pill toast shown above the keyboard /
 /// chat input bar for voice room chat errors (e.g. flood control, disabled chat).
@@ -139,11 +160,12 @@ class _VoiceRoomChatToastPillState extends State<_VoiceRoomChatToastPill>
                     if (widget.showAppLogo)
                       ClipRRect(
                         borderRadius: BorderRadius.circular(5.r),
-                        child: Image.asset(
-                          'assets/images/kats-logo-final.png',
+                        child: Image.memory(
+                          _kKatsFingerHeartLogoBytes,
                           width: 18.r,
                           height: 18.r,
                           fit: BoxFit.cover,
+                          gaplessPlayback: true,
                         ),
                       )
                     else
