@@ -266,20 +266,20 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                     SizedBox(width: 4.w),
                     Expanded(
                       child: Container(
-                        height: 36.h,
+                        height: 32.h,
                         decoration: BoxDecoration(
                           color: const Color(0xFFF5F6F8),
-                          borderRadius: BorderRadius.circular(18.r),
+                          borderRadius: BorderRadius.circular(16.r),
                         ),
-                        padding: EdgeInsets.symmetric(horizontal: 12.w),
+                        padding: EdgeInsets.symmetric(horizontal: 10.w),
                         child: Row(
                           children: [
                             Icon(
                               Icons.search_rounded,
                               color: _mutedGray,
-                              size: 18.r,
+                              size: 16.r,
                             ),
-                            SizedBox(width: 8.w),
+                            SizedBox(width: 6.w),
                             Expanded(
                               child: TextField(
                                 controller: _searchController,
@@ -287,14 +287,14 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                                 style: TextStyle(
                                   fontFamily: 'SF Pro Rounded',
                                   color: _darkText,
-                                  fontSize: 12.5.sp,
+                                  fontSize: 11.sp,
                                 ),
                                 decoration: InputDecoration(
                                   hintText: "Enter a singer's name/song's title",
                                   hintStyle: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     color: const Color(0xFFB5B7BF),
-                                    fontSize: 12.5.sp,
+                                    fontSize: 11.sp,
                                   ),
                                   isDense: true,
                                   border: InputBorder.none,
@@ -368,15 +368,15 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: isSelected ? _darkText : _mutedGray,
-                      fontSize: 14.sp,
+                      fontSize: 12.sp,
                       fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
-                  SizedBox(height: 5.h),
+                  SizedBox(height: 4.h),
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
-                    width: isSelected ? 14.w : 0,
-                    height: 2.5.h,
+                    width: isSelected ? 12.w : 0,
+                    height: 2.2.h,
                     decoration: BoxDecoration(
                       color: _cyan,
                       borderRadius: BorderRadius.circular(999.r),
@@ -431,22 +431,22 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
           onTap: _handleCreatePlaylist,
           child: Container(
             width: double.infinity,
-            height: 44.h,
+            height: 38.h,
             decoration: BoxDecoration(
               color: _iceCyan,
-              borderRadius: BorderRadius.circular(12.r),
+              borderRadius: BorderRadius.circular(11.r),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.playlist_add_rounded, color: _cyan, size: 20.r),
-                SizedBox(width: 6.w),
+                Icon(Icons.playlist_add_rounded, color: _cyan, size: 17.r),
+                SizedBox(width: 5.w),
                 Text(
                   'Create Playlist',
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: _cyan,
-                    fontSize: 13.5.sp,
+                    fontSize: 11.5.sp,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -454,7 +454,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
             ),
           ),
         ),
-        SizedBox(height: 14.h),
+        SizedBox(height: 11.h),
 
         // Built-in "Favorites" card
         _buildPlaylistCard(
@@ -491,15 +491,15 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
         onTap();
       },
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(14.r),
+          borderRadius: BorderRadius.circular(13.r),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.055),
-              blurRadius: 14,
-              offset: const Offset(0, 3),
+              blurRadius: 12,
+              offset: const Offset(0, 2.5),
             ),
           ],
         ),
@@ -507,16 +507,16 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
           children: [
             // Glossy rounded-square cover with dark vinyl disc peeking on the right
             SizedBox(
-              width: 54.r,
-              height: 44.r,
+              width: 46.r,
+              height: 38.r,
               child: Stack(
                 alignment: Alignment.centerLeft,
                 children: [
                   Positioned(
                     right: 0,
                     child: Container(
-                      width: 34.r,
-                      height: 34.r,
+                      width: 29.r,
+                      height: 29.r,
                       decoration: const BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
@@ -531,10 +531,10 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                     ),
                   ),
                   Container(
-                    width: 44.r,
-                    height: 44.r,
+                    width: 38.r,
+                    height: 38.r,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12.r),
+                      borderRadius: BorderRadius.circular(10.r),
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
@@ -547,9 +547,9 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                           color: (isFavorites
                                   ? const Color(0xFFFF8DBB)
                                   : const Color(0xFF4FD1FF))
-                              .withValues(alpha: 0.30),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
+                              .withValues(alpha: 0.28),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
                         ),
                       ],
                     ),
@@ -557,13 +557,13 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                     child: Icon(
                       isFavorites ? Icons.favorite_rounded : Icons.queue_music_rounded,
                       color: Colors.white,
-                      size: 22.r,
+                      size: 19.r,
                     ),
                   ),
                 ],
               ),
             ),
-            SizedBox(width: 14.w),
+            SizedBox(width: 12.w),
 
             Expanded(
               child: Column(
@@ -577,17 +577,17 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: _darkText,
-                      fontSize: 14.5.sp,
+                      fontSize: 12.sp,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  SizedBox(height: 3.h),
+                  SizedBox(height: 2.h),
                   Text(
                     '$songCount ${songCount == 1 ? 'song' : 'songs'}',
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: _mutedGray,
-                      fontSize: 11.5.sp,
+                      fontSize: 10.sp,
                       fontWeight: FontWeight.w400,
                     ),
                   ),
@@ -627,7 +627,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                       style: TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         color: _cyan,
-                        fontSize: 12.sp,
+                        fontSize: 10.5.sp,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -640,7 +640,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                 style: TextStyle(
                   fontFamily: 'SF Pro Rounded',
                   color: _darkText,
-                  fontSize: 13.5.sp,
+                  fontSize: 11.5.sp,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -760,14 +760,14 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                         ),
                       )
                     else
-                      Icon(Icons.refresh_rounded, color: _cyan, size: 17.r),
-                    SizedBox(width: 5.w),
+                      Icon(Icons.refresh_rounded, color: _cyan, size: 15.r),
+                    SizedBox(width: 4.w),
                     Text(
                       'Refresh',
                       style: TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         color: _cyan,
-                        fontSize: 13.sp,
+                        fontSize: 11.sp,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -855,7 +855,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
     final subtitle = subtitleParts.isNotEmpty ? subtitleParts.join(' | ') : 'Music';
 
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: 10.h),
+      padding: EdgeInsets.symmetric(vertical: 7.5.h),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -872,12 +872,12 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: _darkText,
-                    fontSize: 13.5.sp,
+                    fontSize: 11.5.sp,
                     fontWeight: FontWeight.w600,
                     height: 1.2,
                   ),
                 ),
-                SizedBox(height: 3.h),
+                SizedBox(height: 2.h),
                 Text(
                   subtitle,
                   maxLines: 1,
@@ -885,7 +885,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: _mutedGray,
-                    fontSize: 11.sp,
+                    fontSize: 9.5.sp,
                     fontWeight: FontWeight.w400,
                     height: 1.2,
                   ),
@@ -894,7 +894,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
             ),
           ),
 
-          SizedBox(width: 8.w),
+          SizedBox(width: 6.w),
 
           // '+' Add to Playlist
           GestureDetector(
@@ -908,49 +908,49 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
               );
             },
             child: Padding(
-              padding: EdgeInsets.all(6.r),
+              padding: EdgeInsets.all(5.r),
               child: Icon(
                 Icons.add_rounded,
                 color: _iconGray,
-                size: 19.r,
+                size: 17.r,
               ),
             ),
           ),
 
-          SizedBox(width: 2.w),
+          SizedBox(width: 1.w),
 
           // Heart (Like / Favorites)
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => _toggleFavorite(track),
             child: Padding(
-              padding: EdgeInsets.all(6.r),
+              padding: EdgeInsets.all(5.r),
               child: Icon(
                 isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 color: isLiked ? _heartPink : _iconGray,
-                size: 18.r,
+                size: 16.r,
               ),
             ),
           ),
 
-          SizedBox(width: 6.w),
+          SizedBox(width: 5.w),
 
           // Ice-cyan 'Pick' pill button
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => _handlePickTrack(track),
             child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 13.w, vertical: 5.5.h),
+              padding: EdgeInsets.symmetric(horizontal: 10.5.w, vertical: 4.5.h),
               decoration: BoxDecoration(
                 color: _iceCyan,
-                borderRadius: BorderRadius.circular(14.r),
+                borderRadius: BorderRadius.circular(12.r),
               ),
               child: Text(
                 'Pick',
                 style: TextStyle(
                   fontFamily: 'SF Pro Rounded',
                   color: _cyan,
-                  fontSize: 11.5.sp,
+                  fontSize: 10.sp,
                   fontWeight: FontWeight.w700,
                   height: 1.0,
                 ),
@@ -976,18 +976,18 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: const Color(0xFF6B7280),
-                fontSize: 13.5.sp,
+                fontSize: 11.5.sp,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            SizedBox(height: 3.h),
+            SizedBox(height: 2.h),
             Text(
               subtitle,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: _mutedGray,
-                fontSize: 11.5.sp,
+                fontSize: 9.5.sp,
               ),
             ),
           ],

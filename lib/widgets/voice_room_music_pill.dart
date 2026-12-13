@@ -96,15 +96,15 @@ class _VoiceRoomMusicPillState extends State<VoiceRoomMusicPill>
       height: discSize,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: const Color(0xFF101116),
+        color: Colors.black.withValues(alpha: 0.42),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.24),
-          width: 1.0,
+          color: Colors.white.withValues(alpha: 0.20),
+          width: 0.9,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
-            blurRadius: 4,
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 3,
             offset: const Offset(0, 1),
           ),
         ],
@@ -159,7 +159,7 @@ class _VoiceRoomMusicPillState extends State<VoiceRoomMusicPill>
                 right: 6.w,
               ),
               decoration: BoxDecoration(
-                color: const Color(0xFF121318).withValues(alpha: 0.78),
+                color: Colors.black.withValues(alpha: 0.30),
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(12.r),
                   bottomLeft: Radius.circular(12.r),

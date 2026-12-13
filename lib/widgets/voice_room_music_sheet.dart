@@ -118,12 +118,12 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                 style: TextStyle(
                   fontFamily: 'SF Pro Rounded',
                   color: _darkText,
-                  fontSize: 15.sp,
+                  fontSize: 13.sp,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.2,
                 ),
               ),
-              SizedBox(height: 10.h),
+              SizedBox(height: 8.h),
 
               // Scrollable Queue List + Clear List
               Expanded(
@@ -181,18 +181,18 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: const Color(0xFF6B7280),
-                fontSize: 13.sp,
+                fontSize: 11.5.sp,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            SizedBox(height: 3.h),
+            SizedBox(height: 2.h),
             Text(
               'Tap Pick below to add songs to the room',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: _mutedGray,
-                fontSize: 11.sp,
+                fontSize: 9.5.sp,
               ),
             ),
           ],
@@ -234,7 +234,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
           : null,
       borderRadius: BorderRadius.circular(12.r),
       child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 8.h),
+        padding: EdgeInsets.symmetric(vertical: 5.5.h),
         child: Row(
           children: [
             // Circular artwork
@@ -242,10 +242,10 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
               child: track.artworkUrl.isNotEmpty
                   ? CachedNetworkImage(
                       imageUrl: track.artworkUrl,
-                      width: 44.r,
-                      height: 44.r,
-                      memCacheWidth: 120,
-                      memCacheHeight: 120,
+                      width: 36.r,
+                      height: 36.r,
+                      memCacheWidth: 104,
+                      memCacheHeight: 104,
                       fadeInDuration: Duration.zero,
                       fadeOutDuration: Duration.zero,
                       fit: BoxFit.cover,
@@ -253,7 +253,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                     )
                   : _buildArtworkFallback(),
             ),
-            SizedBox(width: 12.w),
+            SizedBox(width: 10.w),
 
             // Title + cyan equalizer + subtitle
             Expanded(
@@ -271,19 +271,19 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                           style: TextStyle(
                             fontFamily: 'SF Pro Rounded',
                             color: isThisPlaying ? _cyan : _darkText,
-                            fontSize: 13.5.sp,
+                            fontSize: 11.5.sp,
                             fontWeight: FontWeight.w600,
                             height: 1.2,
                           ),
                         ),
                       ),
                       if (isThisPlaying) ...[
-                        SizedBox(width: 6.w),
+                        SizedBox(width: 5.w),
                         _CyanEqualizerBars(isPlaying: isPlaying),
                       ],
                     ],
                   ),
-                  SizedBox(height: 3.h),
+                  SizedBox(height: 2.h),
                   Text(
                     subtitleText,
                     maxLines: 1,
@@ -291,7 +291,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: isThisPlaying ? _cyan : _mutedGray,
-                      fontSize: 11.sp,
+                      fontSize: 9.5.sp,
                       fontWeight: FontWeight.w400,
                       height: 1.2,
                     ),
@@ -412,14 +412,14 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
 
   Widget _buildArtworkFallback() {
     return Container(
-      width: 44.r,
-      height: 44.r,
+      width: 36.r,
+      height: 36.r,
       color: const Color(0xFFF0F2F5),
       alignment: Alignment.center,
       child: Icon(
         Icons.music_note_rounded,
         color: _mutedGray,
-        size: 20.r,
+        size: 17.r,
       ),
     );
   }
@@ -445,15 +445,15 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                 Icon(
                   Icons.delete_outline_rounded,
                   color: const Color(0xFFB4B7BF),
-                  size: 15.r,
+                  size: 13.5.r,
                 ),
-                SizedBox(width: 4.w),
+                SizedBox(width: 3.5.w),
                 Text(
                   'Clear List',
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: const Color(0xFFB4B7BF),
-                    fontSize: 12.sp,
+                    fontSize: 10.5.sp,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -545,8 +545,8 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                           }
                         : null,
                     child: Container(
-                      width: 36.r,
-                      height: 36.r,
+                      width: 32.r,
+                      height: 32.r,
                       decoration: BoxDecoration(
                         color: canControl
                             ? const Color(0xFFF5F6F8)
@@ -557,7 +557,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                       child: Icon(
                         isMusicPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                         color: iconColor,
-                        size: 20.r,
+                        size: 18.r,
                       ),
                     ),
                   ),
@@ -675,7 +675,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _cyan,
-                          fontSize: 9.5.sp,
+                          fontSize: 8.5.sp,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -685,7 +685,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                           borderRadius: BorderRadius.circular(999.r),
                           child: LinearProgressIndicator(
                             value: progress,
-                            minHeight: 3.h,
+                            minHeight: 2.6.h,
                             backgroundColor: const Color(0xFFECEEF2),
                             valueColor: const AlwaysStoppedAnimation<Color>(_cyan),
                           ),
@@ -697,7 +697,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _cyan,
-                          fontSize: 9.5.sp,
+                          fontSize: 8.5.sp,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -711,7 +711,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
 
         // Overlapping Floating Cyan Circular "Pick" Button (Top-Right)
         Positioned(
-          top: -18.h,
+          top: -15.h,
           right: 10.w,
           child: GestureDetector(
             onTap: () {
@@ -719,8 +719,8 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
               VoiceRoomMusicPickerScreen.open(context, widget.controller);
             },
             child: Container(
-              width: 54.r,
-              height: 54.r,
+              width: 48.r,
+              height: 48.r,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: const LinearGradient(
@@ -730,13 +730,13 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                 ),
                 border: Border.all(
                   color: const Color(0xFFC5F0FF),
-                  width: 2.2,
+                  width: 2.0,
                 ),
                 boxShadow: [
                   BoxShadow(
                     color: _cyan.withValues(alpha: 0.35),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
                   ),
                 ],
               ),
@@ -746,7 +746,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                   Icon(
                     Icons.mic_rounded,
                     color: Colors.white,
-                    size: 20.r,
+                    size: 18.r,
                   ),
                   SizedBox(height: 1.h),
                   Text(
@@ -754,7 +754,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: Colors.white,
-                      fontSize: 10.5.sp,
+                      fontSize: 9.5.sp,
                       fontWeight: FontWeight.w700,
                       height: 1.0,
                     ),
