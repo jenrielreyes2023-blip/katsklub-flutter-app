@@ -229,7 +229,7 @@ class VoiceRoomController extends ChangeNotifier {
   /// Live playback position synced across both Host (via ZegoMediaPlayer) and Listeners (via socket sync).
   Duration get syncedMusicPosition {
     if (roomMusicTitle.isEmpty) return Duration.zero;
-    if (isHost && _localPlaybackActive) {
+    if (isHost && (_localPlaybackActive || _isRoomMusicPlaying)) {
       return ZegoVoiceService().mediaPlayerProgressNotifier.value;
     }
     int ms = _syncedMusicPositionMs;
@@ -244,7 +244,7 @@ class VoiceRoomController extends ChangeNotifier {
   /// Total track duration synced across both Host and Listeners.
   Duration get syncedMusicDuration {
     if (roomMusicTitle.isEmpty) return Duration.zero;
-    if (isHost && _localPlaybackActive) {
+    if (isHost && (_localPlaybackActive || _isRoomMusicPlaying)) {
       final zegoDur = ZegoVoiceService().mediaPlayerDurationNotifier.value;
       if (zegoDur.inMilliseconds > 0) return zegoDur;
       if (_roomMusicCurrentDuration != null && _roomMusicCurrentDuration!.inMilliseconds > 0) {
@@ -393,7 +393,23 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   void clearQueue() {
-    if (!isHost || _currentRoom == null) return;
+    if (!isRoomAdminOrOwner || _currentRoom == null) return;
+    // Immediately clear local state and stop audio on Host without waiting for socket echo
+    _musicQueue.clear();
+    _roomCdnTrack = null;
+    _currentPlayingTrackId = null;
+    _currentQueueIndex = -1;
+    _isRoomMusicPlaying = false;
+    _isRoomMusicLoading = false;
+    _isMusicEnabled = false;
+    _syncedMusicPositionMs = 0;
+    _syncedMusicDurationMs = 0;
+    _syncedMusicReceivedAt = null;
+    if (isHost) {
+      unawaited(_stopLocalMusicInternal());
+    }
+    notifyListeners();
+
     final socket = FeedService.getSocket();
     if (socket != null && socket.connected) {
       socket.emit('voice_room:music_queue_clear', {
@@ -597,6 +613,7 @@ class VoiceRoomController extends ChangeNotifier {
           track.streamUrl.trim(),
           volume: _roomMusicVolume,
           playLocally: true,
+          startPositionMs: startPositionMs,
         );
       }
 
@@ -639,32 +656,38 @@ class VoiceRoomController extends ChangeNotifier {
         );
       }
 
-      // Emit track change to socket
-      final user = currentUser;
-      void emitPlay(dynamic s) {
-        if (s != null && s.connected == true && _currentRoom != null) {
-          debugPrint('[VoiceRoomController] ▶️ Emitting voice_room:music_play: roomId=${_currentRoom!.id}, track=${track.title}, queueIndex=$_currentQueueIndex, userId=${user?.id}');
-          s.emit('voice_room:music_play', {
-            'roomId': _currentRoom!.id,
-            'track': track.toJson(),
-            'queueIndex': _currentQueueIndex,
-            'userId': user?.id,
-            'user': {
-              'id': user?.id,
-              'username': user?.username,
-              'fullName': user?.fullName ?? user?.username,
-            },
-          });
-        }
-      }
-
-      final socket = FeedService.getSocket();
-      if (socket != null && socket.connected) {
-        emitPlay(socket);
-        // Send initial duration/position sync shortly after Zego starts playing
-        Future.delayed(const Duration(milliseconds: 600), _emitHostMusicSync);
+      // Emit track change to socket ONLY when starting fresh (startPositionMs == 0).
+      // When resuming after a rejoin (startPositionMs > 0), DO NOT emit voice_room:music_play
+      // because the backend resets positionMs=0 on music_play; emit music_sync instead!
+      if (startPositionMs > 0) {
+        Future.delayed(const Duration(milliseconds: 700), _emitHostMusicSync);
       } else {
-        FeedService.onSocketReady((s) => emitPlay(s));
+        final user = currentUser;
+        void emitPlay(dynamic s) {
+          if (s != null && s.connected == true && _currentRoom != null) {
+            debugPrint('[VoiceRoomController] ▶️ Emitting voice_room:music_play: roomId=${_currentRoom!.id}, track=${track.title}, queueIndex=$_currentQueueIndex, userId=${user?.id}');
+            s.emit('voice_room:music_play', {
+              'roomId': _currentRoom!.id,
+              'track': track.toJson(),
+              'queueIndex': _currentQueueIndex,
+              'userId': user?.id,
+              'user': {
+                'id': user?.id,
+                'username': user?.username,
+                'fullName': user?.fullName ?? user?.username,
+              },
+            });
+          }
+        }
+
+        final socket = FeedService.getSocket();
+        if (socket != null && socket.connected) {
+          emitPlay(socket);
+          // Send initial duration/position sync shortly after Zego starts playing
+          Future.delayed(const Duration(milliseconds: 600), _emitHostMusicSync);
+        } else {
+          FeedService.onSocketReady((s) => emitPlay(s));
+        }
       }
     } catch (e) {
       debugPrint('[VoiceRoomController] playCdnMusic error: $e');
@@ -1700,6 +1723,12 @@ class VoiceRoomController extends ChangeNotifier {
     if (!isHost) return;
     final state = ZegoVoiceService().mediaPlayerStateNotifier.value;
     final isPlaying = state == ZegoMediaPlayerState.Playing;
+    if (isPlaying && _roomCdnTrack != null) {
+      _localPlaybackActive = true;
+      _currentPlayingTrackId = _roomCdnTrack!.id;
+      _isRoomMusicLoading = false;
+      _startHostMusicSyncTimer();
+    }
     if (_isRoomMusicPlaying != isPlaying && state != ZegoMediaPlayerState.NoPlay) {
       _isRoomMusicPlaying = isPlaying;
       notifyListeners();
@@ -3183,14 +3212,41 @@ class VoiceRoomController extends ChangeNotifier {
     _isMusicEnabled = isEnabled || track != null || _musicQueue.isNotEmpty;
 
     final isQueueAdd = action == 'queue_add';
+    final isClearOrStop = action == 'queue_clear' ||
+        action == 'stop' ||
+        action == 'disable' ||
+        (!isEnabled && track == null && _musicQueue.isEmpty);
+
+    // ----------------------------------------------------
+    // IMMEDIATE FULL CLEANUP ON CLEAR LIST / STOP / DISABLE
+    // ----------------------------------------------------
+    if (isClearOrStop) {
+      _roomCdnTrack = null;
+      _currentPlayingTrackId = null;
+      _currentQueueIndex = -1;
+      _isRoomMusicPlaying = false;
+      _isRoomMusicLoading = false;
+      _isMusicEnabled = false;
+      _syncedMusicPositionMs = 0;
+      _syncedMusicDurationMs = 0;
+      _syncedMusicReceivedAt = null;
+      if (isHost) {
+        // Unconditionally stop ZegoMediaPlayer even if _localPlaybackActive drifted
+        unawaited(_stopLocalMusicInternal());
+      } else {
+        unawaited(GlobalAudioPlayerService.instance.stopVoiceRoomMusic());
+      }
+      notifyListeners();
+      return;
+    }
 
     // ----------------------------------------------------
     // PRESERVE CURRENT PLAYBACK ON QUEUE ADD
     // ----------------------------------------------------
-    // If local host is ALREADY actively playing a song, and this update is merely a queue addition,
-    // NEVER disrupt, pause, or switch the currently playing track!
-    if (isHost && _localPlaybackActive && _isRoomMusicPlaying && isQueueAdd) {
-      debugPrint('[VoiceRoomController] 🎵 Queue updated (+1 track) while playing. Active playback preserved.');
+    // If local host is ALREADY playing, paused, or loading a song, and this update is merely a queue addition,
+    // NEVER disrupt, restart, or switch the currently playing track!
+    if (isHost && (_localPlaybackActive || _isRoomMusicLoading || _isRoomMusicPlaying) && isQueueAdd) {
+      debugPrint('[VoiceRoomController] 🎵 Queue updated (+1 track) while active. Active playback preserved.');
       if (_currentPlayingTrackId != null) {
         final idx = _musicQueue.indexWhere((t) => t.id == _currentPlayingTrackId);
         if (idx != -1) {
@@ -3260,7 +3316,8 @@ class VoiceRoomController extends ChangeNotifier {
       // 2. If a track is marked as actively playing in the room (e.g. started by admin or restored after rejoin):
       if (isPlaying && _roomCdnTrack != null) {
         final currentZegoTrack = _roomCdnTrack!;
-        if (!_localPlaybackActive || _currentPlayingTrackId != currentZegoTrack.id) {
+        if ((!_localPlaybackActive && !_isRoomMusicLoading) ||
+            _currentPlayingTrackId != currentZegoTrack.id) {
           final resumePosMs = (data['positionMs'] as num?)?.toInt() ?? 0;
           debugPrint('[VoiceRoomController] Host starting Zego Aux playback for track: "${currentZegoTrack.title}" (resumePosMs=$resumePosMs)');
           _currentPlayingTrackId = currentZegoTrack.id;
@@ -3275,7 +3332,7 @@ class VoiceRoomController extends ChangeNotifier {
 
       // 3. If nothing is actively playing, but queue has songs and music is enabled:
       // Auto-start playback of the first song in queue!
-      if (!_localPlaybackActive && _musicQueue.isNotEmpty && _isMusicEnabled) {
+      if (!_localPlaybackActive && !_isRoomMusicLoading && _musicQueue.isNotEmpty && _isMusicEnabled) {
         final firstTrack = _roomCdnTrack ?? _musicQueue.first;
         debugPrint('[VoiceRoomController] Host auto-starting playback for newly queued song: "${firstTrack.title}"');
         _currentPlayingTrackId = firstTrack.id;

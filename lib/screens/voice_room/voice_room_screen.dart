@@ -595,22 +595,27 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     final room = controller.currentRoom;
 
     if (room == null) {
-      return const Scaffold(
-        backgroundColor: Color(0xFF2A2B30),
-        body: Center(child: CircularProgressIndicator()),
+      return const AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: Color(0xFF2A2B30),
+          body: Center(child: CircularProgressIndicator()),
+        ),
       );
     }
 
     final seats = room.seats;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        controller.minimize();
-        Navigator.of(context).pop();
-      },
-      child: Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          controller.minimize();
+          Navigator.of(context).pop();
+        },
+        child: Scaffold(
         resizeToAvoidBottomInset: false,
         backgroundColor: const Color(0xFF2A2B30),
         body: Stack(
@@ -1010,6 +1015,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             ),
         ],
       ),
+    ),
     ),
   );
 }

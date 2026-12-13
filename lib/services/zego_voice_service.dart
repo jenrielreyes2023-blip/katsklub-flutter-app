@@ -48,6 +48,7 @@ class ZegoVoiceService {
   bool _isMuted = false;
   ZegoMediaPlayer? _mediaPlayer;
   int _mediaPlayerTotalDurationMs = 0;
+  int _pendingSeekPositionMs = 0;
 
   /// Callback fired when Zego media player completes playback of a track
   void Function()? onMusicCompleted;
@@ -142,6 +143,24 @@ class ZegoVoiceService {
           (ZegoMediaPlayer mediaPlayer, ZegoMediaPlayerState state, int errorCode) {
         debugPrint('[ZegoVoiceService] [STATE-UPDATE] onMediaPlayerStateUpdate: state=$state, errorCode=$errorCode');
         mediaPlayerStateNotifier.value = state;
+        if (state == ZegoMediaPlayerState.Playing && _pendingSeekPositionMs > 1000) {
+          final target = _pendingSeekPositionMs;
+          _pendingSeekPositionMs = 0;
+          Future<void>.delayed(const Duration(milliseconds: 120), () async {
+            try {
+              final maxSeek = _mediaPlayerTotalDurationMs > 2000
+                  ? _mediaPlayerTotalDurationMs - 1500
+                  : target;
+              if (target < maxSeek || _mediaPlayerTotalDurationMs == 0) {
+                debugPrint('[ZegoVoiceService] [STATE-UPDATE] Executing deferred seekTo(${target}ms)...');
+                await mediaPlayer.seekTo(target);
+                mediaPlayerProgressNotifier.value = Duration(milliseconds: target);
+              }
+            } catch (e) {
+              debugPrint('[ZegoVoiceService] deferred seekTo($target) failed: $e');
+            }
+          });
+        }
         if (state == ZegoMediaPlayerState.PlayEnded) {
           debugPrint('[ZegoVoiceService] [STATE-UPDATE] Track reached PlayEnded. Firing onMusicCompleted');
           onMusicCompleted?.call();
@@ -484,21 +503,28 @@ class ZegoVoiceService {
       }
 
       // Diagnostic 3: Call start() AFTER loadResource succeeds
+      _pendingSeekPositionMs = startPositionMs > 1000 ? startPositionMs : 0;
       debugPrint('[ZegoVoiceService] Calling player.start()...');
       await player.start();
 
-      // Resume from saved position (e.g., after accidental swipe-out / force close rejoin)
-      if (startPositionMs > 1000) {
-        final maxSeek = _mediaPlayerTotalDurationMs > 2000
-            ? _mediaPlayerTotalDurationMs - 1500
-            : startPositionMs;
-        if (startPositionMs < maxSeek || _mediaPlayerTotalDurationMs == 0) {
-          try {
-            debugPrint('[ZegoVoiceService] Seeking resumed track to ${startPositionMs}ms...');
-            await player.seekTo(startPositionMs);
-            mediaPlayerProgressNotifier.value = Duration(milliseconds: startPositionMs);
-          } catch (e) {
-            debugPrint('[ZegoVoiceService] seekTo($startPositionMs) failed: $e');
+      // Resume from saved position (e.g., after accidental swipe-out / force close rejoin).
+      // Wait briefly for Zego's native audio decoder to enter Playing before calling seekTo.
+      if (_pendingSeekPositionMs > 1000) {
+        await Future<void>.delayed(const Duration(milliseconds: 260));
+        if (_pendingSeekPositionMs > 1000) {
+          final target = _pendingSeekPositionMs;
+          _pendingSeekPositionMs = 0;
+          final maxSeek = _mediaPlayerTotalDurationMs > 2000
+              ? _mediaPlayerTotalDurationMs - 1500
+              : target;
+          if (target < maxSeek || _mediaPlayerTotalDurationMs == 0) {
+            try {
+              debugPrint('[ZegoVoiceService] Seeking resumed track to ${target}ms...');
+              await player.seekTo(target);
+              mediaPlayerProgressNotifier.value = Duration(milliseconds: target);
+            } catch (e) {
+              debugPrint('[ZegoVoiceService] seekTo($target) failed: $e');
+            }
           }
         }
       }
@@ -509,7 +535,11 @@ class ZegoVoiceService {
       await player.setPlayVolume(playVol);
       await player.muteLocal(!playLocally);
 
-      final verifiedState = await player.getCurrentState();
+      var verifiedState = await player.getCurrentState();
+      if (verifiedState != ZegoMediaPlayerState.Playing) {
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        verifiedState = await player.getCurrentState();
+      }
       final verifiedPublishVol = await player.getPublishVolume();
       final verifiedPlayVol = await player.getPlayVolume();
 
@@ -522,7 +552,9 @@ class ZegoVoiceService {
       debugPrint('================================================================');
 
       mediaPlayerStateNotifier.value = verifiedState;
-      return verifiedState == ZegoMediaPlayerState.Playing;
+      // loadResource succeeded (errorCode=0) & start() completed cleanly; treat as success
+      // unless Zego immediately reported PlayEnded (prevents false negative during async start).
+      return verifiedState != ZegoMediaPlayerState.PlayEnded;
     } catch (e) {
       debugPrint('[ZegoVoiceService] playBackgroundMusic exception: $e');
       return false;
@@ -618,10 +650,12 @@ class ZegoVoiceService {
 
   /// Stops Aux background music and releases resource.
   Future<void> stopBackgroundMusic() async {
+    _pendingSeekPositionMs = 0;
     try {
       await _mediaPlayer?.stop();
       mediaPlayerStateNotifier.value = ZegoMediaPlayerState.NoPlay;
       mediaPlayerProgressNotifier.value = Duration.zero;
+      mediaPlayerDurationNotifier.value = Duration.zero;
       debugPrint('[ZegoVoiceService] stopBackgroundMusic called');
     } catch (e) {
       debugPrint('[ZegoVoiceService] stopBackgroundMusic error: $e');
