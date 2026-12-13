@@ -6,7 +6,7 @@ import 'voice_room_chat_toast.dart';
 
 /// Asset path map for "Game Entertainment" icons.
 /// Replace any `null` value with a local asset path (e.g. `'assets/images/games/red_packet.png'`)
-/// to swap out the placeholder tile for a final 3D icon without layout changes.
+/// to swap out the built-in 3D icon for a custom asset without layout changes.
 const Map<String, String?> kVoiceRoomGameIconAssets = {
   'red_packet': null,
   'draw': null,
@@ -23,15 +23,17 @@ class _GameItem {
   const _GameItem({
     required this.id,
     required this.label,
-    required this.emoji,
-    required this.gradient,
+    required this.topColor,
+    required this.bottomColor,
+    required this.bevelColor,
     this.isNew = false,
   });
 
   final String id;
   final String label;
-  final String emoji;
-  final List<Color> gradient;
+  final Color topColor;
+  final Color bottomColor;
+  final Color bevelColor;
   final bool isNew;
 }
 
@@ -51,56 +53,65 @@ const List<_GameItem> _kGameEntertainmentItems = [
   _GameItem(
     id: 'red_packet',
     label: 'Red Packet',
-    emoji: '🧧',
-    gradient: [Color(0xFFFF5A5F), Color(0xFFD91E36)],
+    topColor: Color(0xFFFF5E62),
+    bottomColor: Color(0xFFD61A3C),
+    bevelColor: Color(0xFF8C0D24),
   ),
   _GameItem(
     id: 'draw',
     label: 'Draw',
-    emoji: '🎨',
-    gradient: [Color(0xFF4FACFE), Color(0xFF2B6CB0)],
+    topColor: Color(0xFF56CCF2),
+    bottomColor: Color(0xFF2F80ED),
+    bevelColor: Color(0xFF1A4B9C),
   ),
   _GameItem(
     id: 'big_winner',
     label: 'Big Winner',
-    emoji: '🏆',
-    gradient: [Color(0xFFFFC837), Color(0xFFFF8008)],
+    topColor: Color(0xFFFFD952),
+    bottomColor: Color(0xFFFF7B00),
+    bevelColor: Color(0xFFB34D00),
   ),
   _GameItem(
     id: 'bingo',
     label: 'Bingo',
-    emoji: '🎱',
-    gradient: [Color(0xFF38EF7D), Color(0xFF11998E)],
+    topColor: Color(0xFF42E695),
+    bottomColor: Color(0xFF16A085),
+    bevelColor: Color(0xFF0B6150),
   ),
   _GameItem(
     id: 'cultivation',
     label: 'Cultivation',
-    emoji: '🌿',
-    gradient: [Color(0xFF7F7FD5), Color(0xFF5B4BDB)],
+    topColor: Color(0xFF9D7BFF),
+    bottomColor: Color(0xFF5B3CE8),
+    bevelColor: Color(0xFF351E9E),
   ),
   _GameItem(
     id: 'bag',
     label: 'Bag',
-    emoji: '🎒',
-    gradient: [Color(0xFFF093FB), Color(0xFFF5576C)],
+    topColor: Color(0xFFFF7EB3),
+    bottomColor: Color(0xFFE93B81),
+    bevelColor: Color(0xFF9B1C51),
   ),
   _GameItem(
     id: 'smash_go',
     label: 'Smash GO!',
-    emoji: '💥',
-    gradient: [Color(0xFFFF7A45), Color(0xFFE53935)],
+    topColor: Color(0xFFFF9A44),
+    bottomColor: Color(0xFFFC4A1A),
+    bevelColor: Color(0xFFA82305),
   ),
   _GameItem(
     id: 'texas_cowboy',
     label: 'Texas Cowboy',
-    emoji: '🤠',
-    gradient: [Color(0xFFD4A373), Color(0xFF8D5524)],
+    topColor: Color(0xFFE6B57E),
+    bottomColor: Color(0xFFA8642B),
+    bevelColor: Color(0xFF693B14),
   ),
   _GameItem(
     id: 'paint_hide_and_seek',
     label: 'Paint Hide & Seek',
-    emoji: '🖌️',
-    gradient: [Color(0xFF00C6FF), Color(0xFF6A11CB)],
+    topColor: Color(0xFF36D1DC),
+    bottomColor: Color(0xFF5B86E5),
+    bevelColor: Color(0xFF2D4B9E),
     isNew: true,
   ),
 ];
@@ -138,7 +149,7 @@ const List<_RoomToolItem> _kRoomToolItems = [
   ),
 ];
 
-/// WePlay-style bottom sheet opened from the voice room bottom bar tools/games button.
+/// Ultra-compact WePlay-style Room Tools & Games bottom sheet matching VoiceRoomGiftSheet.
 class VoiceRoomToolsSheet extends StatelessWidget {
   const VoiceRoomToolsSheet({
     super.key,
@@ -151,12 +162,20 @@ class VoiceRoomToolsSheet extends StatelessWidget {
     BuildContext context, {
     required VoiceRoomController controller,
   }) {
-    return showModalBottomSheet<void>(
+    return showGeneralDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: const Color(0x8A000000),
-      builder: (_) => VoiceRoomToolsSheet(controller: controller),
+      useRootNavigator: false,
+      barrierDismissible: true,
+      barrierLabel: 'VoiceRoomToolsSheet',
+      barrierColor: Colors.transparent,
+      transitionDuration: Duration.zero,
+      pageBuilder: (_, __, ___) => Align(
+        alignment: Alignment.bottomCenter,
+        child: Material(
+          color: Colors.transparent,
+          child: VoiceRoomToolsSheet(controller: controller),
+        ),
+      ),
     );
   }
 
@@ -167,77 +186,70 @@ class VoiceRoomToolsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.of(context).size.height * 0.75;
+    final maxHeight = MediaQuery.of(context).size.height * 0.65;
+    final bottomPad = MediaQuery.of(context).padding.bottom;
 
     return AnimatedBuilder(
       animation: controller,
       builder: (context, _) {
         final isPillVisible = controller.isMusicPillVisible;
 
-        return Align(
-          alignment: Alignment.bottomCenter,
-          child: Container(
-            width: double.infinity,
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            decoration: BoxDecoration(
-              color: const Color(0xFF141414),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(22.r)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 18.h),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Drag handle
-                    Center(
-                      child: Container(
-                        width: 36.w,
-                        height: 3.5.h,
-                        margin: EdgeInsets.only(bottom: 14.h),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF38383A),
-                          borderRadius: BorderRadius.circular(999.r),
-                        ),
-                      ),
-                    ),
-
-                    // Section 1: Game Entertainment
-                    Padding(
-                      padding: EdgeInsets.only(left: 4.w, bottom: 12.h),
-                      child: Text(
-                        'Game Entertainment',
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: const Color(0xFF8E8E93),
-                          fontSize: 12.sp,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    _buildGameGrid(context),
-
-                    SizedBox(height: 18.h),
-
-                    // Section 2: Room Tools
-                    Padding(
-                      padding: EdgeInsets.only(left: 4.w, bottom: 12.h),
-                      child: Text(
-                        'Room Tools',
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          color: const Color(0xFF8E8E93),
-                          fontSize: 12.sp,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    _buildRoomToolsRow(context, isPillVisible: isPillVisible),
-                  ],
-                ),
+        return Container(
+          width: double.infinity,
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          decoration: BoxDecoration(
+            color: const Color(0xFF121216),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16.r)),
+            border: Border(
+              top: BorderSide(
+                color: Colors.white.withValues(alpha: 0.08),
+                width: 0.7,
               ),
+            ),
+          ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              10.w,
+              10.h,
+              10.w,
+              bottomPad > 0 ? bottomPad + 8.h : 10.h,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Section 1: Game Entertainment
+                Padding(
+                  padding: EdgeInsets.only(left: 4.w, bottom: 8.h),
+                  child: Text(
+                    'Game Entertainment',
+                    style: TextStyle(
+                      fontFamily: 'SF Pro Rounded',
+                      color: Colors.white.withValues(alpha: 0.48),
+                      fontSize: 9.5.sp,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                _buildGameGrid(context),
+
+                SizedBox(height: 11.h),
+
+                // Section 2: Room Tools
+                Padding(
+                  padding: EdgeInsets.only(left: 4.w, bottom: 7.h),
+                  child: Text(
+                    'Room Tools',
+                    style: TextStyle(
+                      fontFamily: 'SF Pro Rounded',
+                      color: Colors.white.withValues(alpha: 0.48),
+                      fontSize: 9.5.sp,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                _buildRoomToolsRow(context, isPillVisible: isPillVisible),
+              ],
             ),
           ),
         );
@@ -259,7 +271,7 @@ class VoiceRoomToolsSheet extends StatelessWidget {
               Expanded(child: _buildGameTile(context, item)),
           ],
         ),
-        SizedBox(height: 14.h),
+        SizedBox(height: 8.h),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -286,21 +298,21 @@ class VoiceRoomToolsSheet extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                _buildGameIconBox(item, assetPath),
+                _build3DGameIcon(item, assetPath),
                 if (item.isNew)
                   Positioned(
-                    top: -4.h,
-                    right: -6.w,
+                    top: -3.h,
+                    right: -5.w,
                     child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
+                      padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
                       decoration: BoxDecoration(
                         gradient: const LinearGradient(
-                          colors: [Color(0xFFFF8A00), Color(0xFFFF5500)],
+                          colors: [Color(0xFFFF8A00), Color(0xFFFF4E00)],
                         ),
-                        borderRadius: BorderRadius.circular(8.r),
+                        borderRadius: BorderRadius.circular(6.r),
                         border: Border.all(
-                          color: const Color(0xFF141414),
-                          width: 1.2,
+                          color: const Color(0xFF121216),
+                          width: 1.0,
                         ),
                       ),
                       child: Text(
@@ -308,7 +320,7 @@ class VoiceRoomToolsSheet extends StatelessWidget {
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: Colors.white,
-                          fontSize: 8.5.sp,
+                          fontSize: 7.sp,
                           fontWeight: FontWeight.w700,
                           height: 1.0,
                         ),
@@ -317,7 +329,7 @@ class VoiceRoomToolsSheet extends StatelessWidget {
                   ),
               ],
             ),
-            SizedBox(height: 6.h),
+            SizedBox(height: 3.5.h),
             Text(
               item.label,
               textAlign: TextAlign.center,
@@ -325,10 +337,10 @@ class VoiceRoomToolsSheet extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
-                color: Colors.white,
-                fontSize: 10.5.sp,
-                fontWeight: FontWeight.w500,
-                height: 1.2,
+                color: Colors.white.withValues(alpha: 0.85),
+                fontSize: 8.5.sp,
+                fontWeight: FontWeight.w400,
+                height: 1.15,
               ),
             ),
           ],
@@ -337,50 +349,32 @@ class VoiceRoomToolsSheet extends StatelessWidget {
     );
   }
 
-  Widget _buildGameIconBox(_GameItem item, String? assetPath) {
-    final placeholder = Container(
-      width: 52.r,
-      height: 52.r,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: item.gradient,
-        ),
-        borderRadius: BorderRadius.circular(14.r),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.18),
-          width: 0.8,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: item.gradient.last.withValues(alpha: 0.32),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        item.emoji,
-        style: TextStyle(fontSize: 25.sp),
-      ),
-    );
+  Widget _build3DGameIcon(_GameItem item, String? assetPath) {
+    final size = 38.r;
+    final radius = 11.r;
 
     if (assetPath != null && assetPath.isNotEmpty) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(14.r),
+        borderRadius: BorderRadius.circular(radius),
         child: Image.asset(
           assetPath,
-          width: 52.r,
-          height: 52.r,
+          width: size,
+          height: size,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => placeholder,
+          errorBuilder: (_, __, ___) => _Glossy3DGameBadge(
+            item: item,
+            size: size,
+            radius: radius,
+          ),
         ),
       );
     }
 
-    return placeholder;
+    return _Glossy3DGameBadge(
+      item: item,
+      size: size,
+      radius: radius,
+    );
   }
 
   Widget _buildRoomToolsRow(
@@ -423,13 +417,13 @@ class VoiceRoomToolsSheet extends StatelessWidget {
         }
       },
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 2.h),
+        padding: EdgeInsets.symmetric(horizontal: 1.5.w, vertical: 1.h),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              width: 36.r,
-              height: 36.r,
+              width: 26.r,
+              height: 26.r,
               child: Center(
                 child: ShaderMask(
                   shaderCallback: (bounds) => const LinearGradient(
@@ -440,13 +434,13 @@ class VoiceRoomToolsSheet extends StatelessWidget {
                   blendMode: BlendMode.srcIn,
                   child: Icon(
                     tool.icon,
-                    size: 28.r,
+                    size: 21.r,
                     color: Colors.white,
                   ),
                 ),
               ),
             ),
-            SizedBox(height: 6.h),
+            SizedBox(height: 3.h),
             Text(
               displayLabel,
               textAlign: TextAlign.center,
@@ -454,15 +448,323 @@ class VoiceRoomToolsSheet extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
-                color: Colors.white,
-                fontSize: 10.sp,
-                fontWeight: FontWeight.w500,
-                height: 1.2,
+                color: Colors.white.withValues(alpha: 0.85),
+                fontSize: 8.5.sp,
+                fontWeight: FontWeight.w400,
+                height: 1.15,
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Pure-Dart 3D glossy squircle icon with extruded bottom bevel, specular highlight,
+/// and custom-crafted layered 3D emblem per game (Shorebird OTA safe).
+class _Glossy3DGameBadge extends StatelessWidget {
+  const _Glossy3DGameBadge({
+    required this.item,
+    required this.size,
+    required this.radius,
+  });
+
+  final _GameItem item;
+  final double size;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size + 2.r,
+      child: Stack(
+        alignment: Alignment.topCenter,
+        children: [
+          // 3D extruded bottom bevel / depth layer
+          Positioned(
+            top: 2.2.r,
+            child: Container(
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                color: item.bevelColor,
+                borderRadius: BorderRadius.circular(radius),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.45),
+                    blurRadius: 5,
+                    offset: const Offset(0, 2.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Main 3D glossy face
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [item.topColor, item.bottomColor],
+              ),
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.32),
+                width: 0.8,
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: Stack(
+                children: [
+                  // Top curved specular gloss highlight
+                  Positioned(
+                    top: -size * 0.28,
+                    left: -size * 0.12,
+                    right: -size * 0.12,
+                    height: size * 0.72,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(size),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.white.withValues(alpha: 0.42),
+                            Colors.white.withValues(alpha: 0.04),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Bottom inner ambient bounce glow
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    height: size * 0.28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.22),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Custom 3D emblem
+                  Center(child: _build3DEmblem(item.id, size)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _build3DEmblem(String id, double s) {
+    switch (id) {
+      case 'red_packet':
+        return SizedBox(
+          width: s * 0.62,
+          height: s * 0.66,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Red envelope body
+              Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFFF3B30), Color(0xFFB71C1C)],
+                  ),
+                  borderRadius: BorderRadius.circular(4.r),
+                  border: Border.all(color: const Color(0xFFFFD54F), width: 1.0),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.3),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1.5),
+                    ),
+                  ],
+                ),
+              ),
+              // Gold seal coin
+              Container(
+                width: s * 0.30,
+                height: s * 0.30,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const RadialGradient(
+                    center: Alignment(-0.3, -0.3),
+                    colors: [Color(0xFFFFF59D), Color(0xFFFFB300)],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      blurRadius: 2,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '¥',
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: const Color(0xFFB71C1C),
+                    fontSize: s * 0.20,
+                    fontWeight: FontWeight.w800,
+                    height: 1.0,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case 'draw':
+        return _Layered3DIcon(
+          icon: Icons.palette_rounded,
+          size: s * 0.60,
+          colors: const [Color(0xFFFFFFFF), Color(0xFFFFF176), Color(0xFFFF8A65)],
+        );
+
+      case 'big_winner':
+        return _Layered3DIcon(
+          icon: Icons.emoji_events_rounded,
+          size: s * 0.62,
+          colors: const [Color(0xFFFFFDE7), Color(0xFFFFD54F), Color(0xFFFFA000)],
+        );
+
+      case 'bingo':
+        // 3D glossy Bingo ball
+        return Container(
+          width: s * 0.60,
+          height: s * 0.60,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const RadialGradient(
+              center: Alignment(-0.35, -0.35),
+              radius: 0.9,
+              colors: [Color(0xFFFFFFFF), Color(0xFFE0F7FA), Color(0xFF80CBC4)],
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.32),
+                blurRadius: 3,
+                offset: const Offset(0, 1.8),
+              ),
+            ],
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            '7',
+            style: TextStyle(
+              fontFamily: 'SF Pro Rounded',
+              color: const Color(0xFF00695C),
+              fontSize: s * 0.34,
+              fontWeight: FontWeight.w900,
+              height: 1.0,
+            ),
+          ),
+        );
+
+      case 'cultivation':
+        return _Layered3DIcon(
+          icon: Icons.spa_rounded,
+          size: s * 0.62,
+          colors: const [Color(0xFFE8FFF3), Color(0xFF69F0AE), Color(0xFF00BFA5)],
+        );
+
+      case 'bag':
+        return _Layered3DIcon(
+          icon: Icons.work_rounded,
+          size: s * 0.58,
+          colors: const [Color(0xFFFFF8E1), Color(0xFFFFD54F), Color(0xFFFF8F00)],
+        );
+
+      case 'smash_go':
+        return _Layered3DIcon(
+          icon: Icons.flash_on_rounded,
+          size: s * 0.66,
+          colors: const [Color(0xFFFFFFFF), Color(0xFFFFEE58), Color(0xFFFFAB00)],
+        );
+
+      case 'texas_cowboy':
+        return _Layered3DIcon(
+          icon: Icons.stars_rounded,
+          size: s * 0.62,
+          colors: const [Color(0xFFFFFDE7), Color(0xFFFFCA28), Color(0xFFFF8F00)],
+        );
+
+      case 'paint_hide_and_seek':
+        return _Layered3DIcon(
+          icon: Icons.brush_rounded,
+          size: s * 0.60,
+          colors: const [Color(0xFFFFFFFF), Color(0xFFFFEB3B), Color(0xFFFF4081)],
+        );
+
+      default:
+        return Icon(Icons.extension_rounded, color: Colors.white, size: s * 0.56);
+    }
+  }
+}
+
+/// Renders an extruded 3D-feel icon with a soft drop shadow + metallic/glossy gradient fill.
+class _Layered3DIcon extends StatelessWidget {
+  const _Layered3DIcon({
+    required this.icon,
+    required this.size,
+    required this.colors,
+  });
+
+  final IconData icon;
+  final double size;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        // 3D depth shadow
+        Transform.translate(
+          offset: Offset(0, 1.8.r),
+          child: Icon(
+            icon,
+            size: size,
+            color: Colors.black.withValues(alpha: 0.34),
+          ),
+        ),
+        // Glossy gradient foreground
+        ShaderMask(
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: colors,
+          ).createShader(bounds),
+          blendMode: BlendMode.srcIn,
+          child: Icon(
+            icon,
+            size: size,
+            color: Colors.white,
+          ),
+        ),
+      ],
     );
   }
 }
