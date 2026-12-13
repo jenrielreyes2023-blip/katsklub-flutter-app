@@ -259,9 +259,9 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
-  /// Cycles List Loop -> Repeat One -> Shuffle -> List Loop and syncs with the room.
+  /// Cycles List Loop -> Repeat One -> Shuffle -> List Loop and syncs with the room (Owner & Admin only).
   void cycleMusicLoopMode() {
-    if (!canControlCurrentTrack || _currentRoom == null) return;
+    if (!isRoomAdminOrOwner || _currentRoom == null) return;
     switch (_musicLoopMode) {
       case VoiceRoomMusicLoopMode.listLoop:
         _musicLoopMode = VoiceRoomMusicLoopMode.repeatOne;

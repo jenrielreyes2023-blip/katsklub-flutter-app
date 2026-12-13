@@ -583,10 +583,10 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                   ),
                   SizedBox(width: 14.w),
 
-                  // 3. Loop / Repeat / Shuffle mode toggle
+                  // 3. Loop / Repeat / Shuffle mode toggle (Owner & Room Admin only)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: canControl
+                    onTap: widget.controller.isRoomAdminOrOwner
                         ? () {
                             HapticFeedback.selectionClick();
                             widget.controller.cycleMusicLoopMode();
@@ -604,7 +604,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                             : (widget.controller.musicLoopMode == VoiceRoomMusicLoopMode.shuffle
                                 ? Icons.shuffle_rounded
                                 : Icons.repeat_rounded),
-                        color: iconColor,
+                        color: widget.controller.isRoomAdminOrOwner ? _darkText : _disabledGray,
                         size: 19.r,
                       ),
                     ),
