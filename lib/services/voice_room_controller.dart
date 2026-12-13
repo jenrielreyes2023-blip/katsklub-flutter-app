@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
@@ -18,6 +19,12 @@ import 'youtube_service.dart';
 import '../models/voice_room_music_track.dart';
 import '../widgets/voice_room_gift_sheet.dart';
 import 'wallet_service.dart';
+
+enum VoiceRoomMusicLoopMode {
+  listLoop,
+  repeatOne,
+  shuffle,
+}
 
 /// Builds the local-playback audio source for voice-room music.
 @visibleForTesting
@@ -158,6 +165,7 @@ class VoiceRoomController extends ChangeNotifier {
   int _syncedMusicDurationMs = 0;
   DateTime? _syncedMusicReceivedAt;
   Timer? _hostMusicSyncTimer;
+  VoiceRoomMusicLoopMode _musicLoopMode = VoiceRoomMusicLoopMode.listLoop;
 
   VoiceRoom? get currentRoom => _currentRoom;
   String? get lastChatErrorMessage => _lastChatErrorMessage;
@@ -216,6 +224,64 @@ class VoiceRoomController extends ChangeNotifier {
   int get giftPlayToken => _giftPlayToken;
   bool get isMusicEnabled => _isMusicEnabled;
   bool get isMusicPillVisible => _isMusicPillVisible;
+  VoiceRoomMusicLoopMode get musicLoopMode => _musicLoopMode;
+
+  String get musicLoopModeLabel {
+    switch (_musicLoopMode) {
+      case VoiceRoomMusicLoopMode.listLoop:
+        return 'List Loop';
+      case VoiceRoomMusicLoopMode.repeatOne:
+        return 'Repeat One';
+      case VoiceRoomMusicLoopMode.shuffle:
+        return 'Shuffle';
+    }
+  }
+
+  static String _loopModeToWire(VoiceRoomMusicLoopMode mode) {
+    switch (mode) {
+      case VoiceRoomMusicLoopMode.listLoop:
+        return 'list_loop';
+      case VoiceRoomMusicLoopMode.repeatOne:
+        return 'repeat_one';
+      case VoiceRoomMusicLoopMode.shuffle:
+        return 'shuffle';
+    }
+  }
+
+  static VoiceRoomMusicLoopMode _loopModeFromWire(dynamic raw) {
+    switch (raw?.toString()) {
+      case 'repeat_one':
+        return VoiceRoomMusicLoopMode.repeatOne;
+      case 'shuffle':
+        return VoiceRoomMusicLoopMode.shuffle;
+      default:
+        return VoiceRoomMusicLoopMode.listLoop;
+    }
+  }
+
+  /// Cycles List Loop -> Repeat One -> Shuffle -> List Loop and syncs with the room.
+  void cycleMusicLoopMode() {
+    if (!canControlCurrentTrack || _currentRoom == null) return;
+    switch (_musicLoopMode) {
+      case VoiceRoomMusicLoopMode.listLoop:
+        _musicLoopMode = VoiceRoomMusicLoopMode.repeatOne;
+        break;
+      case VoiceRoomMusicLoopMode.repeatOne:
+        _musicLoopMode = VoiceRoomMusicLoopMode.shuffle;
+        break;
+      case VoiceRoomMusicLoopMode.shuffle:
+        _musicLoopMode = VoiceRoomMusicLoopMode.listLoop;
+        break;
+    }
+    final socket = FeedService.getSocket();
+    if (socket != null && socket.connected) {
+      socket.emit('voice_room:music_mode', {
+        'roomId': _currentRoom!.id,
+        'loopMode': _loopModeToWire(_musicLoopMode),
+      });
+    }
+    notifyListeners();
+  }
 
   /// Toggles only the visibility of the floating Now Playing music pill UI.
   /// Does not stop or alter room music playback.
@@ -438,8 +504,8 @@ class VoiceRoomController extends ChangeNotifier {
     if (_isAdvancingQueue) return;
     _isAdvancingQueue = true;
     try {
-      debugPrint('[VoiceRoomController] Host auto-advancing queue (total in queue: ${_musicQueue.length}, current index: $_currentQueueIndex)');
-      await skipToNextMusic();
+      debugPrint('[VoiceRoomController] Host auto-advancing queue (mode=$_musicLoopMode, total=${_musicQueue.length}, index=$_currentQueueIndex)');
+      await skipToNextMusic(isAutoAdvance: true);
     } catch (e) {
       debugPrint('[VoiceRoomController] _onTrackCompleted error: $e');
     } finally {
@@ -448,21 +514,39 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
-  Future<void> skipToNextMusic() async {
+  Future<void> skipToNextMusic({bool isAutoAdvance = false}) async {
     if (!canControlCurrentTrack) return;
     if (_musicQueue.isEmpty) {
       await stopRoomMusic();
       return;
     }
 
-    if (_currentQueueIndex >= 0 && _currentQueueIndex + 1 < _musicQueue.length) {
+    if (isAutoAdvance && _musicLoopMode == VoiceRoomMusicLoopMode.repeatOne) {
+      final safeIdx = (_currentQueueIndex >= 0 && _currentQueueIndex < _musicQueue.length)
+          ? _currentQueueIndex
+          : 0;
+      _currentQueueIndex = safeIdx;
+      final sameTrack = _musicQueue[safeIdx];
+      debugPrint('[VoiceRoomController] Repeat One -> replaying index $safeIdx: ${sameTrack.title}');
+      await playCdnMusic(sameTrack, queueIndex: safeIdx);
+      return;
+    }
+
+    if (_musicLoopMode == VoiceRoomMusicLoopMode.shuffle && _musicQueue.length > 1) {
+      final rng = math.Random();
+      int nextIdx = rng.nextInt(_musicQueue.length);
+      if (nextIdx == _currentQueueIndex) {
+        nextIdx = (nextIdx + 1) % _musicQueue.length;
+      }
+      _currentQueueIndex = nextIdx;
+    } else if (_currentQueueIndex >= 0 && _currentQueueIndex + 1 < _musicQueue.length) {
       _currentQueueIndex++;
     } else {
       _currentQueueIndex = 0;
     }
 
     final next = _musicQueue[_currentQueueIndex];
-    debugPrint('[VoiceRoomController] Skipping to next track -> playing index $_currentQueueIndex: ${next.title}');
+    debugPrint('[VoiceRoomController] Skipping to next track (mode=$_musicLoopMode) -> playing index $_currentQueueIndex: ${next.title}');
     await playCdnMusic(next, queueIndex: _currentQueueIndex);
   }
 
@@ -1768,6 +1852,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:admins_updated');
     socket.off('voice_room:music_updated');
     socket.off('voice_room:music_volume');
+    socket.off('voice_room:music_mode');
     socket.off('voice_room:music_sync');
     socket.off('voice_room:music_host_transferred');
     if (_onSocketConnect != null) {
@@ -2060,6 +2145,15 @@ class VoiceRoomController extends ChangeNotifier {
         }
         notifyListeners();
       }
+    });
+
+    // Room music loop mode sync (list_loop / repeat_one / shuffle)
+    socket.on('voice_room:music_mode', (data) {
+      if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
+      _musicLoopMode = _loopModeFromWire(data['loopMode']);
+      notifyListeners();
     });
 
     // Host playback progress sync for all listeners
@@ -3149,6 +3243,7 @@ class VoiceRoomController extends ChangeNotifier {
     _activeGiftReceiver = null;
     _isMusicEnabled = false;
     _isMusicPillVisible = true;
+    _musicLoopMode = VoiceRoomMusicLoopMode.listLoop;
     _roomCdnTrack = null;
     _syncedMusicPositionMs = 0;
     _syncedMusicDurationMs = 0;
@@ -3177,6 +3272,9 @@ class VoiceRoomController extends ChangeNotifier {
     final isEnabled = data['isEnabled'] == true;
     final isPlaying = data['isPlaying'] == true;
     final currentQueueIndex = (data['currentQueueIndex'] as num?)?.toInt() ?? -1;
+    if (data['loopMode'] != null) {
+      _musicLoopMode = _loopModeFromWire(data['loopMode']);
+    }
 
     VoiceRoomMusicTrack? track;
     final rawTrack = data['currentTrack'];

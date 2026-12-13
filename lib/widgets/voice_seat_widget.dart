@@ -40,6 +40,23 @@ class VoiceSeatWidget extends StatelessWidget {
 
     final isSpeaking = user != null && (!effectiveAway) && !seat.isMuted && seat.soundLevel > 6.0;
 
+    // Continuous wave ripple on the seat of whoever is currently playing music
+    final vrCtrl = VoiceRoomController();
+    final activeTrack = vrCtrl.roomCdnTrack;
+    final activeTrackOwnerId = activeTrack?.addedByUserId?.toString().trim();
+    final seatUserId = user?.id.toString().trim();
+    final isMusicDjPlaying = user != null &&
+        !effectiveAway &&
+        vrCtrl.isRoomMusicPlaying &&
+        activeTrack != null &&
+        ((activeTrackOwnerId != null &&
+                activeTrackOwnerId.isNotEmpty &&
+                seatUserId == activeTrackOwnerId) ||
+            ((activeTrackOwnerId == null || activeTrackOwnerId.isEmpty) && isHost));
+
+    final isWaveActive = isSpeaking || isMusicDjPlaying;
+    final shouldForceStopWave = effectiveAway || (!isMusicDjPlaying && seat.isMuted);
+
     final avatarSize = isHost ? 58.w : 46.w;
     final rippleSize = isHost
         ? (hasFrame ? 92.w : 84.w)
@@ -75,8 +92,8 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: IgnorePointer(
                       child: RepaintBoundary(
                         child: _GlassSoundWaveRipple(
-                          isSpeaking: isSpeaking,
-                          forceStop: seat.isMuted || effectiveAway,
+                          isSpeaking: isWaveActive,
+                          forceStop: shouldForceStopWave,
                           avatarRadius: avatarSize / 2,
                           maxRadius: rippleSize / 2,
                         ),
@@ -100,7 +117,7 @@ class VoiceSeatWidget extends StatelessWidget {
                         border: isHost
                             ? null
                             : Border.all(
-                                color: isSpeaking
+                                color: isWaveActive
                                     ? Colors.white.withValues(alpha: 0.72)
                                     : Colors.white.withValues(alpha: 0.2),
                                 width: 1.5,

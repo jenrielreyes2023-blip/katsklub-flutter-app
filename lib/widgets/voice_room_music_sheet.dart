@@ -583,19 +583,27 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                   ),
                   SizedBox(width: 14.w),
 
-                  // 3. Loop / Repeat
+                  // 3. Loop / Repeat / Shuffle mode toggle
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: canControl
                         ? () {
                             HapticFeedback.selectionClick();
-                            VoiceRoomChatToast.show(context, 'Auto-loop enabled');
+                            widget.controller.cycleMusicLoopMode();
+                            VoiceRoomChatToast.show(
+                              context,
+                              widget.controller.musicLoopModeLabel,
+                            );
                           }
                         : null,
                     child: Padding(
                       padding: EdgeInsets.all(4.r),
                       child: Icon(
-                        Icons.repeat_rounded,
+                        widget.controller.musicLoopMode == VoiceRoomMusicLoopMode.repeatOne
+                            ? Icons.repeat_one_rounded
+                            : (widget.controller.musicLoopMode == VoiceRoomMusicLoopMode.shuffle
+                                ? Icons.shuffle_rounded
+                                : Icons.repeat_rounded),
                         color: iconColor,
                         size: 19.r,
                       ),
