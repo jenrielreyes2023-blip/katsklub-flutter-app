@@ -537,6 +537,19 @@ class VoiceRoomController extends ChangeNotifier {
       _roomMusicCurrentDuration = ZegoVoiceService().mediaPlayerDurationNotifier.value;
       notifyListeners();
 
+      // Background auto-cache to Tencent COS when played from device-resolved YouTube stream
+      if (ytVideoId != null &&
+          resolvedStreamUrl.startsWith('http') &&
+          resolvedStreamUrl != track.streamUrl.trim()) {
+        unawaited(
+          VoiceRoomMusicService().cacheYoutubeTrackToCosInBackground(
+            videoId: ytVideoId,
+            directAudioUrl: resolvedStreamUrl,
+            track: track,
+          ),
+        );
+      }
+
       // Emit track change to socket
       final user = currentUser;
       void emitPlay(dynamic s) {

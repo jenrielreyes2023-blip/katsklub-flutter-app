@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 import '../config/api_config.dart';
 import '../models/voice_room_music_track.dart';
+import 'auth_service.dart';
 
 class VoiceRoomMusicResult {
   final List<String> genres;
@@ -26,6 +28,7 @@ class VoiceRoomMusicService {
 
   List<VoiceRoomMusicTrack>? _cachedTracks;
   List<String>? _cachedGenres;
+  final Set<String> _cosCacheAttemptedIds = {};
 
   bool get hasCachedTracks => _cachedTracks != null && _cachedTracks!.isNotEmpty;
   VoiceRoomMusicResult? get cachedResult => _cachedTracks != null
@@ -294,5 +297,142 @@ class VoiceRoomMusicService {
     final res = await getTracks();
     if (res.tracks.isEmpty) return [];
     return res.tracks.take(20).toList();
+  }
+
+  /// Background auto-cache: downloads the device-resolved YouTube audio stream
+  /// (capped at 25MB) and uploads it directly to Tencent COS via a backend
+  /// presigned PUT URL so subsequent plays across all users stream from COS.
+  Future<void> cacheYoutubeTrackToCosInBackground({
+    required String videoId,
+    required String directAudioUrl,
+    required VoiceRoomMusicTrack track,
+  }) async {
+    final cleanId = videoId.trim();
+    final cleanUrl = directAudioUrl.trim();
+    if (cleanId.isEmpty || cleanUrl.isEmpty) return;
+    if (cleanUrl.toLowerCase().contains('.m3u8')) return;
+    if (_cosCacheAttemptedIds.contains(cleanId)) return;
+    _cosCacheAttemptedIds.add(cleanId);
+
+    try {
+      final token = await AuthService().getToken();
+      if (token == null || token.isEmpty) {
+        _cosCacheAttemptedIds.remove(cleanId);
+        return;
+      }
+
+      final lowerUrl = cleanUrl.toLowerCase();
+      final mimeType = (lowerUrl.contains('audio%2fwebm') ||
+              lowerUrl.contains('audio/webm') ||
+              lowerUrl.contains('.webm'))
+          ? 'audio/webm'
+          : 'audio/mp4';
+
+      // 1. Ask backend for a presigned Tencent COS PUT URL
+      final presignRes = await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/voice-rooms/music/cos-upload-url'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({
+              'videoId': cleanId,
+              'title': track.title,
+              'artist': track.artist,
+              'genre': track.genre,
+              'mimeType': mimeType,
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (presignRes.statusCode != 200) return;
+      final presignData = jsonDecode(presignRes.body);
+      if (presignData is! Map<String, dynamic> || presignData['success'] != true) {
+        return;
+      }
+      if (presignData['alreadyCached'] == true) {
+        debugPrint('[VoiceRoomMusicService] COS already has $cleanId, skipping upload');
+        return;
+      }
+
+      final uploadUrl = presignData['uploadUrl']?.toString() ?? '';
+      final objectKey = presignData['objectKey']?.toString() ?? '';
+      final contentType = presignData['contentType']?.toString() ?? mimeType;
+      if (uploadUrl.isEmpty || objectKey.isEmpty) return;
+
+      // 2. Download YouTube audio & PUT straight to Tencent COS in a worker isolate
+      final uploaded = await Isolate.run(() async {
+        const maxBytes = 25 * 1024 * 1024;
+        const minBytes = 10 * 1024;
+        final client = http.Client();
+        try {
+          final req = http.Request('GET', Uri.parse(cleanUrl));
+          req.headers['User-Agent'] =
+              'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36';
+          final streamed = await client.send(req).timeout(const Duration(seconds: 45));
+          if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+            return false;
+          }
+          final contentLen = streamed.contentLength ?? 0;
+          if (contentLen > maxBytes) return false;
+
+          final builder = BytesBuilder(copy: false);
+          int total = 0;
+          await for (final chunk in streamed.stream.timeout(const Duration(seconds: 60))) {
+            total += chunk.length;
+            if (total > maxBytes) return false;
+            builder.add(chunk);
+          }
+          if (total < minBytes) return false;
+
+          final bytes = builder.takeBytes();
+          final putRes = await client
+              .put(
+                Uri.parse(uploadUrl),
+                headers: {
+                  'Content-Type': contentType,
+                  'Content-Length': bytes.length.toString(),
+                },
+                body: bytes,
+              )
+              .timeout(const Duration(seconds: 90));
+          return putRes.statusCode >= 200 && putRes.statusCode < 300;
+        } catch (_) {
+          return false;
+        } finally {
+          client.close();
+        }
+      });
+
+      if (!uploaded) {
+        debugPrint('[VoiceRoomMusicService] COS background upload failed for $cleanId');
+        _cosCacheAttemptedIds.remove(cleanId);
+        return;
+      }
+
+      // 3. Notify backend so COS index refreshes immediately
+      await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/voice-rooms/music/cos-upload-complete'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({
+              'videoId': cleanId,
+              'objectKey': objectKey,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      _cachedTracks = null; // refresh picker list on next open so COS URL is used
+      debugPrint('[VoiceRoomMusicService] ✅ Cached $cleanId to Tencent COS: $objectKey');
+    } catch (e) {
+      debugPrint('[VoiceRoomMusicService] cacheYoutubeTrackToCosInBackground error: $e');
+      _cosCacheAttemptedIds.remove(cleanId);
+    }
   }
 }
