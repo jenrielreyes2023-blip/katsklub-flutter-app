@@ -648,6 +648,7 @@ class VoiceRoomController extends ChangeNotifier {
     try {
       String resolvedStreamUrl = track.streamUrl.trim();
       final ytVideoId = _extractYoutubeVideoIdForVoiceRoom(track);
+      bool playedFromRemoteLocalCache = false;
 
       if (ytVideoId != null) {
         debugPrint('[VoiceRoomController] 🎬 Downloading/resolving YouTube audio via youtube_explode_dart for videoId=$ytVideoId ("${track.title}")');
@@ -663,6 +664,25 @@ class VoiceRoomController extends ChangeNotifier {
           debugPrint('[VoiceRoomController] ✅ youtube_explode_dart resolved playable source for $ytVideoId: $resolvedStreamUrl');
         } else {
           debugPrint('[VoiceRoomController] ⚠️ youtube_explode_dart returned null for $ytVideoId; falling back to backend streamUrl');
+        }
+      } else if (resolvedStreamUrl.startsWith('http://') ||
+          resolvedStreamUrl.startsWith('https://')) {
+        // Remote track (Cloudflare R2 or legacy COS URL): download once to local app cache
+        // and play from disk on repeat plays; falls back to streaming URL if download fails.
+        final cachedLocalPath = await VoiceRoomMusicService().getCachedOrDownloadRemoteTrack(
+          trackId: track.id,
+          streamUrl: resolvedStreamUrl,
+        );
+        if (loadGen != _musicLoadGeneration) {
+          debugPrint('[VoiceRoomController] Stale remote track cache ignored (gen=$loadGen != $_musicLoadGeneration)');
+          return;
+        }
+        if (cachedLocalPath != null && cachedLocalPath.isNotEmpty) {
+          resolvedStreamUrl = cachedLocalPath;
+          playedFromRemoteLocalCache = true;
+          debugPrint('[VoiceRoomController] ✅ Playing cached remote track from disk: $resolvedStreamUrl');
+        } else {
+          debugPrint('[VoiceRoomController] ⚠️ Remote track local cache unavailable for "${track.title}"; streaming remote URL');
         }
       }
 
@@ -687,12 +707,20 @@ class VoiceRoomController extends ChangeNotifier {
         startPositionMs: startPositionMs,
       );
 
-      // Fallback to original HTTP streamUrl if direct YouTube URL failed in ZegoMediaPlayer
+      // Fallback to original HTTP streamUrl if cached/direct file failed in ZegoMediaPlayer
       if (!zegoSuccess &&
           loadGen == _musicLoadGeneration &&
           track.streamUrl.startsWith('http') &&
           resolvedStreamUrl != track.streamUrl.trim()) {
-        debugPrint('[VoiceRoomController] ⚠️ Direct YouTube stream failed in Zego; trying backend fallback URL');
+        if (playedFromRemoteLocalCache) {
+          unawaited(
+            VoiceRoomMusicService().invalidateRemoteTrackCache(
+              trackId: track.id,
+              streamUrl: track.streamUrl.trim(),
+            ),
+          );
+        }
+        debugPrint('[VoiceRoomController] ⚠️ Local/direct audio failed in Zego; trying remote URL fallback');
         zegoSuccess = await ZegoVoiceService().playBackgroundMusic(
           track.streamUrl.trim(),
           volume: _roomMusicVolume,
@@ -725,14 +753,14 @@ class VoiceRoomController extends ChangeNotifier {
       _startHostMusicSyncTimer();
       notifyListeners();
 
-      // Background auto-cache to Tencent COS when played from device-resolved YouTube audio
+      // Background auto-cache to Cloudflare R2 when played from device-resolved YouTube audio
       if (ytVideoId != null &&
           (resolvedStreamUrl.startsWith('file://') ||
               resolvedStreamUrl.startsWith('/') ||
               (resolvedStreamUrl.startsWith('http') &&
                   resolvedStreamUrl != track.streamUrl.trim()))) {
         unawaited(
-          VoiceRoomMusicService().cacheYoutubeTrackToCosInBackground(
+          VoiceRoomMusicService().cacheYoutubeTrackToR2InBackground(
             videoId: ytVideoId,
             directAudioUrl: resolvedStreamUrl,
             track: track,

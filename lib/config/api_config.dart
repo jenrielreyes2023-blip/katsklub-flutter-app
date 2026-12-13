@@ -70,6 +70,7 @@ class ApiConfig {
       if (host.contains('media.katsklub.top') ||
           host.contains('cdn.katsklub.top') ||
           host.contains('bunnycdn.com') ||
+          host.contains('.r2.dev') ||
           host.contains('r2.cloudflarestorage.com')) {
         return url;
       }

@@ -4,11 +4,13 @@ import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 import '../config/api_config.dart';
 import '../models/voice_room_music_track.dart';
 import 'auth_service.dart';
+import 'remote_audio_cache_manager.dart';
 
 class VoiceRoomCustomPlaylist {
   final String id;
@@ -62,7 +64,8 @@ class VoiceRoomMusicService {
 
   List<VoiceRoomMusicTrack>? _cachedTracks;
   List<String>? _cachedGenres;
-  final Set<String> _cosCacheAttemptedIds = {};
+  final Set<String> _r2CacheAttemptedIds = {};
+  static final RegExp _ytTrackIdRegex = RegExp(r'^yt_([A-Za-z0-9_-]{11})$');
 
   bool get hasCachedTracks => _cachedTracks != null && _cachedTracks!.isNotEmpty;
   VoiceRoomMusicResult? get cachedResult => _cachedTracks != null
@@ -411,11 +414,52 @@ class VoiceRoomMusicService {
     return res.tracks.take(20).toList();
   }
 
+  /// Resolves a remote track (Cloudflare R2 or legacy COS URL) to a locally cached
+  /// audio file so ZegoMediaPlayer plays from disk on repeat plays without re-downloading.
+  /// Returns `null` if caching fails so the caller can fall back to streaming [streamUrl].
+  Future<String?> getCachedOrDownloadRemoteTrack({
+    required String trackId,
+    required String streamUrl,
+  }) async {
+    final cleanId = trackId.trim();
+    final cleanUrl = streamUrl.trim();
+    if (cleanUrl.isEmpty) return null;
+
+    // Reuse an already-downloaded YouTube local temp file if this track was just played via YT
+    final ytMatch = _ytTrackIdRegex.firstMatch(cleanId);
+    if (ytMatch != null) {
+      try {
+        final tempDir = await getTemporaryDirectory();
+        final ytFile = File('${tempDir.path}/yt_audio_${ytMatch.group(1)}.m4a');
+        if (ytFile.existsSync() && ytFile.lengthSync() > 50000) {
+          debugPrint('[VoiceRoomMusicService] ✅ Reusing local YT cache for $cleanId: ${ytFile.path}');
+          return ytFile.path;
+        }
+      } catch (_) {}
+    }
+
+    return RemoteAudioCacheManager.instance.getOrDownload(
+      trackId: cleanId,
+      url: cleanUrl,
+    );
+  }
+
+  /// Deletes a cached local file for [trackId]/[streamUrl] if playback failed on it.
+  Future<void> invalidateRemoteTrackCache({
+    required String trackId,
+    required String streamUrl,
+  }) async {
+    await RemoteAudioCacheManager.instance.invalidate(
+      trackId: trackId,
+      url: streamUrl,
+    );
+  }
+
   /// Background auto-cache: uploads a locally downloaded YouTube audio file
-  /// (or downloads a direct YouTube audio stream, capped at 25MB) directly to
-  /// Tencent COS via a backend presigned PUT URL so subsequent plays across all
-  /// users stream straight from Tencent COS.
-  Future<void> cacheYoutubeTrackToCosInBackground({
+  /// (or downloads a direct YouTube audio stream, capped at 25MB) to the backend,
+  /// which stores it in Cloudflare R2 under flat `music/<file>` using server-side
+  /// credentials so subsequent plays across all users stream from R2.
+  Future<void> cacheYoutubeTrackToR2InBackground({
     required String videoId,
     required String directAudioUrl,
     required VoiceRoomMusicTrack track,
@@ -424,14 +468,35 @@ class VoiceRoomMusicService {
     final cleanUrl = directAudioUrl.trim();
     if (cleanId.isEmpty || cleanUrl.isEmpty) return;
     if (cleanUrl.toLowerCase().contains('.m3u8')) return;
-    if (_cosCacheAttemptedIds.contains(cleanId)) return;
-    _cosCacheAttemptedIds.add(cleanId);
+    if (_r2CacheAttemptedIds.contains(cleanId)) return;
+    _r2CacheAttemptedIds.add(cleanId);
 
     try {
       final token = await AuthService().getToken();
       if (token == null || token.isEmpty) {
-        _cosCacheAttemptedIds.remove(cleanId);
+        _r2CacheAttemptedIds.remove(cleanId);
         return;
+      }
+
+      // 1. Check backend first so we don't upload tracks already cached in R2
+      final statusRes = await http
+          .get(
+            Uri.parse(
+              '${ApiConfig.baseUrl}/api/voice-rooms/music/cache-status/${Uri.encodeComponent(cleanId)}',
+            ),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (statusRes.statusCode == 200) {
+        final statusData = jsonDecode(statusRes.body);
+        if (statusData is Map<String, dynamic> && statusData['cached'] == true) {
+          debugPrint('[VoiceRoomMusicService] R2 already has $cleanId, skipping upload');
+          return;
+        }
       }
 
       final isLocalFile = cleanUrl.startsWith('file://') || cleanUrl.startsWith('/');
@@ -445,42 +510,13 @@ class VoiceRoomMusicService {
               lowerUrl.contains('.webm'))
           ? 'audio/webm'
           : 'audio/mp4';
+      final ext = mimeType == 'audio/webm' ? 'webm' : 'm4a';
 
-      // 1. Ask backend for a presigned Tencent COS PUT URL
-      final presignRes = await http
-          .post(
-            Uri.parse('${ApiConfig.baseUrl}/api/voice-rooms/music/cos-upload-url'),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: jsonEncode({
-              'videoId': cleanId,
-              'title': track.title,
-              'artist': track.artist,
-              'genre': track.genre,
-              'mimeType': mimeType,
-            }),
-          )
-          .timeout(const Duration(seconds: 12));
+      final uploadEndpoint = '${ApiConfig.baseUrl}/api/voice-rooms/music/cache-upload';
+      final trackTitle = track.title;
+      final trackArtist = track.artist;
 
-      if (presignRes.statusCode != 200) return;
-      final presignData = jsonDecode(presignRes.body);
-      if (presignData is! Map<String, dynamic> || presignData['success'] != true) {
-        return;
-      }
-      if (presignData['alreadyCached'] == true) {
-        debugPrint('[VoiceRoomMusicService] COS already has $cleanId, skipping upload');
-        return;
-      }
-
-      final uploadUrl = presignData['uploadUrl']?.toString() ?? '';
-      final objectKey = presignData['objectKey']?.toString() ?? '';
-      final contentType = presignData['contentType']?.toString() ?? mimeType;
-      if (uploadUrl.isEmpty || objectKey.isEmpty) return;
-
-      // 2. Read local file (or download remote audio) & PUT straight to Tencent COS in a worker isolate
+      // 2. Read local file (or download remote audio) & POST to backend R2 cache endpoint in a worker isolate
       final uploaded = await Isolate.run(() async {
         const maxBytes = 25 * 1024 * 1024;
         const minBytes = 10 * 1024;
@@ -515,17 +551,28 @@ class VoiceRoomMusicService {
             bytes = builder.takeBytes();
           }
 
-          final putRes = await client
-              .put(
-                Uri.parse(uploadUrl),
-                headers: {
-                  'Content-Type': contentType,
-                  'Content-Length': bytes.length.toString(),
-                },
-                body: bytes,
-              )
-              .timeout(const Duration(seconds: 90));
-          return putRes.statusCode >= 200 && putRes.statusCode < 300;
+          final uploadReq = http.MultipartRequest('POST', Uri.parse(uploadEndpoint));
+          uploadReq.headers['Authorization'] = 'Bearer $token';
+          uploadReq.headers['Accept'] = 'application/json';
+          uploadReq.fields['videoId'] = cleanId;
+          uploadReq.fields['title'] = trackTitle;
+          uploadReq.fields['artist'] = trackArtist;
+          uploadReq.fields['mimeType'] = mimeType;
+          uploadReq.files.add(
+            http.MultipartFile.fromBytes(
+              'audio',
+              bytes,
+              filename: '$cleanId.$ext',
+            ),
+          );
+
+          final streamedRes = await client.send(uploadReq).timeout(const Duration(seconds: 90));
+          if (streamedRes.statusCode < 200 || streamedRes.statusCode >= 300) {
+            return false;
+          }
+          final bodyText = await streamedRes.stream.bytesToString();
+          final decoded = jsonDecode(bodyText);
+          return decoded is Map<String, dynamic> && decoded['success'] == true;
         } catch (_) {
           return false;
         } finally {
@@ -534,32 +581,16 @@ class VoiceRoomMusicService {
       });
 
       if (!uploaded) {
-        debugPrint('[VoiceRoomMusicService] COS background upload failed for $cleanId');
-        _cosCacheAttemptedIds.remove(cleanId);
+        debugPrint('[VoiceRoomMusicService] R2 background upload failed for $cleanId');
+        _r2CacheAttemptedIds.remove(cleanId);
         return;
       }
 
-      // 3. Notify backend so COS index refreshes immediately
-      await http
-          .post(
-            Uri.parse('${ApiConfig.baseUrl}/api/voice-rooms/music/cos-upload-complete'),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: jsonEncode({
-              'videoId': cleanId,
-              'objectKey': objectKey,
-            }),
-          )
-          .timeout(const Duration(seconds: 10));
-
-      _cachedTracks = null; // refresh picker list on next open so COS URL is used
-      debugPrint('[VoiceRoomMusicService] ✅ Cached $cleanId to Tencent COS: $objectKey');
+      _cachedTracks = null; // refresh picker list on next open so R2 URL is used
+      debugPrint('[VoiceRoomMusicService] ✅ Cached $cleanId to Cloudflare R2');
     } catch (e) {
-      debugPrint('[VoiceRoomMusicService] cacheYoutubeTrackToCosInBackground error: $e');
-      _cosCacheAttemptedIds.remove(cleanId);
+      debugPrint('[VoiceRoomMusicService] cacheYoutubeTrackToR2InBackground error: $e');
+      _r2CacheAttemptedIds.remove(cleanId);
     }
   }
 }
