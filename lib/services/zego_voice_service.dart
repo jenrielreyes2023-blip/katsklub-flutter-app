@@ -105,6 +105,12 @@ class ZegoVoiceService {
         appSign: effectiveAppSign,
       );
 
+      // Destroy any orphaned native Zego engine/mediaPlayer left over if Android
+      // reused the OS process after a recent-apps swipe-out.
+      try {
+        await ZegoExpressEngine.destroyEngine();
+      } catch (_) {}
+
       await ZegoExpressEngine.createEngineWithProfile(profile);
 
       // High-Fidelity HD Stereo Audio Configuration (192 kbps, Full-band 48kHz Stereo)
@@ -521,6 +527,26 @@ class ZegoVoiceService {
       debugPrint('[ZegoVoiceService] playBackgroundMusic exception: $e');
       return false;
     }
+  }
+
+  /// Immediately stops local Zego audio, media player, and native engine when
+  /// the Flutter Activity is swiped away from Recent Apps (`AppLifecycleState.detached`).
+  /// Does NOT clear the 2-minute room restore session so reopening within 2 mins still works.
+  Future<void> teardownOnAppDetached() async {
+    try {
+      await stopBackgroundMusic();
+    } catch (_) {}
+    try {
+      await leaveRoom();
+    } catch (_) {}
+    try {
+      await ZegoExpressEngine.destroyEngine();
+    } catch (_) {}
+    _isInitialized = false;
+    _initFuture = null;
+    _mediaPlayer = null;
+    _isPublishing = false;
+    _currentRoomId = null;
   }
 
   /// Maps known Zego MediaPlayer error codes to human-readable explanations

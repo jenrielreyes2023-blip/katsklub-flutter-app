@@ -25,6 +25,8 @@ import 'widgets/profile_effect_widget.dart';
 import 'widgets/user_avatar_with_frame.dart';
 import 'widgets/voice_room_mini_overlay.dart';
 import 'services/voice_room_controller.dart';
+import 'services/voice_room_foreground_service.dart';
+import 'services/zego_voice_service.dart';
 
 void _configureImageCache() {
   PaintingBinding.instance.imageCache.maximumSize = 1000;
@@ -108,7 +110,7 @@ class KatsKlubApp extends StatefulWidget {
   State<KatsKlubApp> createState() => _KatsKlubAppState();
 }
 
-class _KatsKlubAppState extends State<KatsKlubApp> {
+class _KatsKlubAppState extends State<KatsKlubApp> with WidgetsBindingObserver {
   final GlobalAudioPlayerService _audioPlayerService =
       GlobalAudioPlayerService();
   User? _currentUser;
@@ -116,6 +118,7 @@ class _KatsKlubAppState extends State<KatsKlubApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentUser = widget.initialUser;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       UpdateChecker.checkForUpdates();
@@ -123,6 +126,16 @@ class _KatsKlubAppState extends State<KatsKlubApp> {
         VoiceRoomController().tryRestoreActiveRoom(_currentUser!);
       }
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      // Stop Zego audio/mediaPlayer immediately when user swipes app out of Recents,
+      // while preserving the 2-minute SharedPreferences session for auto-rejoin.
+      ZegoVoiceService().teardownOnAppDetached();
+      VoiceRoomForegroundService.stop();
+    }
   }
 
   Future<void> _handleLogin(User user) async {
@@ -177,6 +190,7 @@ class _KatsKlubAppState extends State<KatsKlubApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _audioPlayerService.dispose();
     super.dispose();
   }
