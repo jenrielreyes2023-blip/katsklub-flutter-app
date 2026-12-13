@@ -1469,16 +1469,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             ),
           ),
 
-          // Floating "Add Music / Now Playing" Overlay Pill (Top Right, directly below more options [...])
+          // WePlay-Style Edge-Docked "Now Playing / No Songs" Pill (Right edge, owner-seat level)
           if (controller.isMusicPillVisible)
             Positioned(
-              top: MediaQuery.of(context).padding.top + 34.h,
-              right: 10.w,
+              top: MediaQuery.of(context).padding.top + 66.h,
+              right: 0,
               child: Builder(
                 builder: (context) {
                   final effectiveTrack = controller.roomCdnTrack ??
                       (controller.musicQueue.isNotEmpty
-                          ? (controller.currentQueueIndex >= 0 && controller.currentQueueIndex < controller.musicQueue.length
+                          ? (controller.currentQueueIndex >= 0 &&
+                                  controller.currentQueueIndex < controller.musicQueue.length
                               ? controller.musicQueue[controller.currentQueueIndex]
                               : controller.musicQueue.first)
                           : null);
@@ -1491,207 +1492,213 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   final hasMusic = musicTitle.isNotEmpty;
                   final isLoading = controller.isRoomMusicLoading;
 
-                  // 1. If we have track info (loading or playing), show artwork + title + state
-                  if (hasMusic) {
-                    return GestureDetector(
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        VoiceRoomMusicSheet.show(context, controller);
-                      },
+                  // Fixed, locked dimensions across all states (No Songs / loading / playing / paused)
+                  final discSize = 28.r;
+                  final barHeight = 23.h;
+                  final barWidth = 104.w;
+                  final discProtrude = 10.w;
+                  final totalWidth = barWidth + discProtrude;
+
+                  Widget buildVinylFallback() {
+                    return Container(
+                      width: discSize,
+                      height: discSize,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const RadialGradient(
+                          colors: [
+                            Color(0xFF2B2D38),
+                            Color(0xFF14151B),
+                            Color(0xFF0A0B0E),
+                          ],
+                          stops: [0.0, 0.55, 1.0],
+                        ),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                          width: 1.0,
+                        ),
+                      ),
+                      alignment: Alignment.center,
                       child: Container(
-                        height: 22.h,
-                        padding: EdgeInsets.symmetric(horizontal: 6.w),
+                        width: discSize * 0.62,
+                        height: discSize * 0.62,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF141522).withValues(alpha: 0.88),
-                          borderRadius: BorderRadius.circular(12.r),
+                          shape: BoxShape.circle,
                           border: Border.all(
-                            color: const Color(0xFFFF7A45).withValues(alpha: 0.75),
+                            color: Colors.white.withValues(alpha: 0.12),
                             width: 0.8,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFFFF7A45).withValues(alpha: 0.25),
-                              blurRadius: 6,
-                              offset: const Offset(0, 1),
-                            ),
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.45),
-                              blurRadius: 4,
-                            ),
-                          ],
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ClipOval(
-                              child: musicArtwork.isNotEmpty
-                                  ? CachedNetworkImage(
-                                      imageUrl: musicArtwork,
-                                      width: 14.r,
-                                      height: 14.r,
-                                      fit: BoxFit.cover,
-                                      errorWidget: (_, __, ___) => Container(
-                                        width: 14.r,
-                                        height: 14.r,
-                                        color: const Color(0xFFFF7A45),
-                                        child: Icon(Icons.music_note_rounded, size: 9.r, color: Colors.white),
-                                      ),
-                                    )
-                                  : Container(
-                                      width: 14.r,
-                                      height: 14.r,
-                                      decoration: const BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          colors: [Color(0xFFFF7A45), Color(0xFFEC4899)],
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.music_note_rounded,
+                          size: 12.r,
+                          color: Colors.white,
+                        ),
+                      ),
+                    );
+                  }
+
+                  final discWidget = Container(
+                    width: discSize,
+                    height: discSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: const Color(0xFF121318),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        width: 1.0,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          blurRadius: 4,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                    child: ClipOval(
+                      child: hasMusic && musicArtwork.isNotEmpty
+                          ? CachedNetworkImage(
+                              imageUrl: musicArtwork,
+                              width: discSize,
+                              height: discSize,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, __, ___) => buildVinylFallback(),
+                            )
+                          : buildVinylFallback(),
+                    ),
+                  );
+
+                  final labelStyle = TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.white,
+                    fontSize: 9.5.sp,
+                    fontWeight: FontWeight.w500,
+                    height: 1.0,
+                  );
+
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _openRoomMusicPicker(controller),
+                    child: SizedBox(
+                      width: totalWidth,
+                      height: discSize,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.centerRight,
+                        children: [
+                          // Right-docked dark bar (flat on right edge, rounded on left)
+                          Container(
+                            width: barWidth,
+                            height: barHeight,
+                            padding: EdgeInsets.only(
+                              left: discSize - discProtrude + 4.w,
+                              right: 6.w,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF121318).withValues(alpha: 0.78),
+                              borderRadius: BorderRadius.only(
+                                topLeft: Radius.circular(14.r),
+                                bottomLeft: Radius.circular(14.r),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.max,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                if (hasMusic) ...[
+                                  Expanded(
+                                    child: LayoutBuilder(
+                                      builder: (_, constraints) => Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: MarqueeText(
+                                          text: musicTitle,
+                                          maxWidth: constraints.maxWidth,
+                                          isPlaying: controller.isRoomMusicPlaying && !isLoading,
+                                          style: labelStyle,
                                         ),
                                       ),
-                                      alignment: Alignment.center,
-                                      child: Icon(Icons.music_note_rounded, size: 9.r, color: Colors.white),
                                     ),
+                                  ),
+                                  SizedBox(width: 3.w),
+                                  SizedBox(
+                                    width: 17.w,
+                                    height: barHeight,
+                                    child: Center(
+                                      child: isLoading
+                                          ? SizedBox(
+                                              width: 11.r,
+                                              height: 11.r,
+                                              child: const CircularProgressIndicator(
+                                                strokeWidth: 1.5,
+                                                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                              ),
+                                            )
+                                          : GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () {
+                                                HapticFeedback.lightImpact();
+                                                controller.togglePauseRoomMusic();
+                                              },
+                                              child: SizedBox(
+                                                width: 17.w,
+                                                height: barHeight,
+                                                child: Center(
+                                                  child: Icon(
+                                                    controller.isRoomMusicPlaying
+                                                        ? Icons.pause_rounded
+                                                        : Icons.play_arrow_rounded,
+                                                    size: 14.r,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                ] else if (isLoading) ...[
+                                  Expanded(
+                                    child: Text(
+                                      'Loading...',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: labelStyle,
+                                    ),
+                                  ),
+                                  SizedBox(width: 3.w),
+                                  SizedBox(
+                                    width: 17.w,
+                                    height: barHeight,
+                                    child: Center(
+                                      child: SizedBox(
+                                        width: 11.r,
+                                        height: 11.r,
+                                        child: const CircularProgressIndicator(
+                                          strokeWidth: 1.5,
+                                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ] else ...[
+                                  Expanded(
+                                    child: Text(
+                                      'No Songs',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: labelStyle,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                            SizedBox(width: 4.w),
-                            MarqueeText(
-                              text: musicTitle,
-                              maxWidth: 72.w,
-                              isPlaying: controller.isRoomMusicPlaying && !isLoading,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 9.5.sp,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            SizedBox(width: 4.w),
-                            if (isLoading)
-                              SizedBox(
-                                width: 11.r,
-                                height: 11.r,
-                                child: const CircularProgressIndicator(
-                                  strokeWidth: 1.6,
-                                  valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFFF7A45)),
-                                ),
-                              )
-                            else
-                              GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  controller.togglePauseRoomMusic();
-                                },
-                                child: Icon(
-                                  controller.isRoomMusicPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                                  size: 13.r,
-                                  color: const Color(0xFFFF7A45),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }
+                          ),
 
-                  // 2. If loading with no track info yet, show compact loading pill
-                  if (isLoading) {
-                    return Container(
-                      height: 22.h,
-                      padding: EdgeInsets.symmetric(horizontal: 7.w),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF141522).withValues(alpha: 0.88),
-                        borderRadius: BorderRadius.circular(12.r),
-                        border: Border.all(
-                          color: const Color(0xFFFF7A45).withValues(alpha: 0.7),
-                          width: 0.8,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.4),
-                            blurRadius: 4,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 10.r,
-                            height: 10.r,
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 1.8,
-                              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFFFF7A45)),
-                            ),
-                          ),
-                          SizedBox(width: 4.w),
-                          Text(
-                            'Loading...',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.5.sp,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  // No track playing yet: Show compact "Add Music +"
-                  return GestureDetector(
-                    onTap: () => _openRoomMusicPicker(controller),
-                    child: Container(
-                      height: 22.h,
-                      padding: EdgeInsets.symmetric(horizontal: 7.w),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF141522).withValues(alpha: 0.88),
-                        borderRadius: BorderRadius.circular(12.r),
-                        border: Border.all(
-                          color: const Color(0xFFFF7A45).withValues(alpha: 0.7),
-                          width: 0.8,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFF7A45).withValues(alpha: 0.2),
-                            blurRadius: 4,
-                          ),
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.4),
-                            blurRadius: 4,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 14.r,
-                            height: 14.r,
-                            decoration: const BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: LinearGradient(
-                                colors: [Color(0xFFFF7A45), Color(0xFFEC4899)],
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              Icons.music_note_rounded,
-                              size: 9.r,
-                              color: Colors.white,
-                            ),
-                          ),
-                          SizedBox(width: 4.w),
-                          Text(
-                            'Add Music',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.5.sp,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.1,
-                            ),
-                          ),
-                          SizedBox(width: 2.w),
-                          Icon(
-                            Icons.add_rounded,
-                            size: 11.r,
-                            color: const Color(0xFFFF7A45),
+                          // Protruding circular vinyl disc on the left end
+                          Positioned(
+                            left: 0,
+                            child: discWidget,
                           ),
                         ],
                       ),
