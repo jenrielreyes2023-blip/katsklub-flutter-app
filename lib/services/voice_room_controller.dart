@@ -13,6 +13,7 @@ import 'zego_voice_service.dart';
 import 'global_audio_player_service.dart';
 import 'voice_room_foreground_service.dart';
 import 'voice_room_music_service.dart';
+import 'youtube_service.dart';
 import '../models/voice_room_music_track.dart';
 import '../widgets/voice_room_gift_sheet.dart';
 import 'wallet_service.dart';
@@ -150,6 +151,7 @@ class VoiceRoomController extends ChangeNotifier {
   double _roomMusicVolume = 0.85;
   bool _localPlaybackActive = false;
   String? _currentPlayingTrackId;
+  int _musicLoadGeneration = 0;
 
   VoiceRoom? get currentRoom => _currentRoom;
   String? get lastChatErrorMessage => _lastChatErrorMessage;
@@ -399,6 +401,28 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
+  static final RegExp _ytStreamPathRegex = RegExp(r'/yt-stream/([A-Za-z0-9_-]{11})(?:[/?#]|$)');
+  static final RegExp _ytIdRegex = RegExp(r'^yt_([A-Za-z0-9_-]{11})$');
+  static final RegExp _ytSchemeRegex = RegExp(r'^youtube:([A-Za-z0-9_-]{11})$');
+
+  /// Extracts a YouTube video ID if [track] needs client-side stream resolution
+  /// via `youtube_explode_dart`. Direct CDN/COS URLs return `null` so cached
+  /// tracks continue playing immediately.
+  String? _extractYoutubeVideoIdForVoiceRoom(VoiceRoomMusicTrack track) {
+    final rawUrl = track.streamUrl.trim();
+    final schemeMatch = _ytSchemeRegex.firstMatch(rawUrl);
+    if (schemeMatch != null) return schemeMatch.group(1);
+
+    final pathMatch = _ytStreamPathRegex.firstMatch(rawUrl);
+    if (pathMatch != null) return pathMatch.group(1);
+
+    if (rawUrl.isEmpty) {
+      final idMatch = _ytIdRegex.firstMatch(track.id.trim());
+      if (idMatch != null) return idMatch.group(1);
+    }
+    return null;
+  }
+
   Future<void> playCdnMusic(VoiceRoomMusicTrack track, {int? queueIndex}) async {
     if (!isHost) {
       // Remote guest DJ / owner: emit play event to socket so host device plays it via Aux for everyone
@@ -422,6 +446,7 @@ class VoiceRoomController extends ChangeNotifier {
       return;
     }
 
+    final int loadGen = ++_musicLoadGeneration;
     _roomCdnTrack = track;
     _currentPlayingTrackId = track.id;
     unawaited(VoiceRoomMusicService().addRecentTrack(track));
@@ -438,16 +463,63 @@ class VoiceRoomController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final streamUrl = track.streamUrl;
+      String resolvedStreamUrl = track.streamUrl.trim();
+      final ytVideoId = _extractYoutubeVideoIdForVoiceRoom(track);
+
+      if (ytVideoId != null) {
+        debugPrint('[VoiceRoomController] 🎬 Resolving YouTube audio via youtube_explode_dart for videoId=$ytVideoId ("${track.title}")');
+        final directUrl = await extractYoutubeAudioUrlBackground(
+          ytVideoId,
+          timeout: const Duration(seconds: 12),
+        );
+        if (loadGen != _musicLoadGeneration) {
+          debugPrint('[VoiceRoomController] Stale YouTube resolution ignored (gen=$loadGen != $_musicLoadGeneration)');
+          return;
+        }
+        if (directUrl != null && directUrl.isNotEmpty) {
+          resolvedStreamUrl = directUrl;
+          debugPrint('[VoiceRoomController] ✅ youtube_explode_dart resolved direct audio URL for $ytVideoId');
+        } else {
+          debugPrint('[VoiceRoomController] ⚠️ youtube_explode_dart returned null for $ytVideoId; falling back to backend streamUrl');
+        }
+      }
+
+      if (resolvedStreamUrl.isEmpty || resolvedStreamUrl.startsWith('youtube:')) {
+        debugPrint('[VoiceRoomController] ❌ No playable stream URL resolved for "${track.title}". Aborting.');
+        _localPlaybackActive = false;
+        _currentPlayingTrackId = null;
+        _isRoomMusicPlaying = false;
+        _isRoomMusicLoading = false;
+        notifyListeners();
+        return;
+      }
+
       debugPrint('[VoiceRoomController] Starting Zego Aux playback for track: "${track.title}" by "${track.artist}"');
-      debugPrint('[VoiceRoomController] Stream URL: $streamUrl');
+      debugPrint('[VoiceRoomController] Stream URL: $resolvedStreamUrl');
 
       // Primary Host Audio Path: Play locally and mix via ZegoMediaPlayer Aux to all room members
-      final zegoSuccess = await ZegoVoiceService().playBackgroundMusic(
-        streamUrl,
+      bool zegoSuccess = await ZegoVoiceService().playBackgroundMusic(
+        resolvedStreamUrl,
         volume: _roomMusicVolume,
         playLocally: true,
       );
+
+      // Fallback to original HTTP streamUrl if direct YouTube URL failed in ZegoMediaPlayer
+      if (!zegoSuccess &&
+          loadGen == _musicLoadGeneration &&
+          track.streamUrl.startsWith('http') &&
+          resolvedStreamUrl != track.streamUrl.trim()) {
+        debugPrint('[VoiceRoomController] ⚠️ Direct YouTube stream failed in Zego; trying backend fallback URL');
+        zegoSuccess = await ZegoVoiceService().playBackgroundMusic(
+          track.streamUrl.trim(),
+          volume: _roomMusicVolume,
+          playLocally: true,
+        );
+      }
+
+      if (loadGen != _musicLoadGeneration) {
+        return;
+      }
 
       if (!zegoSuccess) {
         debugPrint('[VoiceRoomController] ❌ ZegoVoiceService failed to play track. Aborting.');
@@ -537,6 +609,7 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   Future<void> _stopLocalMusicInternal() async {
+    _musicLoadGeneration++;
     try {
       await _roomMusicPlayerStateSub?.cancel();
       _roomMusicPlayerStateSub = null;

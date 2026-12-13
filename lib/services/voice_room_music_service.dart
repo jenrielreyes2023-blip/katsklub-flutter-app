@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 import '../config/api_config.dart';
 import '../models/voice_room_music_track.dart';
 
@@ -82,6 +84,21 @@ class VoiceRoomMusicService {
                   .toList()
               : <VoiceRoomMusicTrack>[];
 
+          // If user searched or backend returned very few tracks, supplement with client-side youtube_explode_dart
+          if (tracks.length < 5 && (query != null && query.trim().isNotEmpty)) {
+            final ytFallback = await _searchYoutubeExplode(
+              query.trim(),
+              genre: (genre != null && genre != 'All') ? genre : 'General',
+            );
+            final existingIds = tracks.map((t) => t.id).toSet();
+            for (final t in ytFallback) {
+              if (!existingIds.contains(t.id)) {
+                tracks.add(t);
+                existingIds.add(t.id);
+              }
+            }
+          }
+
           if ((query == null || query.isEmpty) && (genre == null || genre == 'All')) {
             _cachedTracks = tracks;
             _cachedGenres = genres;
@@ -94,10 +111,79 @@ class VoiceRoomMusicService {
       debugPrint('[VoiceRoomMusicService] getTracks error: $e');
     }
 
+    // Full client-side youtube_explode_dart fallback when backend is unreachable or returned empty
+    final fallbackQuery = (query != null && query.trim().isNotEmpty)
+        ? query.trim()
+        : (genre != null && genre != 'All' ? '$genre music hits' : 'OPM hits music');
+    final ytTracks = await _searchYoutubeExplode(
+      fallbackQuery,
+      genre: (genre != null && genre != 'All') ? genre : 'General',
+    );
+    if (ytTracks.isNotEmpty) {
+      return VoiceRoomMusicResult(
+        genres: _cachedGenres ?? ['All', 'OPM', 'Lofi', 'Pop', 'K-pop', 'Anime', 'R&B', 'Acoustic', 'Hip-hop', 'Edm'],
+        tracks: ytTracks,
+      );
+    }
+
     return VoiceRoomMusicResult(
       genres: _cachedGenres ?? ['All'],
       tracks: _cachedTracks ?? [],
     );
+  }
+
+  /// Searches YouTube directly on-device via `youtube_explode_dart` in a background isolate.
+  Future<List<VoiceRoomMusicTrack>> _searchYoutubeExplode(
+    String query, {
+    String genre = 'General',
+    int limit = 15,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    try {
+      final rawItems = await Isolate.run(() async {
+        final yt = yte.YoutubeExplode();
+        try {
+          final results = await yt.search.search(trimmed);
+          final items = <Map<String, dynamic>>[];
+          for (final v in results.take(limit)) {
+            if (v.isLive) continue;
+            final d = v.duration;
+            final secs = d?.inSeconds ?? 0;
+            final durationStr = d != null
+                ? '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}'
+                : '3:00';
+            final thumb = v.thumbnails.highResUrl.isNotEmpty
+                ? v.thumbnails.highResUrl
+                : (v.thumbnails.standardResUrl.isNotEmpty
+                    ? v.thumbnails.standardResUrl
+                    : v.thumbnails.lowResUrl);
+            items.add({
+              'id': 'yt_${v.id.value}',
+              'title': v.title,
+              'artist': v.author.isNotEmpty ? v.author : 'YouTube',
+              'genre': genre,
+              'artworkUrl': thumb,
+              'duration': durationStr,
+              'durationSeconds': secs,
+              'streamUrl': 'youtube:${v.id.value}',
+            });
+          }
+          return items;
+        } catch (_) {
+          return const <Map<String, dynamic>>[];
+        } finally {
+          yt.close();
+        }
+      }).timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => const <Map<String, dynamic>>[],
+      );
+      return rawItems.map(VoiceRoomMusicTrack.fromJson).toList();
+    } catch (e) {
+      debugPrint('[VoiceRoomMusicService] _searchYoutubeExplode error: $e');
+      return const [];
+    }
   }
 
   /// Get list of saved favorite tracks from local storage
