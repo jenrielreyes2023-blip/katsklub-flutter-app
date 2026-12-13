@@ -142,6 +142,7 @@ class VoiceRoomController extends ChangeNotifier {
   VoiceRoomUser? _activeFlirtSender;
   VoiceRoomUser? _activeFlirtReceiver;
   bool _isMusicEnabled = false;
+  bool _isMusicPillVisible = true;
   StreamSubscription<PlayerState>? _roomMusicPlayerStateSub;
   StreamSubscription<Duration?>? _roomMusicPlayerDurationSub;
   VoiceRoomMusicTrack? _roomCdnTrack;
@@ -209,6 +210,14 @@ class VoiceRoomController extends ChangeNotifier {
   bool get isHostMuted => isHost ? _isMuted : _isHostMuted;
   int get giftPlayToken => _giftPlayToken;
   bool get isMusicEnabled => _isMusicEnabled;
+  bool get isMusicPillVisible => _isMusicPillVisible;
+
+  /// Toggles only the visibility of the floating Now Playing music pill UI.
+  /// Does not stop or alter room music playback.
+  void toggleMusicPillVisibility() {
+    _isMusicPillVisible = !_isMusicPillVisible;
+    notifyListeners();
+  }
   VoiceRoomMusicTrack? get roomCdnTrack => _roomCdnTrack;
   Duration? get roomMusicCurrentDuration => _roomMusicCurrentDuration;
   String get roomMusicTitle {
@@ -1309,6 +1318,7 @@ class VoiceRoomController extends ChangeNotifier {
     );
     _currentUser = user;
     _isMinimized = false;
+    _isMusicPillVisible = true;
     _mySeatIndex = null;
     _isMuted = false;
     _isHostMuted = false;
@@ -2927,6 +2937,7 @@ class VoiceRoomController extends ChangeNotifier {
     _activeGiftSender = null;
     _activeGiftReceiver = null;
     _isMusicEnabled = false;
+    _isMusicPillVisible = true;
     _roomCdnTrack = null;
     _musicQueue.clear();
     _currentQueueIndex = -1;

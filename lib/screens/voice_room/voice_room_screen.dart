@@ -32,6 +32,7 @@ import '../../widgets/voice_room_options_sheets.dart';
 import '../../widgets/voice_room_seat_sheets.dart';
 import '../../widgets/voice_room_music_sheet.dart';
 import '../../widgets/voice_room_profile_card.dart';
+import '../../widgets/voice_room_tools_sheet.dart';
 import '../../widgets/voice_seat_widget.dart';
 
 /// Full-Screen WePlay-Style Interactive Voice Room Screen
@@ -753,12 +754,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   }
 
   void _showRoomToolsSheet(BuildContext context, VoiceRoom room, VoiceRoomController controller) {
-    VoiceRoomOptionsSheets.showRoomTools(
+    VoiceRoomToolsSheet.show(
       context,
-      room: room,
       controller: controller,
-      onOpenMusicPicker: () => _openRoomMusicPicker(controller),
-      onOpenVoiceEffects: _showVoiceEffectsSheet,
     );
   }
 
@@ -1472,7 +1470,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
           ),
 
           // Floating "Add Music / Now Playing" Overlay Pill (Top Right, directly below more options [...])
-          if (controller.isMusicEnabled || controller.roomMusicTitle.isNotEmpty || controller.musicQueue.isNotEmpty)
+          if (controller.isMusicPillVisible)
             Positioned(
               top: MediaQuery.of(context).padding.top + 34.h,
               right: 10.w,
