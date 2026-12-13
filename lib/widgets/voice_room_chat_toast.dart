@@ -32,7 +32,7 @@ class VoiceRoomChatToast {
   static void show(
     BuildContext context,
     String message, {
-    bool showAppLogo = false,
+    bool showAppLogo = true,
   }) {
     final text = message.trim();
     if (text.isEmpty) return;
@@ -79,7 +79,7 @@ class _VoiceRoomChatToastPill extends StatefulWidget {
   const _VoiceRoomChatToastPill({
     required this.message,
     required this.onFinished,
-    this.showAppLogo = false,
+    this.showAppLogo = true,
   });
 
   final String message;
