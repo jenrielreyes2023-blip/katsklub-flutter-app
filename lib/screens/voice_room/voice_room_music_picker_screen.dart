@@ -200,6 +200,17 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
 
   void _handlePickTrack(VoiceRoomMusicTrack track) {
     HapticFeedback.lightImpact();
+    final alreadyInQueue = widget.controller.musicQueue.any((t) => t.id == track.id) ||
+        widget.controller.roomCdnTrack?.id == track.id;
+    if (alreadyInQueue) {
+      VoiceRoomChatToast.show(
+        context,
+        'Already on queue',
+        showAppLogo: true,
+      );
+      return;
+    }
+
     widget.controller.addToQueue(track);
 
     _musicService.addRecentTrack(track).then((_) async {
@@ -209,7 +220,8 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
 
     VoiceRoomChatToast.show(
       context,
-      'Added to queue: ${track.title}',
+      'Added successfully',
+      showAppLogo: true,
     );
   }
 

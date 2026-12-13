@@ -8,7 +8,11 @@ class VoiceRoomChatToast {
   static OverlayEntry? _activeEntry;
   static Timer? _removeTimer;
 
-  static void show(BuildContext context, String message) {
+  static void show(
+    BuildContext context,
+    String message, {
+    bool showAppLogo = false,
+  }) {
     final text = message.trim();
     if (text.isEmpty) return;
 
@@ -21,6 +25,7 @@ class VoiceRoomChatToast {
     entry = OverlayEntry(
       builder: (_) => _VoiceRoomChatToastPill(
         message: text,
+        showAppLogo: showAppLogo,
         onFinished: () {
           if (_activeEntry == entry) {
             _dismissImmediate();
@@ -53,10 +58,12 @@ class _VoiceRoomChatToastPill extends StatefulWidget {
   const _VoiceRoomChatToastPill({
     required this.message,
     required this.onFinished,
+    this.showAppLogo = false,
   });
 
   final String message;
   final VoidCallback onFinished;
+  final bool showAppLogo;
 
   @override
   State<_VoiceRoomChatToastPill> createState() => _VoiceRoomChatToastPillState();
@@ -129,12 +136,23 @@ class _VoiceRoomChatToastPillState extends State<_VoiceRoomChatToastPill>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      color: const Color(0xFFFFB800),
-                      size: 14.r,
-                    ),
-                    SizedBox(width: 6.w),
+                    if (widget.showAppLogo)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(5.r),
+                        child: Image.asset(
+                          'assets/images/kats-logo-final.png',
+                          width: 18.r,
+                          height: 18.r,
+                          fit: BoxFit.cover,
+                        ),
+                      )
+                    else
+                      Icon(
+                        Icons.info_outline_rounded,
+                        color: const Color(0xFFFFB800),
+                        size: 14.r,
+                      ),
+                    SizedBox(width: 7.w),
                     Flexible(
                       child: Text(
                         widget.message,
