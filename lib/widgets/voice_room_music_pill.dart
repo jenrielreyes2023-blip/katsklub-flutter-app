@@ -1,13 +1,14 @@
+import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../services/voice_room_controller.dart';
 import 'marquee_text.dart';
 
-/// WePlay-style edge-docked "Now Playing / No Songs" pill docked to the right screen edge.
-/// Keeps locked fixed dimensions across all states (No Songs, loading, playing, paused).
-class VoiceRoomMusicPill extends StatelessWidget {
+/// Compact WePlay-style edge-docked "Now Playing / No Songs" pill docked to the right screen edge.
+/// Keeps locked fixed dimensions across all states (No Songs, loading, playing, paused)
+/// with a spinning circular vinyl artwork disc when music is playing.
+class VoiceRoomMusicPill extends StatefulWidget {
   const VoiceRoomMusicPill({
     super.key,
     required this.controller,
@@ -18,7 +19,55 @@ class VoiceRoomMusicPill extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<VoiceRoomMusicPill> createState() => _VoiceRoomMusicPillState();
+}
+
+class _VoiceRoomMusicPillState extends State<VoiceRoomMusicPill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spinController;
+
+  bool get _shouldSpin =>
+      widget.controller.isRoomMusicPlaying && !widget.controller.isRoomMusicLoading;
+
+  @override
+  void initState() {
+    super.initState();
+    _spinController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 6),
+    );
+    _syncSpinState();
+  }
+
+  @override
+  void didUpdateWidget(covariant VoiceRoomMusicPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncSpinState();
+  }
+
+  void _syncSpinState() {
+    if (_shouldSpin) {
+      if (!_spinController.isAnimating) {
+        _spinController.repeat();
+      }
+    } else {
+      if (_spinController.isAnimating) {
+        _spinController.stop();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _spinController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    _syncSpinState();
+
+    final controller = widget.controller;
     final effectiveTrack = controller.roomCdnTrack ??
         (controller.musicQueue.isNotEmpty
             ? (controller.currentQueueIndex >= 0 &&
@@ -35,21 +84,21 @@ class VoiceRoomMusicPill extends StatelessWidget {
     final hasMusic = musicTitle.isNotEmpty;
     final isLoading = controller.isRoomMusicLoading;
 
-    // Fixed, locked dimensions across all states (No Songs / loading / playing / paused)
-    final discSize = 28.r;
-    final barHeight = 23.h;
-    final barWidth = 104.w;
-    final discProtrude = 10.w;
+    // Compact, locked fixed dimensions across all states
+    final discSize = 24.r;
+    final barHeight = 20.h;
+    final barWidth = 70.w;
+    final discProtrude = 8.w;
     final totalWidth = barWidth + discProtrude;
 
-    final discWidget = Container(
+    final discFace = Container(
       width: discSize,
       height: discSize,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: const Color(0xFF121318),
+        color: const Color(0xFF101116),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
+          color: Colors.white.withValues(alpha: 0.24),
           width: 1.0,
         ),
         boxShadow: [
@@ -60,30 +109,40 @@ class VoiceRoomMusicPill extends StatelessWidget {
           ),
         ],
       ),
+      padding: EdgeInsets.all(1.5.r),
       child: ClipOval(
         child: hasMusic && musicArtwork.isNotEmpty
             ? CachedNetworkImage(
                 imageUrl: musicArtwork,
-                width: discSize,
-                height: discSize,
+                width: discSize - 3.r,
+                height: discSize - 3.r,
                 fit: BoxFit.cover,
-                errorWidget: (_, __, ___) => _buildVinylFallback(discSize),
+                errorWidget: (_, __, ___) => _buildVinylFallback(discSize - 3.r),
               )
-            : _buildVinylFallback(discSize),
+            : _buildVinylFallback(discSize - 3.r),
+      ),
+    );
+
+    final spinningDisc = AnimatedBuilder(
+      animation: _spinController,
+      child: discFace,
+      builder: (_, child) => Transform.rotate(
+        angle: _spinController.value * 2 * math.pi,
+        child: child,
       ),
     );
 
     final labelStyle = TextStyle(
       fontFamily: 'SF Pro Rounded',
       color: Colors.white,
-      fontSize: 9.5.sp,
+      fontSize: 8.5.sp,
       fontWeight: FontWeight.w500,
       height: 1.0,
     );
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: onTap,
+      onTap: widget.onTap,
       child: SizedBox(
         width: totalWidth,
         height: discSize,
@@ -91,19 +150,19 @@ class VoiceRoomMusicPill extends StatelessWidget {
           clipBehavior: Clip.none,
           alignment: Alignment.centerRight,
           children: [
-            // Right-docked dark bar (flat on right edge, rounded on left)
+            // Right-docked compact dark bar (flat on right edge, rounded on left)
             Container(
               width: barWidth,
               height: barHeight,
               padding: EdgeInsets.only(
-                left: discSize - discProtrude + 4.w,
+                left: discSize - discProtrude + 3.w,
                 right: 6.w,
               ),
               decoration: BoxDecoration(
                 color: const Color(0xFF121318).withValues(alpha: 0.78),
                 borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(14.r),
-                  bottomLeft: Radius.circular(14.r),
+                  topLeft: Radius.circular(12.r),
+                  bottomLeft: Radius.circular(12.r),
                 ),
               ),
               child: Row(
@@ -124,64 +183,33 @@ class VoiceRoomMusicPill extends StatelessWidget {
                         ),
                       ),
                     ),
-                    SizedBox(width: 3.w),
+                    if (isLoading) ...[
+                      SizedBox(width: 3.w),
+                      SizedBox(
+                        width: 10.r,
+                        height: 10.r,
+                        child: const CircularProgressIndicator(
+                          strokeWidth: 1.4,
+                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
+                      ),
+                    ],
+                  ] else if (isLoading) ...[
                     SizedBox(
-                      width: 17.w,
-                      height: barHeight,
-                      child: Center(
-                        child: isLoading
-                            ? SizedBox(
-                                width: 11.r,
-                                height: 11.r,
-                                child: const CircularProgressIndicator(
-                                  strokeWidth: 1.5,
-                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                                ),
-                              )
-                            : GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  HapticFeedback.lightImpact();
-                                  controller.togglePauseRoomMusic();
-                                },
-                                child: SizedBox(
-                                  width: 17.w,
-                                  height: barHeight,
-                                  child: Center(
-                                    child: Icon(
-                                      controller.isRoomMusicPlaying
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                      size: 14.r,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                      width: 10.r,
+                      height: 10.r,
+                      child: const CircularProgressIndicator(
+                        strokeWidth: 1.4,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                       ),
                     ),
-                  ] else if (isLoading) ...[
+                    SizedBox(width: 4.w),
                     Expanded(
                       child: Text(
-                        'Loading...',
+                        'Loading',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: labelStyle,
-                      ),
-                    ),
-                    SizedBox(width: 3.w),
-                    SizedBox(
-                      width: 17.w,
-                      height: barHeight,
-                      child: Center(
-                        child: SizedBox(
-                          width: 11.r,
-                          height: 11.r,
-                          child: const CircularProgressIndicator(
-                            strokeWidth: 1.5,
-                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                          ),
-                        ),
                       ),
                     ),
                   ] else ...[
@@ -198,10 +226,10 @@ class VoiceRoomMusicPill extends StatelessWidget {
               ),
             ),
 
-            // Protruding circular vinyl disc on the left end
+            // Protruding spinning circular vinyl disc on the left end
             Positioned(
               left: 0,
-              child: discWidget,
+              child: spinningDisc,
             ),
           ],
         ),
@@ -209,10 +237,10 @@ class VoiceRoomMusicPill extends StatelessWidget {
     );
   }
 
-  Widget _buildVinylFallback(double discSize) {
+  Widget _buildVinylFallback(double size) {
     return Container(
-      width: discSize,
-      height: discSize,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: const RadialGradient(
@@ -223,26 +251,22 @@ class VoiceRoomMusicPill extends StatelessWidget {
           ],
           stops: [0.0, 0.55, 1.0],
         ),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.22),
-          width: 1.0,
-        ),
       ),
       alignment: Alignment.center,
       child: Container(
-        width: discSize * 0.62,
-        height: discSize * 0.62,
+        width: size * 0.64,
+        height: size * 0.64,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.12),
+            color: Colors.white.withValues(alpha: 0.14),
             width: 0.8,
           ),
         ),
         alignment: Alignment.center,
         child: Icon(
           Icons.music_note_rounded,
-          size: 12.r,
+          size: 11.r,
           color: Colors.white,
         ),
       ),
