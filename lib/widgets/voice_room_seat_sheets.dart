@@ -40,17 +40,17 @@ class VoiceRoomSeatSheets {
           },
         ),
         KatsSheetItem(
-          title: seat.isMuted ? 'Unmute Microphone' : 'Mute Microphone',
-          subtitle: seat.isMuted
+          title: seat.isForceMuted ? 'Unmute Microphone' : 'Mute Microphone',
+          subtitle: seat.isForceMuted
               ? 'Allow speaker to unmute & talk'
               : 'Mute this speaker\'s microphone',
-          icon: seat.isMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
-          iconColor: seat.isMuted
+          icon: seat.isForceMuted ? Icons.mic_rounded : Icons.mic_off_rounded,
+          iconColor: seat.isForceMuted
               ? const Color(0xFF22C55E)
               : const Color(0xFFED4956),
           onTap: () {
             Navigator.pop(context);
-            controller.muteSeat(seat.seatIndex, !seat.isMuted);
+            controller.muteSeat(seat.seatIndex, !seat.isForceMuted);
           },
         ),
         KatsSheetItem(
@@ -130,6 +130,17 @@ class VoiceRoomSeatSheets {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (!controller.isHost && !seat.isLocked) ...[
+                buildSheetOption(
+                  label: 'Take Seat',
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    Navigator.of(sheetCtx).pop();
+                    controller.takeSeat(seat.seatIndex);
+                  },
+                ),
+                optionDivider,
+              ],
               buildSheetOption(
                 label: seat.isLocked ? 'Open Seat' : 'Close Seat',
                 onTap: () {
@@ -140,11 +151,11 @@ class VoiceRoomSeatSheets {
               ),
               optionDivider,
               buildSheetOption(
-                label: seat.isMuted ? 'Unmute' : 'Mute',
+                label: seat.isForceMuted ? 'Unmute' : 'Mute',
                 onTap: () {
                   HapticFeedback.lightImpact();
                   Navigator.of(sheetCtx).pop();
-                  controller.muteSeat(seat.seatIndex, !seat.isMuted);
+                  controller.muteSeat(seat.seatIndex, !seat.isForceMuted);
                 },
               ),
               optionDivider,

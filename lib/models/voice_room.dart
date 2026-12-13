@@ -103,6 +103,7 @@ class VoiceSeat {
   final int seatIndex;
   VoiceRoomUser? user;
   bool isMuted;
+  bool isForceMuted;
   bool isLocked;
   double soundLevel;
 
@@ -110,6 +111,7 @@ class VoiceSeat {
     required this.seatIndex,
     this.user,
     this.isMuted = false,
+    this.isForceMuted = false,
     this.isLocked = false,
     this.soundLevel = 0.0,
   });
@@ -123,6 +125,7 @@ class VoiceSeat {
           ? VoiceRoomUser.fromJson(Map<String, dynamic>.from(json['user']))
           : null,
       isMuted: json['isMuted'] == true || json['is_muted'] == true,
+      isForceMuted: json['isForceMuted'] == true || json['is_force_muted'] == true,
       isLocked: json['isLocked'] == true || json['is_locked'] == true,
     );
   }
@@ -130,6 +133,7 @@ class VoiceSeat {
   VoiceSeat copyWith({
     VoiceRoomUser? user,
     bool? isMuted,
+    bool? isForceMuted,
     bool? isLocked,
     double? soundLevel,
     bool clearUser = false,
@@ -138,6 +142,7 @@ class VoiceSeat {
       seatIndex: seatIndex,
       user: clearUser ? null : (user ?? this.user),
       isMuted: isMuted ?? this.isMuted,
+      isForceMuted: isForceMuted ?? this.isForceMuted,
       isLocked: isLocked ?? this.isLocked,
       soundLevel: clearUser ? 0.0 : (soundLevel ?? this.soundLevel),
     );

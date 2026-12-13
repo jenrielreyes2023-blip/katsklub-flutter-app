@@ -2214,6 +2214,7 @@ class VoiceRoomController extends ChangeNotifier {
       final userMap = data['user'] is Map ? Map<String, dynamic>.from(data['user']) : null;
       final newUser = userMap != null ? VoiceRoomUser.fromJson(userMap) : null;
       final isMuted = data['isMuted'] == true;
+      final isForceMuted = data['isForceMuted'] == true;
       final isLocked = data['isLocked'] == true;
 
       // The room host stays exclusively on the main stage, never in guest seats (0..7)
@@ -2242,6 +2243,7 @@ class VoiceRoomController extends ChangeNotifier {
         user: newUser,
         clearUser: newUser == null,
         isMuted: isMuted,
+        isForceMuted: isForceMuted,
         isLocked: isLocked,
         soundLevel: (newUser == null || isMuted) ? 0.0 : null,
       );
@@ -2263,6 +2265,9 @@ class VoiceRoomController extends ChangeNotifier {
             userId: meId,
             seatIndex: seatIndex,
           );
+          if (isMuted) {
+            ZegoVoiceService().setMuted(true);
+          }
         } else if (_mySeatIndex == seatIndex && newUser == null) {
           _mySeatIndex = null;
           ZegoVoiceService().stopSpeaking();
@@ -2279,10 +2284,12 @@ class VoiceRoomController extends ChangeNotifier {
       if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
       final seatIndex = data['seatIndex'] as int?;
       final isMuted = data['isMuted'] == true;
+      final isForceMuted = data['isForceMuted'] == true;
 
       if (seatIndex != null && seatIndex >= 0 && seatIndex < _currentRoom!.seats.length) {
         _currentRoom!.seats[seatIndex] = _currentRoom!.seats[seatIndex].copyWith(
           isMuted: isMuted,
+          isForceMuted: isForceMuted,
           soundLevel: isMuted ? 0.0 : null,
         );
         if (_mySeatIndex == seatIndex) {
@@ -2737,6 +2744,19 @@ class VoiceRoomController extends ChangeNotifier {
   Future<void> toggleMute() async {
     if (_mySeatIndex == null && !isHost) return;
 
+    // Prevent self-unmuting when force-muted by Host or Room Admin
+    if (!isHost && _mySeatIndex != null && _currentRoom != null) {
+      final mySeat = _currentRoom!.seats
+          .where((s) => s.seatIndex == _mySeatIndex)
+          .firstOrNull;
+      if (mySeat != null && mySeat.isForceMuted && _isMuted) {
+        _lastChatErrorMessage = 'You are muted by the host or admin';
+        _chatErrorToken++;
+        notifyListeners();
+        return;
+      }
+    }
+
     _isMuted = !_isMuted;
     if (isHost) {
       _isHostMuted = _isMuted;
@@ -2744,6 +2764,7 @@ class VoiceRoomController extends ChangeNotifier {
       for (final seat in _currentRoom!.seats) {
         if (seat.seatIndex == _mySeatIndex) {
           seat.isMuted = _isMuted;
+          seat.isForceMuted = false;
         }
       }
     }
@@ -2764,17 +2785,26 @@ class VoiceRoomController extends ChangeNotifier {
           'roomId': _currentRoom!.id,
           'seatIndex': _mySeatIndex,
           'isMuted': _isMuted,
+          'isForceMute': false,
         });
       }
     }
   }
 
-  /// Mute or unmute user on seat (Host and Admins)
+  /// Force-mute or unmute a guest seat (Host can mute Admins & Normal Users;
+  /// Admins can mute other Admins & Normal Users, but never the Host).
   Future<void> muteSeat(int seatIndex, bool isMuted) async {
-    if (_currentRoom == null) return;
+    if (_currentRoom == null || !isRoomAdminOrOwner) return;
+    final targetSeat = _currentRoom!.seats
+        .where((s) => s.seatIndex == seatIndex)
+        .firstOrNull;
+    if (targetSeat?.user?.id.toString() == _currentRoom!.host.id.toString()) {
+      return;
+    }
     for (final seat in _currentRoom!.seats) {
       if (seat.seatIndex == seatIndex) {
         seat.isMuted = isMuted;
+        seat.isForceMuted = isMuted;
       }
     }
     if (_mySeatIndex == seatIndex) {
@@ -2789,6 +2819,7 @@ class VoiceRoomController extends ChangeNotifier {
         'roomId': _currentRoom!.id,
         'seatIndex': seatIndex,
         'isMuted': isMuted,
+        'isForceMute': true,
       });
     }
   }

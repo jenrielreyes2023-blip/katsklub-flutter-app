@@ -217,7 +217,8 @@ class VoiceSeatWidget extends StatelessWidget {
                 ),
 
               // Muted Sign Badge (Prominent red circular badge on avatar or muted empty seat)
-              if (seat.isMuted && !seat.isLocked)
+              // Red mic-off icon ONLY when force-muted by Host or Room Admin (never on self-mute)
+              if (seat.isForceMuted && !seat.isLocked)
                 Positioned(
                   bottom: -1,
                   right: -1,

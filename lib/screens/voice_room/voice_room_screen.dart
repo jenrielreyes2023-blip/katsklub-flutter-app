@@ -172,10 +172,12 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     if (room == null) return;
     final myId = controller.currentUser?.id;
     final isHost = room.host.id.toString() == myId?.toString();
+    final isViewerAdmin =
+        room.admins.any((a) => a.id.toString() == myId?.toString());
 
     if (seat.user == null) {
-      if (isHost) {
-        // Host tapped an empty seat -> Host moderation (Lock / Unlock seat)
+      if (isHost || isViewerAdmin) {
+        // Host or Room Admin tapped an empty seat -> Seat moderation (Close / Mute / Invite)
         _showHostSeatModeration(seat);
         return;
       }
@@ -202,17 +204,16 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     final isTargetOwner = room.host.id.toString() == targetUser.id.toString();
     final isTargetAdmin =
         room.admins.any((a) => a.id.toString() == targetUser.id.toString());
-    final isViewerAdmin =
-        room.admins.any((a) => a.id.toString() == myId?.toString());
 
-    final canModerate = !isMe && (isHost || isViewerAdmin);
+    // Host can moderate Admins & Normal Users; Admins can moderate other Admins & Normal Users, never Host
+    final canModerate = !isMe && !isTargetOwner && (isHost || isViewerAdmin);
     VoiceRoomProfileCard.show(
       context,
       user: targetUser,
       isRoomOwner: isTargetOwner,
       isRoomAdmin: isTargetAdmin,
       isMe: isMe,
-      isMuted: isMe ? controller.isMuted : seat.isMuted,
+      isMuted: isMe ? controller.isMuted : seat.isForceMuted,
       canModerate: canModerate,
       onFlirt: isMe ? null : () => controller.sendFlirt(targetUser),
       onSendGift: () => VoiceRoomGiftSheet.show(
@@ -224,7 +225,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       onLeaveSeat: isMe ? () => controller.leaveSeat() : null,
       onMoreOptions: canModerate ? () => _showManageSeatSheet(seat) : null,
       onModerateMute: canModerate
-          ? () => controller.muteSeat(seat.seatIndex, !seat.isMuted)
+          ? () => controller.muteSeat(seat.seatIndex, !seat.isForceMuted)
           : null,
       onModerateLiftUp: canModerate
           ? () => controller.kickSeat(seat.seatIndex)
