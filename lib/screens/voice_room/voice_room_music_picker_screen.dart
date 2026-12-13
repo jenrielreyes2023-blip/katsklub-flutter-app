@@ -200,12 +200,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
 
   void _handlePickTrack(VoiceRoomMusicTrack track) {
     HapticFeedback.lightImpact();
-    final canPlayNow = widget.controller.isRoomAdminOrOwner;
-    if (canPlayNow) {
-      widget.controller.playCdnMusic(track);
-    } else {
-      widget.controller.addToQueue(track);
-    }
+    widget.controller.addToQueue(track);
 
     _musicService.addRecentTrack(track).then((_) async {
       final recents = await _musicService.getRecentTracks();
@@ -214,9 +209,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
 
     VoiceRoomChatToast.show(
       context,
-      canPlayNow
-          ? 'Playing now: ${track.title}'
-          : 'Added to queue: ${track.title}',
+      'Added to queue: ${track.title}',
     );
   }
 
