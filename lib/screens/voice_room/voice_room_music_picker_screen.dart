@@ -220,7 +220,12 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
 
   void _handleQueueTrack(VoiceRoomMusicTrack track) {
     HapticFeedback.lightImpact();
-    widget.controller.addToQueue(track);
+    final canPlayNow = widget.controller.isRoomAdminOrOwner;
+    if (canPlayNow) {
+      widget.controller.playCdnMusic(track);
+    } else {
+      widget.controller.addToQueue(track);
+    }
 
     // Refresh recents dynamically
     _musicService.getRecentTracks().then((recents) {
@@ -236,11 +241,17 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
         content: Row(
           children: [
-            Icon(Icons.playlist_add_check_rounded, color: const Color(0xFF4ADE80), size: 16.r),
+            Icon(
+              canPlayNow ? Icons.play_circle_filled_rounded : Icons.playlist_add_check_rounded,
+              color: const Color(0xFF4ADE80),
+              size: 16.r,
+            ),
             SizedBox(width: 8.w),
             Expanded(
               child: Text(
-                'Added to room queue: ${track.title}',
+                canPlayNow
+                    ? 'Playing now: ${track.title}'
+                    : 'Added to room queue: ${track.title}',
                 style: TextStyle(
                   fontFamily: 'SF Pro Rounded',
                   color: Colors.white,

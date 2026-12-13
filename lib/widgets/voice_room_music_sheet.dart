@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -38,8 +39,27 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
   static const Color _cyan = Color(0xFF1DBBFF);
   static const Color _darkText = Color(0xFF1A1A1A);
   static const Color _mutedGray = Color(0xFF9E9EA7);
+  static const Color _disabledGray = Color(0xFFC8CBD2);
 
   bool _showVolumeSlider = false;
+  Timer? _progressTickTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Smooth 1s UI tick while sheet is open so listeners' synced progress bar advances live
+    _progressTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && widget.controller.isRoomMusicPlaying) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _progressTickTimer?.cancel();
+    super.dispose();
+  }
 
   String _formatDuration(Duration d) {
     final totalSeconds = d.inSeconds.clamp(0, 35999);
@@ -113,8 +133,9 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                       ),
               ),
 
-              // Optional inline volume slider popover above bottom card
-              if (_showVolumeSlider) _buildVolumePopup(),
+              // Optional inline volume slider popover above bottom card (Owner & Admin only)
+              if (_showVolumeSlider && widget.controller.isRoomAdminOrOwner)
+                _buildVolumePopup(),
 
               // Floating White Bottom Player Card + Overlapping Cyan "Pick" Button
               Padding(
@@ -174,12 +195,9 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
     final isThisPlaying = track.id == currentTrackId ||
         (currentTrackId == null && index == widget.controller.currentQueueIndex);
     final isPlaying = widget.controller.isRoomMusicPlaying;
-    final isMyTrack = track.addedByUserId != null &&
-        track.addedByUserId.toString() == widget.controller.currentUser?.id?.toString();
-    final canControlThis = widget.controller.isHost ||
-        isMyTrack ||
-        (isThisPlaying && widget.controller.canControlCurrentTrack);
-    final canDelete = widget.controller.isHost || isMyTrack;
+    final canManage = widget.controller.isRoomAdminOrOwner;
+    final canControlThis = canManage;
+    final canDelete = canManage;
 
     final subtitleParts = <String>[];
     if (track.artist.trim().isNotEmpty) {
@@ -290,28 +308,27 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                 ),
               ),
 
-            // 3 vertical dots menu icon
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                HapticFeedback.selectionClick();
-                if (canControlThis) {
+            // 3 vertical dots menu icon (Owner & Admin only)
+            if (canControlThis)
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedback.selectionClick();
                   if (isThisPlaying) {
                     widget.controller.togglePauseRoomMusic();
                   } else {
                     widget.controller.playQueueIndex(index);
                   }
-                }
-              },
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 6.h),
-                child: Icon(
-                  Icons.more_vert_rounded,
-                  color: const Color(0xFFD0D3DA),
-                  size: 18.r,
+                },
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 6.h),
+                  child: Icon(
+                    Icons.more_vert_rounded,
+                    color: const Color(0xFFD0D3DA),
+                    size: 18.r,
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -333,7 +350,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
   }
 
   Widget _buildClearListFooter() {
-    if (!widget.controller.isHost) {
+    if (!widget.controller.isRoomAdminOrOwner) {
       return const SizedBox.shrink();
     }
     return Padding(
@@ -411,7 +428,8 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
     required bool isMusicPlaying,
     required bool hasActiveMusic,
   }) {
-    final canControl = widget.controller.canControlCurrentTrack;
+    final canControl = widget.controller.isRoomAdminOrOwner;
+    final iconColor = canControl ? _darkText : _disabledGray;
     final zego = ZegoVoiceService();
 
     return Stack(
@@ -435,32 +453,35 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Top row: 5 controls (leaving space on right for overlapping Pick button)
+              // Top row: 5 controls (enabled for Owner/Admin; grayed out & disabled for normal users)
               Row(
                 children: [
                   // 1. Play / Pause circle button
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      if (hasActiveMusic && canControl) {
-                        widget.controller.togglePauseRoomMusic();
-                      } else if (widget.controller.musicQueue.isNotEmpty &&
-                          widget.controller.isHost) {
-                        widget.controller.playQueueIndex(0);
-                      }
-                    },
+                    onTap: canControl
+                        ? () {
+                            HapticFeedback.lightImpact();
+                            if (hasActiveMusic) {
+                              widget.controller.togglePauseRoomMusic();
+                            } else if (widget.controller.musicQueue.isNotEmpty) {
+                              widget.controller.playQueueIndex(0);
+                            }
+                          }
+                        : null,
                     child: Container(
                       width: 36.r,
                       height: 36.r,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFF5F6F8),
+                      decoration: BoxDecoration(
+                        color: canControl
+                            ? const Color(0xFFF5F6F8)
+                            : const Color(0xFFF8F9FA),
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         isMusicPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                        color: _darkText,
+                        color: iconColor,
                         size: 20.r,
                       ),
                     ),
@@ -470,17 +491,17 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                   // 2. Skip Next
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      if (canControl) {
-                        widget.controller.skipToNextMusic();
-                      }
-                    },
+                    onTap: canControl
+                        ? () {
+                            HapticFeedback.lightImpact();
+                            widget.controller.skipToNextMusic();
+                          }
+                        : null,
                     child: Padding(
                       padding: EdgeInsets.all(4.r),
                       child: Icon(
                         Icons.skip_next_rounded,
-                        color: _darkText,
+                        color: iconColor,
                         size: 22.r,
                       ),
                     ),
@@ -490,53 +511,59 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                   // 3. Loop / Repeat
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      VoiceRoomChatToast.show(context, 'Auto-loop enabled');
-                    },
+                    onTap: canControl
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            VoiceRoomChatToast.show(context, 'Auto-loop enabled');
+                          }
+                        : null,
                     child: Padding(
                       padding: EdgeInsets.all(4.r),
                       child: Icon(
                         Icons.repeat_rounded,
-                        color: _darkText,
+                        color: iconColor,
                         size: 19.r,
                       ),
                     ),
                   ),
                   SizedBox(width: 14.w),
 
-                  // 4. Volume toggle
+                  // 4. Volume toggle (Owner & Admin only)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      setState(() => _showVolumeSlider = !_showVolumeSlider);
-                    },
+                    onTap: canControl
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _showVolumeSlider = !_showVolumeSlider);
+                          }
+                        : null,
                     child: Padding(
                       padding: EdgeInsets.all(4.r),
                       child: Icon(
                         widget.controller.roomMusicVolume <= 0.01
                             ? Icons.volume_off_outlined
                             : Icons.volume_up_outlined,
-                        color: _showVolumeSlider ? _cyan : _darkText,
+                        color: canControl && _showVolumeSlider ? _cyan : iconColor,
                         size: 20.r,
                       ),
                     ),
                   ),
                   SizedBox(width: 14.w),
 
-                  // 5. Lyrics toggle
+                  // 5. Lyrics toggle (Owner & Admin only)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      VoiceRoomChatToast.show(context, 'Lyrics coming soon');
-                    },
+                    onTap: canControl
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            VoiceRoomChatToast.show(context, 'Lyrics coming soon');
+                          }
+                        : null,
                     child: Padding(
                       padding: EdgeInsets.all(4.r),
                       child: Icon(
                         Icons.speaker_notes_off_outlined,
-                        color: _darkText,
+                        color: iconColor,
                         size: 19.r,
                       ),
                     ),
@@ -549,7 +576,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
 
               SizedBox(height: 10.h),
 
-              // Bottom row: Live Cyan Progress Bar
+              // Bottom row: Live Synced Cyan Progress Bar (visible & live for ALL users)
               AnimatedBuilder(
                 animation: Listenable.merge([
                   zego.mediaPlayerProgressNotifier,
@@ -557,12 +584,10 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                 ]),
                 builder: (_, __) {
                   final pos = hasActiveMusic
-                      ? zego.mediaPlayerProgressNotifier.value
+                      ? widget.controller.syncedMusicPosition
                       : Duration.zero;
                   final total = hasActiveMusic
-                      ? (zego.mediaPlayerDurationNotifier.value.inMilliseconds > 0
-                          ? zego.mediaPlayerDurationNotifier.value
-                          : (widget.controller.roomMusicCurrentDuration ?? Duration.zero))
+                      ? widget.controller.syncedMusicDuration
                       : Duration.zero;
                   final progress = total.inMilliseconds > 0
                       ? (pos.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0)
