@@ -207,6 +207,8 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
         (currentTrackId == null && index == widget.controller.currentQueueIndex);
     final isPlaying = widget.controller.isRoomMusicPlaying;
     final canManage = widget.controller.isRoomAdminOrOwner;
+    final isMyTrack = track.addedByUserId != null &&
+        track.addedByUserId.toString() == widget.controller.currentUser?.id?.toString();
     final canControlThis = canManage;
 
     final subtitleParts = <String>[];
@@ -339,6 +341,22 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                 ),
               ),
             ] else ...[
+              if (isMyTrack)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    widget.controller.removeFromQueue(index);
+                  },
+                  child: Padding(
+                    padding: EdgeInsets.all(6.r),
+                    child: Icon(
+                      Icons.delete_outline_rounded,
+                      color: const Color(0xFFC2C5CC),
+                      size: 19.r,
+                    ),
+                  ),
+                ),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
