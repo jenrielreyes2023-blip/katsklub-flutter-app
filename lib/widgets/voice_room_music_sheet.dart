@@ -6,8 +6,10 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room_music_track.dart';
 import '../screens/voice_room/voice_room_music_picker_screen.dart';
 import '../services/voice_room_controller.dart';
+import '../services/voice_room_music_service.dart';
 import '../services/zego_voice_service.dart';
 import 'voice_room_chat_toast.dart';
+import 'voice_room_playlist_dialogs.dart';
 
 /// WePlay-Style White & Cyan Voice Room Music Queue Bottom Sheet.
 /// Displays centered "Queue (N)", circular-artwork song rows with cyan active state,
@@ -43,16 +45,25 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
 
   bool _showVolumeSlider = false;
   Timer? _progressTickTimer;
+  Set<String> _favoriteTrackIds = {};
 
   @override
   void initState() {
     super.initState();
+    _loadFavoriteIds();
     // Smooth 1s UI tick while sheet is open so listeners' synced progress bar advances live
     _progressTickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && widget.controller.isRoomMusicPlaying) {
         setState(() {});
       }
     });
+  }
+
+  Future<void> _loadFavoriteIds() async {
+    final ids = await VoiceRoomMusicService().getFavoriteTrackIds();
+    if (mounted) {
+      setState(() => _favoriteTrackIds = ids);
+    }
   }
 
   @override
@@ -197,7 +208,6 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
     final isPlaying = widget.controller.isRoomMusicPlaying;
     final canManage = widget.controller.isRoomAdminOrOwner;
     final canControlThis = canManage;
-    final canDelete = canManage;
 
     final subtitleParts = <String>[];
     if (track.artist.trim().isNotEmpty) {
@@ -290,8 +300,10 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
 
             SizedBox(width: 6.w),
 
-            // Delete (trash) icon
-            if (canDelete)
+            // Right actions:
+            // - Owner & Admin: Trash delete + 3 vertical dots
+            // - Normal User: '+' (Add to Playlist) + Heart (Like / Favorites), matching WePlay
+            if (canManage) ...[
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
@@ -307,9 +319,6 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                   ),
                 ),
               ),
-
-            // 3 vertical dots menu icon (Owner & Admin only)
-            if (canControlThis)
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
@@ -329,6 +338,54 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                   ),
                 ),
               ),
+            ] else ...[
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  showAddToVoiceRoomPlaylistSheet(
+                    context,
+                    track,
+                    onUpdated: _loadFavoriteIds,
+                  );
+                },
+                child: Padding(
+                  padding: EdgeInsets.all(6.r),
+                  child: Icon(
+                    Icons.add_rounded,
+                    color: const Color(0xFFD0D3DA),
+                    size: 20.r,
+                  ),
+                ),
+              ),
+              SizedBox(width: 2.w),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () async {
+                  HapticFeedback.lightImpact();
+                  final isNowFav = await VoiceRoomMusicService().toggleFavorite(track);
+                  await _loadFavoriteIds();
+                  if (mounted) {
+                    VoiceRoomChatToast.show(
+                      context,
+                      isNowFav ? 'Added to Favorites' : 'Removed from Favorites',
+                    );
+                  }
+                },
+                child: Padding(
+                  padding: EdgeInsets.all(6.r),
+                  child: Icon(
+                    _favoriteTrackIds.contains(track.id)
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: _favoriteTrackIds.contains(track.id)
+                        ? const Color(0xFFFF3B7F)
+                        : const Color(0xFFD0D3DA),
+                    size: 18.r,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

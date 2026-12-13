@@ -10,6 +10,39 @@ import '../config/api_config.dart';
 import '../models/voice_room_music_track.dart';
 import 'auth_service.dart';
 
+class VoiceRoomCustomPlaylist {
+  final String id;
+  final String name;
+  final List<VoiceRoomMusicTrack> tracks;
+
+  const VoiceRoomCustomPlaylist({
+    required this.id,
+    required this.name,
+    required this.tracks,
+  });
+
+  factory VoiceRoomCustomPlaylist.fromJson(Map<String, dynamic> json) {
+    final rawTracks = json['tracks'];
+    final tracks = rawTracks is List
+        ? rawTracks
+            .whereType<Map>()
+            .map((m) => VoiceRoomMusicTrack.fromJson(Map<String, dynamic>.from(m)))
+            .toList()
+        : <VoiceRoomMusicTrack>[];
+    return VoiceRoomCustomPlaylist(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? 'Playlist').toString(),
+      tracks: tracks,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'tracks': tracks.map((t) => t.toJson()).toList(),
+      };
+}
+
 class VoiceRoomMusicResult {
   final List<String> genres;
   final List<VoiceRoomMusicTrack> tracks;
@@ -293,9 +326,87 @@ class VoiceRoomMusicService {
     }
   }
 
-  /// Returns Top 20 Trending Tracks (Voice Room favorites & popular curated anthems)
-  Future<List<VoiceRoomMusicTrack>> getTrendingTracks() async {
-    final res = await getTracks();
+  static const String _playlistsKey = 'voice_room_custom_playlists_v1';
+
+  Future<List<VoiceRoomCustomPlaylist>> getCustomPlaylists() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_playlistsKey);
+      if (raw == null || raw.isEmpty) return [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => VoiceRoomCustomPlaylist.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (e) {
+      debugPrint('[VoiceRoomMusicService] getCustomPlaylists error: $e');
+      return [];
+    }
+  }
+
+  Future<void> _saveCustomPlaylists(List<VoiceRoomCustomPlaylist> playlists) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _playlistsKey,
+        jsonEncode(playlists.map((p) => p.toJson()).toList()),
+      );
+    } catch (e) {
+      debugPrint('[VoiceRoomMusicService] _saveCustomPlaylists error: $e');
+    }
+  }
+
+  Future<VoiceRoomCustomPlaylist> createCustomPlaylist(String name) async {
+    final trimmed = name.trim();
+    final playlists = await getCustomPlaylists();
+    final created = VoiceRoomCustomPlaylist(
+      id: 'pl_${DateTime.now().millisecondsSinceEpoch}',
+      name: trimmed.isEmpty ? 'My Playlist' : trimmed,
+      tracks: const [],
+    );
+    playlists.add(created);
+    await _saveCustomPlaylists(playlists);
+    return created;
+  }
+
+  Future<void> deleteCustomPlaylist(String playlistId) async {
+    final playlists = await getCustomPlaylists();
+    playlists.removeWhere((p) => p.id == playlistId);
+    await _saveCustomPlaylists(playlists);
+  }
+
+  Future<bool> addTrackToCustomPlaylist(String playlistId, VoiceRoomMusicTrack track) async {
+    final playlists = await getCustomPlaylists();
+    final idx = playlists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return false;
+    final pl = playlists[idx];
+    if (pl.tracks.any((t) => t.id == track.id)) return false;
+    playlists[idx] = VoiceRoomCustomPlaylist(
+      id: pl.id,
+      name: pl.name,
+      tracks: [track, ...pl.tracks],
+    );
+    await _saveCustomPlaylists(playlists);
+    return true;
+  }
+
+  Future<void> removeTrackFromCustomPlaylist(String playlistId, String trackId) async {
+    final playlists = await getCustomPlaylists();
+    final idx = playlists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return;
+    final pl = playlists[idx];
+    playlists[idx] = VoiceRoomCustomPlaylist(
+      id: pl.id,
+      name: pl.name,
+      tracks: pl.tracks.where((t) => t.id != trackId).toList(),
+    );
+    await _saveCustomPlaylists(playlists);
+  }
+
+  /// Returns Top 20 Shared / Trending Tracks played across Voice Rooms
+  Future<List<VoiceRoomMusicTrack>> getTrendingTracks({bool forceRefresh = false}) async {
+    final res = await getTracks(forceRefresh: forceRefresh);
     if (res.tracks.isEmpty) return [];
     return res.tracks.take(20).toList();
   }
