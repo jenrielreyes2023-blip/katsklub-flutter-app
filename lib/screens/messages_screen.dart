@@ -9771,7 +9771,6 @@ class _MessengerOverlayContentState extends State<_MessengerOverlayContent>
                           emoji: emoji,
                           isSelected: isSelected,
                           size: 26,
-                          animated: false,
                           onTap: () {
                             HapticFeedback.lightImpact();
                             _dismissWithAction(() {
@@ -9889,14 +9888,12 @@ class _EmojiReactionButton extends StatefulWidget {
     required this.isSelected,
     required this.onTap,
     this.size = 28.0,
-    this.animated = true,
   });
 
   final String emoji;
   final bool isSelected;
   final VoidCallback onTap;
   final double size;
-  final bool animated;
 
   @override
   State<_EmojiReactionButton> createState() => _EmojiReactionButtonState();
@@ -9926,25 +9923,20 @@ class _EmojiReactionButtonState extends State<_EmojiReactionButton> {
                 : Colors.transparent,
             shape: BoxShape.circle,
           ),
-          child: widget.animated
-              ? AnimatedEmojiGlyph(
-                  emoji: widget.emoji,
-                  size: widget.size,
-                )
-              : SizedBox(
-                  width: widget.size,
-                  height: widget.size,
-                  child: Center(
-                    child: Text(
-                      ensureEmojiPresentation(widget.emoji),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: widget.size * 0.78,
-                        height: 1.05,
-                      ),
-                    ),
-                  ),
+          child: SizedBox(
+            width: widget.size,
+            height: widget.size,
+            child: Center(
+              child: Text(
+                ensureEmojiPresentation(widget.emoji),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: widget.size * 0.78,
+                  height: 1.05,
                 ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -10258,12 +10250,14 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
                   ),
                 )
               else
-                AnimatedEmojiGlyph(
+                AnimatedEmojiLottieGlyph(
                   emoji: widget.emoji,
+                  visibilityKey: ValueKey(
+                    'dm_reaction_pill_${widget.messageId}_${widget.emoji}',
+                  ),
                   size: 18,
                   autoPlayOnMount: false,
                   playTrigger: _playTrigger,
-                  cacheDimension: 64,
                 ),
               if (widget.count > 1) ...[
                 const SizedBox(width: 2.5),

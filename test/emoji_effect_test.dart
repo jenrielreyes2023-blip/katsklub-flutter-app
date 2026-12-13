@@ -389,5 +389,155 @@ void main() {
         );
       },
     );
+
+    test(
+      'resolves gzipped animated-emoji-lottie, gunzips to disk cache, and remembers 404s',
+      () async {
+        expect(
+          EmojiEffectService.animatedEmojiLottieUrl('U+2764'),
+          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/animated-emoji-lottie/U+2764/0.json.gz',
+        );
+
+        final gzippedLottie = GZipCodec().encode(_tinyLottieBytes);
+        var requests = 0;
+        EmojiEffectService.instance.httpClientOverride = MockClient((req) async {
+          requests++;
+          if (req.url.toString().endsWith('/animated-emoji-lottie/U+2764/0.json.gz')) {
+            return http.Response.bytes(gzippedLottie, 200);
+          }
+          if (req.url.toString().endsWith('/animated-emoji-lottie/U+1F4A5/0.json.gz')) {
+            // Corrupt gzip header/payload
+            return http.Response.bytes([0x1f, 0x8b, 0x00, 0x01, 0x02], 200);
+          }
+          return http.Response('Not Found', 404);
+        });
+
+        final heart = await EmojiEffectService.instance
+            .resolveAnimatedEmojiLottieFile('❤️');
+        expect(heart, isNotNull);
+        expect(await heart!.exists(), isTrue);
+        expect(await heart.readAsBytes(), _tinyLottieBytes);
+        expect(requests, 1);
+        expect(
+          EmojiEffectService.instance
+              .getCachedAnimatedEmojiLottieFileSync('❤️')
+              ?.path,
+          heart.path,
+        );
+
+        // Repeat call hits memory/disk cache with zero extra HTTP requests
+        final heart2 = await EmojiEffectService.instance
+            .resolveAnimatedEmojiLottieFile('❤️');
+        expect(heart2?.path, heart.path);
+        expect(requests, 1);
+
+        // 404 is cached in missing-keys set
+        final miss = await EmojiEffectService.instance
+            .resolveAnimatedEmojiLottieFile('🧱');
+        expect(miss, isNull);
+        expect(
+          EmojiEffectService.instance.isAnimatedEmojiLottieKnownMissing('🧱'),
+          isTrue,
+        );
+        expect(requests, 2);
+
+        await EmojiEffectService.instance.resolveAnimatedEmojiLottieFile('🧱');
+        expect(requests, 2);
+
+        // Corrupt gzip returns null gracefully without throwing
+        final corrupt = await EmojiEffectService.instance
+            .resolveAnimatedEmojiLottieFile('💥');
+        expect(corrupt, isNull);
+        expect(requests, 3);
+      },
+    );
+
+    testWidgets(
+      'AnimatedEmojiLottieGlyph renders static until triggered, mounts raster-cached 30fps Lottie, and stays static on 404',
+      (tester) async {
+        final gzippedLottie = GZipCodec().encode(_tinyLottieBytes);
+        await tester.runAsync(() async {
+          EmojiEffectService.instance.httpClientOverride =
+              MockClient((req) async {
+            if (req.url
+                .toString()
+                .endsWith('/animated-emoji-lottie/U+1F525/0.json.gz')) {
+              return http.Response.bytes(gzippedLottie, 200);
+            }
+            return http.Response('Not Found', 404);
+          });
+          await EmojiEffectService.instance
+              .resolveAnimatedEmojiLottieFile('🔥');
+          await EmojiEffectService.instance
+              .resolveAnimatedEmojiLottieFile('🧱');
+        });
+
+        // With autoPlayOnMount: false and playTrigger: 0, stays static
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  AnimatedEmojiLottieGlyph(
+                    emoji: '🔥',
+                    visibilityKey: Key('pill_vis_fire'),
+                    size: 18,
+                    autoPlayOnMount: false,
+                    playTrigger: 0,
+                  ),
+                  AnimatedEmojiLottieGlyph(
+                    emoji: '🧱',
+                    visibilityKey: Key('pill_vis_brick'),
+                    size: 18,
+                    autoPlayOnMount: false,
+                    playTrigger: 0,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(Lottie), findsNothing);
+        expect(
+          find.byKey(const Key('animated_emoji_lottie_glyph_static')),
+          findsNWidgets(2),
+        );
+
+        // Increment playTrigger -> fire mounts Lottie with RenderCache.raster & 30fps; brick stays static
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  AnimatedEmojiLottieGlyph(
+                    emoji: '🔥',
+                    visibilityKey: Key('pill_vis_fire'),
+                    size: 18,
+                    autoPlayOnMount: false,
+                    playTrigger: 1,
+                  ),
+                  AnimatedEmojiLottieGlyph(
+                    emoji: '🧱',
+                    visibilityKey: Key('pill_vis_brick'),
+                    size: 18,
+                    autoPlayOnMount: false,
+                    playTrigger: 1,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.byType(Lottie), findsOneWidget);
+        final lottieWidget = tester.widget<Lottie>(find.byType(Lottie));
+        expect(lottieWidget.renderCache, RenderCache.raster);
+        expect(lottieWidget.frameRate, const FrameRate(30));
+        expect(lottieWidget.repeat, isFalse);
+        expect(tester.getSize(find.byType(Lottie)), const Size(18, 18));
+      },
+    );
   });
 }

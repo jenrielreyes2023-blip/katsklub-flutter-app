@@ -48,6 +48,9 @@ class EmojiEffectService {
   static const String animatedEmojiBaseUrl =
       'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/animated-emoji';
 
+  static const String animatedEmojiLottieBaseUrl =
+      'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/animated-emoji-lottie';
+
   static const String notoLottieBaseUrl =
       'https://fonts.gstatic.com/s/e/notoemoji/latest';
 
@@ -59,6 +62,7 @@ class EmojiEffectService {
   final Map<_EmojiAssetKind, Directory> _cachedDirs =
       <_EmojiAssetKind, Directory>{};
   Directory? _cachedNotoDir;
+  Directory? _cachedAnimatedLottieDir;
 
   @visibleForTesting
   http.Client? httpClientOverride;
@@ -73,6 +77,7 @@ class EmojiEffectService {
     _inFlight.clear();
     _cachedDirs.clear();
     _cachedNotoDir = null;
+    _cachedAnimatedLottieDir = null;
     httpClientOverride = null;
     cacheDirOverride = null;
   }
@@ -116,6 +121,11 @@ class EmojiEffectService {
   /// Builds the R2 URL for an in-bubble animated emoji asset.
   static String animatedEmojiUrl(String code, {int index = 0}) {
     return '$animatedEmojiBaseUrl/$code/$index.webp';
+  }
+
+  /// Builds the R2 URL for a gzipped Lottie animated emoji asset.
+  static String animatedEmojiLottieUrl(String code, {int index = 0}) {
+    return '$animatedEmojiLottieBaseUrl/$code/$index.json.gz';
   }
 
   /// Maps an emoji string to Google Noto's lowercase hex `<CODE>` segment
@@ -205,6 +215,141 @@ class EmojiEffectService {
     final key = _cacheKeyFor(_EmojiAssetKind.animatedEmoji, rawText, index);
     if (key == null) return true;
     return _missingKeys.contains(key);
+  }
+
+  String? _animatedLottieCacheKeyFor(String rawText, int index) {
+    final emoji = extractSingleEmoji(rawText);
+    if (emoji == null) return null;
+    final code = emojiToCode(emoji);
+    if (code.isEmpty) return null;
+    return 'animated_lottie:${code}_$index';
+  }
+
+  /// Synchronously returns an already-resolved local gunzipped Lottie JSON
+  /// [File] for an animated emoji if previously loaded in this session.
+  File? getCachedAnimatedEmojiLottieFileSync(String rawText, {int index = 0}) {
+    final key = _animatedLottieCacheKeyFor(rawText, index);
+    if (key == null) return null;
+    return _resolvedFiles[key];
+  }
+
+  /// Returns `true` if this emoji already returned 404 for
+  /// `animated-emoji-lottie`.
+  bool isAnimatedEmojiLottieKnownMissing(String rawText, {int index = 0}) {
+    final key = _animatedLottieCacheKeyFor(rawText, index);
+    if (key == null) return true;
+    return _missingKeys.contains(key);
+  }
+
+  Future<Directory> _getAnimatedLottieCacheDirectory() async {
+    if (cacheDirOverride != null) {
+      final sub = Directory('${cacheDirOverride!.path}/animated_emoji_lottie');
+      if (!await sub.exists()) {
+        await sub.create(recursive: true);
+      }
+      return sub;
+    }
+    if (_cachedAnimatedLottieDir != null) return _cachedAnimatedLottieDir!;
+    final tempDir = await getTemporaryDirectory();
+    final dir = Directory('${tempDir.path}/animated_emoji_lottie');
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    _cachedAnimatedLottieDir = dir;
+    return dir;
+  }
+
+  /// Resolves the local cached gunzipped Lottie JSON [File] for an animated
+  /// emoji (`animated-emoji-lottie/<CODE>/<index>.json.gz`) on demand.
+  Future<File?> resolveAnimatedEmojiLottieFile(
+    String rawText, {
+    int index = 0,
+  }) async {
+    final emoji = extractSingleEmoji(rawText);
+    if (emoji == null) return null;
+
+    final code = emojiToCode(emoji);
+    if (code.isEmpty) return null;
+
+    final fileStem = '${code}_$index';
+    final cacheKey = 'animated_lottie:$fileStem';
+
+    final memFile = _resolvedFiles[cacheKey];
+    if (memFile != null) return memFile;
+    if (_missingKeys.contains(cacheKey)) return null;
+
+    final existingInFlight = _inFlight[cacheKey];
+    if (existingInFlight != null) return existingInFlight;
+
+    final future =
+        _fetchOrReadCachedAnimatedLottie(code, index, fileStem, cacheKey);
+    _inFlight[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlight[cacheKey], future)) {
+        _inFlight.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<File?> _fetchOrReadCachedAnimatedLottie(
+    String code,
+    int index,
+    String fileStem,
+    String cacheKey,
+  ) async {
+    try {
+      final dir = await _getAnimatedLottieCacheDirectory();
+      final targetFile = File('${dir.path}/$fileStem.json');
+      if (await targetFile.exists()) {
+        final len = await targetFile.length();
+        if (len > 0) {
+          _resolvedFiles[cacheKey] = targetFile;
+          return targetFile;
+        }
+      }
+
+      final uri = Uri.parse(animatedEmojiLottieUrl(code, index: index));
+      final client = httpClientOverride ?? http.Client();
+      final ownsClient = httpClientOverride == null;
+      try {
+        final response = await client.get(uri).timeout(_downloadTimeout);
+        if (response.statusCode == 404) {
+          _missingKeys.add(cacheKey);
+          return null;
+        }
+        if (response.statusCode != 200 || response.bodyBytes.isEmpty) {
+          return null;
+        }
+
+        final rawBytes = response.bodyBytes;
+        final List<int> jsonBytes;
+        if (rawBytes.length >= 2 &&
+            rawBytes[0] == 0x1f &&
+            rawBytes[1] == 0x8b) {
+          jsonBytes = GZipCodec().decode(rawBytes);
+        } else {
+          jsonBytes = rawBytes;
+        }
+        if (jsonBytes.isEmpty) return null;
+
+        final tmpFile = File('${targetFile.path}.tmp');
+        await tmpFile.writeAsBytes(jsonBytes, flush: true);
+        if (await targetFile.exists()) {
+          await targetFile.delete();
+        }
+        await tmpFile.rename(targetFile.path);
+        _resolvedFiles[cacheKey] = targetFile;
+        return targetFile;
+      } finally {
+        if (ownsClient) {
+          client.close();
+        }
+      }
+    } catch (_) {
+      return null;
+    }
   }
 
   String? _notoCacheKeyFor(String rawText) {
