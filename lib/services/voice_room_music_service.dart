@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -299,9 +300,10 @@ class VoiceRoomMusicService {
     return res.tracks.take(20).toList();
   }
 
-  /// Background auto-cache: downloads the device-resolved YouTube audio stream
-  /// (capped at 25MB) and uploads it directly to Tencent COS via a backend
-  /// presigned PUT URL so subsequent plays across all users stream from COS.
+  /// Background auto-cache: uploads a locally downloaded YouTube audio file
+  /// (or downloads a direct YouTube audio stream, capped at 25MB) directly to
+  /// Tencent COS via a backend presigned PUT URL so subsequent plays across all
+  /// users stream straight from Tencent COS.
   Future<void> cacheYoutubeTrackToCosInBackground({
     required String videoId,
     required String directAudioUrl,
@@ -320,6 +322,11 @@ class VoiceRoomMusicService {
         _cosCacheAttemptedIds.remove(cleanId);
         return;
       }
+
+      final isLocalFile = cleanUrl.startsWith('file://') || cleanUrl.startsWith('/');
+      final localPath = cleanUrl.startsWith('file://')
+          ? Uri.parse(cleanUrl).toFilePath()
+          : cleanUrl;
 
       final lowerUrl = cleanUrl.toLowerCase();
       final mimeType = (lowerUrl.contains('audio%2fwebm') ||
@@ -362,32 +369,41 @@ class VoiceRoomMusicService {
       final contentType = presignData['contentType']?.toString() ?? mimeType;
       if (uploadUrl.isEmpty || objectKey.isEmpty) return;
 
-      // 2. Download YouTube audio & PUT straight to Tencent COS in a worker isolate
+      // 2. Read local file (or download remote audio) & PUT straight to Tencent COS in a worker isolate
       final uploaded = await Isolate.run(() async {
         const maxBytes = 25 * 1024 * 1024;
         const minBytes = 10 * 1024;
         final client = http.Client();
         try {
-          final req = http.Request('GET', Uri.parse(cleanUrl));
-          req.headers['User-Agent'] =
-              'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36';
-          final streamed = await client.send(req).timeout(const Duration(seconds: 45));
-          if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-            return false;
-          }
-          final contentLen = streamed.contentLength ?? 0;
-          if (contentLen > maxBytes) return false;
+          Uint8List bytes;
+          if (isLocalFile) {
+            final f = File(localPath);
+            if (!f.existsSync()) return false;
+            final len = f.lengthSync();
+            if (len < minBytes || len > maxBytes) return false;
+            bytes = await f.readAsBytes();
+          } else {
+            final req = http.Request('GET', Uri.parse(cleanUrl));
+            req.headers['User-Agent'] =
+                'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36';
+            final streamed = await client.send(req).timeout(const Duration(seconds: 45));
+            if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+              return false;
+            }
+            final contentLen = streamed.contentLength ?? 0;
+            if (contentLen > maxBytes) return false;
 
-          final builder = BytesBuilder(copy: false);
-          int total = 0;
-          await for (final chunk in streamed.stream.timeout(const Duration(seconds: 60))) {
-            total += chunk.length;
-            if (total > maxBytes) return false;
-            builder.add(chunk);
+            final builder = BytesBuilder(copy: false);
+            int total = 0;
+            await for (final chunk in streamed.stream.timeout(const Duration(seconds: 60))) {
+              total += chunk.length;
+              if (total > maxBytes) return false;
+              builder.add(chunk);
+            }
+            if (total < minBytes) return false;
+            bytes = builder.takeBytes();
           }
-          if (total < minBytes) return false;
 
-          final bytes = builder.takeBytes();
           final putRes = await client
               .put(
                 Uri.parse(uploadUrl),

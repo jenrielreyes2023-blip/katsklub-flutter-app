@@ -689,9 +689,52 @@ class YouTubeService {
       if (cacheFile.existsSync() && cacheFile.lengthSync() > 50000) {
         return Uri.file(cacheFile.path).toString();
       }
+      if (cacheFile.existsSync()) {
+        try {
+          cacheFile.deleteSync();
+        } catch (_) {}
+      }
+
+      // 3. Fallback: resolve direct InnerTube audio URL and download to local cache file
+      final fallbackUrl = await getAudioStreamUrl(cleanId);
+      if (fallbackUrl != null &&
+          fallbackUrl.isNotEmpty &&
+          !fallbackUrl.toLowerCase().contains('.m3u8')) {
+        final dlClient = http.Client();
+        try {
+          final req = http.Request('GET', Uri.parse(fallbackUrl));
+          req.headers['User-Agent'] =
+              'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+          final streamed =
+              await dlClient.send(req).timeout(const Duration(seconds: 25));
+          if (streamed.statusCode >= 200 && streamed.statusCode < 300) {
+            final sink = cacheFile.openWrite();
+            try {
+              await for (final chunk
+                  in streamed.stream.timeout(const Duration(seconds: 45))) {
+                sink.add(chunk);
+              }
+            } finally {
+              await sink.close();
+            }
+            if (cacheFile.existsSync() && cacheFile.lengthSync() > 50000) {
+              return Uri.file(cacheFile.path).toString();
+            }
+          }
+        } catch (_) {
+          if (cacheFile.existsSync()) {
+            try {
+              cacheFile.deleteSync();
+            } catch (_) {}
+          }
+        } finally {
+          dlClient.close();
+        }
+        return fallbackUrl;
+      }
     } catch (_) {}
 
-    // 3. Fallback to direct device-side streaming URL
+    // 4. Last resort: direct device-side streaming URL
     return getAudioStreamUrl(cleanId);
   }
 }

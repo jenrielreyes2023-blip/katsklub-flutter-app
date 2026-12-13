@@ -467,18 +467,17 @@ class VoiceRoomController extends ChangeNotifier {
       final ytVideoId = _extractYoutubeVideoIdForVoiceRoom(track);
 
       if (ytVideoId != null) {
-        debugPrint('[VoiceRoomController] 🎬 Resolving YouTube audio via youtube_explode_dart for videoId=$ytVideoId ("${track.title}")');
-        final directUrl = await extractYoutubeAudioUrlBackground(
-          ytVideoId,
-          timeout: const Duration(seconds: 12),
-        );
+        debugPrint('[VoiceRoomController] 🎬 Downloading/resolving YouTube audio via youtube_explode_dart for videoId=$ytVideoId ("${track.title}")');
+        // Download to local temp .m4a file first because ZegoMediaPlayer's native FFmpeg
+        // cannot reliably stream IP/header-restricted googlevideo.com URLs directly.
+        final localOrDirectUrl = await YouTubeService().getCachedOrDownloadAudio(ytVideoId);
         if (loadGen != _musicLoadGeneration) {
           debugPrint('[VoiceRoomController] Stale YouTube resolution ignored (gen=$loadGen != $_musicLoadGeneration)');
           return;
         }
-        if (directUrl != null && directUrl.isNotEmpty) {
-          resolvedStreamUrl = directUrl;
-          debugPrint('[VoiceRoomController] ✅ youtube_explode_dart resolved direct audio URL for $ytVideoId');
+        if (localOrDirectUrl != null && localOrDirectUrl.isNotEmpty) {
+          resolvedStreamUrl = localOrDirectUrl;
+          debugPrint('[VoiceRoomController] ✅ youtube_explode_dart resolved playable source for $ytVideoId: $resolvedStreamUrl');
         } else {
           debugPrint('[VoiceRoomController] ⚠️ youtube_explode_dart returned null for $ytVideoId; falling back to backend streamUrl');
         }
@@ -537,10 +536,12 @@ class VoiceRoomController extends ChangeNotifier {
       _roomMusicCurrentDuration = ZegoVoiceService().mediaPlayerDurationNotifier.value;
       notifyListeners();
 
-      // Background auto-cache to Tencent COS when played from device-resolved YouTube stream
+      // Background auto-cache to Tencent COS when played from device-resolved YouTube audio
       if (ytVideoId != null &&
-          resolvedStreamUrl.startsWith('http') &&
-          resolvedStreamUrl != track.streamUrl.trim()) {
+          (resolvedStreamUrl.startsWith('file://') ||
+              resolvedStreamUrl.startsWith('/') ||
+              (resolvedStreamUrl.startsWith('http') &&
+                  resolvedStreamUrl != track.streamUrl.trim()))) {
         unawaited(
           VoiceRoomMusicService().cacheYoutubeTrackToCosInBackground(
             videoId: ytVideoId,
