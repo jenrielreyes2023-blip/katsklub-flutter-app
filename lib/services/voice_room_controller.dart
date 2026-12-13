@@ -758,7 +758,7 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   Future<void> setRoomMusicVolume(double volume) async {
-    if (!isRoomAdminOrOwner) return;
+    if (!canControlCurrentTrack) return;
     _roomMusicVolume = volume.clamp(0.0, 1.0);
     try {
       if (isHost) {
@@ -799,9 +799,19 @@ class VoiceRoomController extends ChangeNotifier {
     return room.isUserHostOrAdmin(uid);
   }
 
-  /// Whether the current local user has full playback & volume control in the room.
-  /// Strictly restricted to Room Owner and Room Admins.
-  bool get canControlCurrentTrack => isRoomAdminOrOwner;
+  /// Whether the current local user has full playback & volume control over the currently playing track.
+  /// Allowed for:
+  /// 1. Room Owner or Room Admins (always)
+  /// 2. Normal user ONLY while their own picked song is the currently playing track
+  bool get canControlCurrentTrack {
+    if (isRoomAdminOrOwner) return true;
+    final currentTrack = _roomCdnTrack;
+    if (currentTrack == null) return false;
+    final myId = currentUser?.id?.toString().trim();
+    if (myId == null || myId.isEmpty) return false;
+    final ownerId = currentTrack.addedByUserId?.toString().trim();
+    return ownerId != null && ownerId.isNotEmpty && ownerId == myId;
+  }
 
   bool get isHostInRoom {
     try {

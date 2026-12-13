@@ -144,8 +144,8 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
                       ),
               ),
 
-              // Optional inline volume slider popover above bottom card (Owner & Admin only)
-              if (_showVolumeSlider && widget.controller.isRoomAdminOrOwner)
+              // Optional inline volume slider popover above bottom card (Owner, Admin, or current song DJ)
+              if (_showVolumeSlider && widget.controller.canControlCurrentTrack)
                 _buildVolumePopup(),
 
               // Floating White Bottom Player Card + Overlapping Cyan "Pick" Button
@@ -485,7 +485,7 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
     required bool isMusicPlaying,
     required bool hasActiveMusic,
   }) {
-    final canControl = widget.controller.isRoomAdminOrOwner;
+    final canControl = widget.controller.canControlCurrentTrack;
     final iconColor = canControl ? _darkText : _disabledGray;
     final zego = ZegoVoiceService();
 
