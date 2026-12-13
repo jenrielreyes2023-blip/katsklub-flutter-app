@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,6 +46,9 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
   String _selectedGenre = 'All';
 
   bool _isLoading = true;
+  bool _isRemoteSearching = false;
+  Timer? _searchDebounce;
+  int _searchSeq = 0;
   List<VoiceRoomMusicTrack> _allTracks = [];
   List<VoiceRoomMusicTrack> _filteredTracks = [];
   List<VoiceRoomMusicTrack> _trendingTracks = [];
@@ -61,6 +65,7 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -100,6 +105,9 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
   void _applySearch() {
     final query = _searchController.text.trim().toLowerCase();
     if (query.isEmpty) {
+      _searchDebounce?.cancel();
+      _searchSeq++;
+      _isRemoteSearching = false;
       _filteredTracks = _allTracks;
       return;
     }
@@ -112,6 +120,56 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
           track.genre.toLowerCase() == _selectedGenre.toLowerCase();
       return matchesQuery && matchesGenre;
     }).toList();
+  }
+
+  void _onSearchChanged(String value, {bool immediate = false}) {
+    setState(() => _applySearch());
+    _searchDebounce?.cancel();
+
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return;
+
+    if (immediate) {
+      _performRemoteSearch(trimmed);
+    } else {
+      _searchDebounce = Timer(const Duration(milliseconds: 400), () {
+        _performRemoteSearch(trimmed);
+      });
+    }
+  }
+
+  Future<void> _performRemoteSearch(String query) async {
+    final seq = ++_searchSeq;
+    if (mounted) {
+      setState(() => _isRemoteSearching = true);
+    }
+
+    try {
+      final res = await _musicService.getTracks(
+        query: query,
+        genre: _selectedGenre,
+      );
+      if (!mounted || seq != _searchSeq) return;
+      if (_searchController.text.trim() != query) return;
+
+      final merged = <VoiceRoomMusicTrack>[];
+      final seenIds = <String>{};
+      for (final t in res.tracks) {
+        if (seenIds.add(t.id)) merged.add(t);
+      }
+      for (final t in _filteredTracks) {
+        if (seenIds.add(t.id)) merged.add(t);
+      }
+
+      setState(() {
+        _filteredTracks = merged;
+        _isRemoteSearching = false;
+      });
+    } catch (_) {
+      if (mounted && seq == _searchSeq) {
+        setState(() => _isRemoteSearching = false);
+      }
+    }
   }
 
   Future<void> _toggleFavorite(VoiceRoomMusicTrack track) async {
@@ -363,9 +421,9 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
         ),
         child: TextField(
           controller: _searchController,
-          onChanged: (_) {
-            setState(() => _applySearch());
-          },
+          textInputAction: TextInputAction.search,
+          onChanged: (val) => _onSearchChanged(val),
+          onSubmitted: (val) => _onSearchChanged(val, immediate: true),
           style: TextStyle(
             fontFamily: 'SF Pro Rounded',
             color: Colors.white,
@@ -625,6 +683,15 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
 
   // SEARCH RESULTS
   Widget _buildSearchResultsView() {
+    if (_isRemoteSearching && _filteredTracks.isEmpty) {
+      return const Center(
+        child: CircularProgressIndicator(
+          color: Color(0xFFFF7A45),
+          strokeWidth: 2,
+        ),
+      );
+    }
+
     if (_filteredTracks.isEmpty) {
       return _buildEmptyState(
         icon: Icons.search_off_rounded,
@@ -633,13 +700,25 @@ class _VoiceRoomMusicPickerScreenState extends State<VoiceRoomMusicPickerScreen>
       );
     }
 
-    return ListView.separated(
-      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 4.h),
-      itemCount: _filteredTracks.length,
-      separatorBuilder: (_, __) => SizedBox(height: 6.h),
-      itemBuilder: (context, index) {
-        return _buildTrackCard(_filteredTracks[index]);
-      },
+    return Column(
+      children: [
+        if (_isRemoteSearching)
+          const LinearProgressIndicator(
+            minHeight: 2,
+            color: Color(0xFFFF7A45),
+            backgroundColor: Colors.transparent,
+          ),
+        Expanded(
+          child: ListView.separated(
+            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 4.h),
+            itemCount: _filteredTracks.length,
+            separatorBuilder: (_, __) => SizedBox(height: 6.h),
+            itemBuilder: (context, index) {
+              return _buildTrackCard(_filteredTracks[index]);
+            },
+          ),
+        ),
+      ],
     );
   }
 
