@@ -14,7 +14,7 @@ import android.os.IBinder
 class VoiceRoomService : Service() {
 
     companion object {
-        const val CHANNEL_ID = "katsklub_voice_room_channel_v2"
+        const val CHANNEL_ID = "katsklub_voice_room_channel_v3"
         const val NOTIFICATION_ID = 8801
         const val ACTION_START = "com.katsklub.app.ACTION_START_VOICE_ROOM"
         const val ACTION_STOP = "com.katsklub.app.ACTION_STOP_VOICE_ROOM"
@@ -110,13 +110,14 @@ class VoiceRoomService : Service() {
             .setContentText(text)
             .setSmallIcon(smallIconRes)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(false)
             .setContentIntent(pendingIntent)
             .setShowWhen(true)
             .setWhen(System.currentTimeMillis())
 
         @Suppress("DEPRECATION")
-        builder.setPriority(Notification.PRIORITY_HIGH)
+        builder.setPriority(Notification.PRIORITY_DEFAULT)
 
         val notification = builder.build()
 
@@ -149,8 +150,9 @@ class VoiceRoomService : Service() {
             val notificationManager =
                 getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             try {
-                // Delete legacy low-importance channel if it existed
+                // Delete legacy channels so Android applies the updated IMPORTANCE_DEFAULT setting
                 notificationManager.deleteNotificationChannel("katsklub_voice_room_channel")
+                notificationManager.deleteNotificationChannel("katsklub_voice_room_channel_v2")
             } catch (_: Exception) {}
 
             val existing = notificationManager.getNotificationChannel(CHANNEL_ID)
@@ -158,7 +160,7 @@ class VoiceRoomService : Service() {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     "Voice Room",
-                    NotificationManager.IMPORTANCE_HIGH
+                    NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
                     description = "Voice room background connection and audio"
                     setShowBadge(false)
