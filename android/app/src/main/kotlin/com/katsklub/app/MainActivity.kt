@@ -1,16 +1,24 @@
 package com.katsklub.app
 
 import android.app.NotificationManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 
 private const val KATS_NOTIFICATION_TAP_CHANNEL = "com.katsklub.app/notification_taps"
 private const val KATS_VOICE_ROOM_SERVICE_CHANNEL = "com.katsklub.app/voice_room_service"
+private const val KATS_MEDIA_SAVE_CHANNEL = "com.katsklub.app/media_save"
 
 class MainActivity : AudioServiceActivity() {
     private var notificationTapChannel: MethodChannel? = null
@@ -87,6 +95,111 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            KATS_MEDIA_SAVE_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "saveImageToGallery" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val rawFileName = call.argument<String>("fileName")?.trim().orEmpty()
+                    val fileName = rawFileName
+                        .substringAfterLast('/')
+                        .substringAfterLast('\\')
+                        .ifBlank { "katsklub_${System.currentTimeMillis()}.jpg" }
+                    val mimeType = call.argument<String>("mimeType")?.trim()
+                        ?.takeIf { it.isNotEmpty() } ?: "image/jpeg"
+                    if (bytes == null || bytes.isEmpty()) {
+                        result.error("invalid_args", "Image bytes are empty.", null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            saveImageToGallery(bytes, fileName, mimeType)
+                            runOnUiThread { result.success(true) }
+                        } catch (e: Exception) {
+                            runOnUiThread {
+                                result.error(
+                                    "save_failed",
+                                    e.message ?: "Failed to save image.",
+                                    null,
+                                )
+                            }
+                        }
+                    }.start()
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun saveImageToGallery(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/KatsKlub",
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = applicationContext.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Failed to create MediaStore entry")
+            try {
+                resolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(bytes)
+                    stream.flush()
+                } ?: throw IOException("Failed to open output stream")
+
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, doneValues, null, null)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val picturesDir =
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+            val targetDir = File(picturesDir, "KatsKlub")
+            if (!targetDir.exists() && !targetDir.mkdirs()) {
+                throw IOException("Failed to create Pictures/KatsKlub directory")
+            }
+            val targetFile = uniqueTargetFile(targetDir, fileName)
+            FileOutputStream(targetFile).use { stream ->
+                stream.write(bytes)
+                stream.flush()
+            }
+            MediaScannerConnection.scanFile(
+                applicationContext,
+                arrayOf(targetFile.absolutePath),
+                arrayOf(mimeType),
+                null,
+            )
+        }
+    }
+
+    private fun uniqueTargetFile(dir: File, fileName: String): File {
+        var candidate = File(dir, fileName)
+        if (!candidate.exists()) return candidate
+        val dot = fileName.lastIndexOf('.')
+        val stem = if (dot > 0) fileName.substring(0, dot) else fileName
+        val ext = if (dot > 0) fileName.substring(dot) else ""
+        var counter = 1
+        while (candidate.exists()) {
+            candidate = File(dir, "${stem}_$counter$ext")
+            counter++
+        }
+        return candidate
     }
 
     override fun onNewIntent(intent: Intent) {

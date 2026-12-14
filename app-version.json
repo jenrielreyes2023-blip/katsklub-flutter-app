@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.16",
-  "latestBuildNumber": 2062,
+  "latestVersion": "1.0.17",
+  "latestBuildNumber": 2063,
   "downloadUrl": "https://katsklub.top/katsklub-latest.apk",
-  "releaseNotes": "New release v1.0.16: Compact WePlay-style Voice Room tools & games bottom sheet with Now Playing pill toggle, and non-intrusive Voice Room foreground notification.",
+  "releaseNotes": "New release v1.0.17: One-tap Save to Gallery in message photo viewer, redesigned Party Rooms lobby & music picker, inline YouTube playback, and full-bleed profile cover.",
   "forceUpdate": false
 }

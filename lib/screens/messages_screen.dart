@@ -7343,6 +7343,9 @@ class _MessagePhotoViewer extends StatefulWidget {
 }
 
 class _MessagePhotoViewerState extends State<_MessagePhotoViewer> {
+  static const MethodChannel _mediaSaveChannel =
+      MethodChannel('com.katsklub.app/media_save');
+
   late final PageController _controller;
   late int _index;
   bool _saving = false;
@@ -7376,10 +7379,32 @@ class _MessagePhotoViewerState extends State<_MessagePhotoViewer> {
         throw Exception('Empty image data');
       }
 
-      final fileName = _buildSaveFileName(attachment, imageUrl, bytes);
+      final fileInfo = _buildSaveFileInfo(attachment, imageUrl, bytes);
+      if (!kIsWeb && Platform.isAndroid) {
+        try {
+          final saved = await _mediaSaveChannel.invokeMethod<bool>(
+            'saveImageToGallery',
+            {
+              'bytes': bytes,
+              'fileName': fileInfo.fileName,
+              'mimeType': fileInfo.mimeType,
+            },
+          );
+          if (!mounted) return;
+          if (saved == true) {
+            _showViewerSnackBar('Saved to gallery.');
+            return;
+          }
+        } on MissingPluginException {
+          // Fall back to system save dialog if native channel is unavailable.
+        } on PlatformException {
+          // Fall back to system save dialog on legacy storage restrictions.
+        }
+      }
+
       final savedPath = await FilePicker.saveFile(
         dialogTitle: 'Save image',
-        fileName: fileName,
+        fileName: fileInfo.fileName,
         type: FileType.image,
         bytes: bytes,
       );
@@ -7420,7 +7445,7 @@ class _MessagePhotoViewerState extends State<_MessagePhotoViewer> {
     return response.bodyBytes;
   }
 
-  String _buildSaveFileName(
+  ({String fileName, String mimeType}) _buildSaveFileInfo(
     DirectMessageAttachment attachment,
     String imageUrl,
     Uint8List bytes,
@@ -7432,6 +7457,7 @@ class _MessagePhotoViewerState extends State<_MessagePhotoViewer> {
         _extensionFromPath(attachment.name) ??
         _extensionFromPath(Uri.tryParse(imageUrl)?.path ?? '') ??
         'jpg';
+    final mimeType = _mimeFromExtension(ext);
 
     final rawName = attachment.name.trim().split(RegExp(r'[/\\]')).last;
     final dotIndex = rawName.lastIndexOf('.');
@@ -7442,7 +7468,27 @@ class _MessagePhotoViewerState extends State<_MessagePhotoViewer> {
     final baseName = sanitizedBase.isNotEmpty
         ? sanitizedBase
         : 'katsklub_${DateTime.now().millisecondsSinceEpoch}';
-    return '$baseName.$ext';
+    return (fileName: '$baseName.$ext', mimeType: mimeType);
+  }
+
+  String _mimeFromExtension(String ext) {
+    switch (ext) {
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'heic':
+        return 'image/heic';
+      case 'heif':
+        return 'image/heif';
+      case 'avif':
+        return 'image/avif';
+      case 'jpg':
+      default:
+        return 'image/jpeg';
+    }
   }
 
   String? _extensionFromMime(String? mime) {
