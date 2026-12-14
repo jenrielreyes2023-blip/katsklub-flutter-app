@@ -814,7 +814,7 @@ class VoiceRoomController extends ChangeNotifier {
 
   Future<void> togglePauseRoomMusic() async {
     if (!canControlCurrentTrack) return;
-    if (_roomCdnTrack == null) return;
+    if (_roomCdnTrack == null || _musicQueue.isEmpty) return;
     try {
       final targetPlaying = !_isRoomMusicPlaying;
       if (isHost) {
@@ -1834,6 +1834,14 @@ class VoiceRoomController extends ChangeNotifier {
   void _onZegoMediaPlayerStateChanged() {
     if (!isHost) return;
     final state = ZegoVoiceService().mediaPlayerStateNotifier.value;
+    if (_roomCdnTrack == null && _musicQueue.isEmpty) {
+      if (_isRoomMusicPlaying || _localPlaybackActive) {
+        _isRoomMusicPlaying = false;
+        _localPlaybackActive = false;
+        notifyListeners();
+      }
+      return;
+    }
     final isPlaying = state == ZegoMediaPlayerState.Playing;
     if (isPlaying && _roomCdnTrack != null) {
       _localPlaybackActive = true;
@@ -3372,7 +3380,7 @@ class VoiceRoomController extends ChangeNotifier {
     final isClearOrStop = action == 'queue_clear' ||
         action == 'stop' ||
         action == 'disable' ||
-        (!isEnabled && track == null && _musicQueue.isEmpty);
+        (track == null && _musicQueue.isEmpty);
 
     // ----------------------------------------------------
     // IMMEDIATE FULL CLEANUP ON CLEAR LIST / STOP / DISABLE
