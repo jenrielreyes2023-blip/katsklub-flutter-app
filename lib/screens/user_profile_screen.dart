@@ -486,12 +486,14 @@ class _UserProfileMoreButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       onPressed: onPressed,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
       icon: const Icon(
         Icons.more_horiz,
         color: Color(0xFFFF7A45),
         size: 24,
       ),
-      splashRadius: 22,
+      splashRadius: 19,
     );
   }
 }

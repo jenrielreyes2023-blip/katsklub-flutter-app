@@ -328,54 +328,62 @@ class ProfileSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final coverHeight = topPadding + 140;
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
+        top: false,
         child: SkeletonPulse(
           child: SingleChildScrollView(
             physics: const NeverScrollableScrollPhysics(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Mock App Bar
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  child: Row(
+                // Edge-to-edge cover + floating mock bar + overlapping avatar
+                SizedBox(
+                  height: coverHeight + 36,
+                  width: double.infinity,
+                  child: Stack(
+                    clipBehavior: Clip.none,
                     children: [
-                      if (hasBackButton) ...[
-                        const SkeletonBox(width: 32, height: 32, radius: 8),
-                        const SizedBox(width: 12),
-                      ],
-                      const SkeletonBox(width: 120, height: 20, radius: 10),
-                      const Spacer(),
-                      const SkeletonBox(width: 32, height: 32, radius: 16),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Profile Header (Avatar + Stats)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
-                    children: [
-                      const SkeletonBox(width: 86, height: 86, radius: 43),
-                      const SizedBox(width: 24),
-                      Expanded(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceAround,
-                          children: List.generate(3, (index) => const Column(
-                            children: [
-                              SkeletonBox(width: 38, height: 16, radius: 8),
-                              SizedBox(height: 6),
-                              SkeletonBox(width: 54, height: 10, radius: 5),
-                            ],
-                          )),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: coverHeight,
+                        child: SkeletonBox(
+                          width: double.infinity,
+                          height: coverHeight,
+                          radius: 0,
                         ),
+                      ),
+                      Positioned(
+                        top: topPadding + 8,
+                        left: 16,
+                        right: 16,
+                        child: Row(
+                          children: [
+                            if (hasBackButton) ...[
+                              const SkeletonBox(width: 34, height: 34, radius: 17),
+                              const SizedBox(width: 10),
+                            ],
+                            const SkeletonBox(width: 110, height: 18, radius: 9),
+                            const Spacer(),
+                            const SkeletonBox(width: 72, height: 32, radius: 16),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        left: 16,
+                        top: coverHeight - 36,
+                        child: const SkeletonBox(width: 72, height: 72, radius: 36),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 // Display Name
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),

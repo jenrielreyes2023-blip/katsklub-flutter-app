@@ -128,9 +128,19 @@ class _ProfileScreenState extends State<ProfileScreen>
   int _nextOffset = 0;
   bool _hasMore = true;
   bool _isLoadingMore = false;
+  static const double _kProfileToolbarHeight = 52.0;
+
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<bool> _headerEffectActiveNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> _isTopBarCollapsedNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<double> _effectScrollOffsetNotifier = ValueNotifier<double>(0.0);
+  double _lastTopBarFadeThreshold = 40.0;
   late final MediaPostSnapCoordinator _mediaSnapCoordinator;
+
+  bool get _hasProfileEffect {
+    final effect = _profileUser.profileEffect?.trim();
+    return effect != null && effect.isNotEmpty && effect != 'none';
+  }
   StreamSubscription<String>? _postDeletedSubscription;
   StreamSubscription<String>? _postHiddenSubscription;
   StreamSubscription<Post>? _postCreatedSubscription;
@@ -203,7 +213,10 @@ class _ProfileScreenState extends State<ProfileScreen>
     _scrollController.addListener(_handleScroll);
     _mediaSnapCoordinator = MediaPostSnapCoordinator(
       controller: _scrollController,
-      topInsetBuilder: () => 72,
+      topInsetBuilder: () =>
+          (mounted ? MediaQuery.paddingOf(context).top : 0.0) +
+          _kProfileToolbarHeight +
+          72,
     );
     _headerEffectActiveNotifier.value = widget.isTabActive;
     if (AuthService.currentMemoryUser == null) {
@@ -252,6 +265,8 @@ class _ProfileScreenState extends State<ProfileScreen>
           widget.user.postCount > 0 ? widget.user.postCount : null;
       if (userChanged) {
         _hasLoadedInitialContent = false;
+        _isTopBarCollapsedNotifier.value = false;
+        _effectScrollOffsetNotifier.value = 0.0;
       }
       if (widget.isTabActive) {
         _triggerInitialLoads();
@@ -273,6 +288,8 @@ class _ProfileScreenState extends State<ProfileScreen>
     _mediaSnapCoordinator.dispose();
     _scrollController.dispose();
     _headerEffectActiveNotifier.dispose();
+    _isTopBarCollapsedNotifier.dispose();
+    _effectScrollOffsetNotifier.dispose();
     _postDeletedSubscription?.cancel();
     _postHiddenSubscription?.cancel();
     _postCreatedSubscription?.cancel();
@@ -412,9 +429,21 @@ class _ProfileScreenState extends State<ProfileScreen>
       return;
     }
 
-    final isEffectActive = widget.isTabActive && _scrollController.offset < 360;
+    final offset = _scrollController.offset;
+    final isCollapsed = offset >= _lastTopBarFadeThreshold;
+    if (_isTopBarCollapsedNotifier.value != isCollapsed) {
+      _isTopBarCollapsedNotifier.value = isCollapsed;
+    }
+
+    final isEffectActive = widget.isTabActive && offset < 360;
     if (_headerEffectActiveNotifier.value != isEffectActive) {
       _headerEffectActiveNotifier.value = isEffectActive;
+    }
+    if (_hasProfileEffect && isEffectActive) {
+      final clampedOffset = offset.clamp(0.0, 420.0);
+      if ((_effectScrollOffsetNotifier.value - clampedOffset).abs() >= 0.5) {
+        _effectScrollOffsetNotifier.value = clampedOffset;
+      }
     }
 
     if (_isLoadingProfilePosts || _isLoadingMore || !_hasMore) {
@@ -429,6 +458,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   Widget build(BuildContext context) {
     final isOwnProfile = this.isOwnProfile;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final profilePosts = _profilePosts
         .where((post) => !post.isReel && !post.isDiscussion)
         .toList();
@@ -441,286 +471,220 @@ class _ProfileScreenState extends State<ProfileScreen>
             : _profilePosts.length);
     final canGoBack = widget.onBack != null || Navigator.of(context).canPop();
 
-    return Scaffold(
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final pinnedBarHeight = topPadding + _kProfileToolbarHeight;
+    final hasCover = (_profileUser.coverUrl?.trim() ?? '').isNotEmpty;
+    final double avatarSize = 72.0.r;
+    final double overlap = 36.h;
+    final double belowCover = math.max(0.0, avatarSize - overlap);
+    const double bottomPad = 8.0;
+    final double rawCoverHeight = topPadding +
+        (hasCover ? 165.h : (isOwnProfile ? 125.h : 112.h));
+    final double coverHeight =
+        math.max(rawCoverHeight, pinnedBarHeight + overlap + 24.0);
+    final double fadeEnd =
+        math.max(16.0, coverHeight - overlap - bottomPad - pinnedBarHeight);
+    final double fadeStart = fadeEnd * 0.25;
+    _lastTopBarFadeThreshold = (fadeStart + fadeEnd) * 0.5;
+
+    final scaffold = Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async {
-            await Future.wait([
-              _reloadUserProfile(),
-              _loadProfilePosts(),
-              _loadStories(),
-              _loadActiveVoiceRoom(),
-            ]);
-            await Future.delayed(const Duration(milliseconds: 300));
-          },
-          child: NotificationListener<ScrollNotification>(
-          onNotification: (notification) => _handleProfileScrollNotification(
-            notification,
-            _snapCandidatePosts(
-              profilePosts: profilePosts,
-              discussionPosts: discussionPosts,
-            ),
-          ),
-          child: CustomScrollView(
-            controller: _scrollController,
-            cacheExtent: 500,
-            physics: const FeedMomentumScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            slivers: [
-              SliverAppBar(
-                backgroundColor: Theme.of(context).colorScheme.surface,
-                elevation: 0,
-                pinned: false,
-                automaticallyImplyLeading: false,
-                title: Row(
-                  children: [
-                    if (canGoBack) ...[
-                      InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: _goBack,
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: Center(
-                            child: SvgPicture.string(
-                              '<svg width="800" height="800" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7z" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path opacity=".4" d="M13.2602 15.5302l-3.51997-3.53L13.2602 8.47021" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-                              width: 28,
-                              height: 28,
-                              colorFilter: const ColorFilter.mode(
-                                Color(0xFFFF7A45),
-                                BlendMode.srcIn,
-                              ),
+        top: false,
+        child: Stack(
+          children: [
+            RefreshIndicator(
+              edgeOffset: pinnedBarHeight,
+              onRefresh: () async {
+                await Future.wait([
+                  _reloadUserProfile(),
+                  _loadProfilePosts(),
+                  _loadStories(),
+                  _loadActiveVoiceRoom(),
+                ]);
+                await Future.delayed(const Duration(milliseconds: 300));
+              },
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (notification) =>
+                    _handleProfileScrollNotification(
+                  notification,
+                  _snapCandidatePosts(
+                    profilePosts: profilePosts,
+                    discussionPosts: discussionPosts,
+                  ),
+                ),
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  cacheExtent: 500,
+                  physics: const FeedMomentumScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  slivers: [
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: _ProfileHeroSliverDelegate(
+                        user: _profileUser,
+                        stories: _stories,
+                        isOwnProfile: isOwnProfile,
+                        canGoBack: canGoBack,
+                        equippedAdminFrame: _equippedAdminFrame,
+                        isUpdatingCover: _isUpdatingCover,
+                        topPadding: topPadding,
+                        pinnedBarHeight: pinnedBarHeight,
+                        coverHeight: coverHeight,
+                        avatarSize: avatarSize,
+                        overlap: overlap,
+                        belowCover: belowCover,
+                        bottomPad: bottomPad,
+                        fadeStart: fadeStart,
+                        fadeEnd: fadeEnd,
+                        onBack: _goBack,
+                        onOpenNotifications: _openNotifications,
+                        onShowMenu: () => _showMenu(context),
+                        onTapStory: () =>
+                            _openUserStories(_profileUser.username ?? ''),
+                        onChangeCover:
+                            isOwnProfile ? _handleChangeCoverPhoto : null,
+                        onViewCover: _handleViewCoverPhoto,
+                        extraHeaderAction: widget.extraHeaderAction,
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: RepaintBoundary(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _ProfileBio(
+                              user: _profileUser,
+                              isOwnProfile: isOwnProfile,
+                              activeVoiceRoom: _activeVoiceRoom,
+                              isTabActive: widget.isTabActive &&
+                                  _tabController.index == 0,
+                              onOpenVoiceRoom: _activeVoiceRoom == null
+                                  ? null
+                                  : () => _openVoiceRoom(_activeVoiceRoom!),
                             ),
-                          ),
+                            const SizedBox(height: 10),
+                            _ProfileMetadataRow(user: _profileUser),
+                            const SizedBox(height: 10),
+                            _ProfileInlineCounters(
+                              user: _profileUser,
+                              postCount: displayedPostCount,
+                              onTapFollowing: () => _openUserList(false),
+                              onTapFollowers: () => _openUserList(true),
+                              isOwnProfile: isOwnProfile,
+                            ),
+                            const SizedBox(height: 14),
+                            _ProfileActionRow(
+                              user: _profileUser,
+                              isOwnProfile: isOwnProfile,
+                              isUpdatingFollow: _isUpdatingFollow,
+                              onToggleFollow: _toggleFollow,
+                              isOpeningMessage: _isOpeningMessage,
+                              onMessage: _openMessage,
+                            ),
+                            const SizedBox(height: 20),
+                            FeaturedPhotosSection(
+                              key: ValueKey(
+                                  'featured_photos_${_profileUser.username}'),
+                              user: _profileUser,
+                              isOwnProfile: isOwnProfile,
+                              onUpdated: (updatedUser) {
+                                if (!mounted) return;
+                                setState(() {
+                                  _profileUser = updatedUser;
+                                });
+                                widget.onUserUpdated?.call(updatedUser);
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 2),
-                    ],
-                    Expanded(
-                      child: Text(
-                        _profileUser.username ?? _profileUser.displayName,
-                        overflow: TextOverflow.ellipsis,
-                        style: KatsText.profileName(context),
+                    ),
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: _ProfileTabBarHeaderDelegate(
+                        child: _ProfileTabBar(controller: _tabController),
                       ),
+                    ),
+                    _buildSelectedTabSliver(
+                      profilePosts: profilePosts,
+                      profileReels: profileReels,
+                      discussionPosts: discussionPosts,
                     ),
                   ],
                 ),
-                actions: [
-                  if (isOwnProfile)
-                    ValueListenableBuilder<DailyRewardsStatus?>(
-                      valueListenable: DailyRewardsService.statusNotifier,
-                      builder: (context, status, _) {
-                        final canClaim = status?.canClaimToday ?? false;
-                        final remoteTheme =
-                            context.watch<ThemeProvider>().remoteTheme;
-                        return IconButton(
-                          onPressed: () {
-                            DailyRewardsOverlay.show(
-                              context,
-                              initialStatus: status,
-                            );
-                          },
-                          splashRadius: 20,
-                          tooltip: canClaim
-                              ? 'Claim Daily Reward'
-                              : 'Daily Streak',
-                          icon: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              RemoteThemedIcon(
-                                fallbackAsset: canClaim
-                                    ? 'assets/icons/3d/gift_box.webp'
-                                    : 'assets/icons/3d/fire_streak.webp',
-                                remoteUrl: remoteTheme.iconUrl(
-                                  canClaim ? 'gift' : 'streak',
-                                ),
-                                size: remoteTheme.headerIconSize,
+              ),
+            ),
+            if (_hasProfileEffect)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _headerEffectActiveNotifier,
+                    builder: (context, isEffectActive, _) {
+                      if (!isEffectActive) {
+                        return const SizedBox.shrink();
+                      }
+                      return ValueListenableBuilder<double>(
+                        valueListenable: _effectScrollOffsetNotifier,
+                        builder: (context, scrollOffset, effectChild) {
+                          final rawT = ((scrollOffset - fadeStart) /
+                                  (fadeEnd - fadeStart))
+                              .clamp(0.0, 1.0);
+                          final clipTop = pinnedBarHeight *
+                              Curves.easeOut.transform(rawT);
+                          return ClipRect(
+                            clipper: _TopInsetClipper(topInset: clipTop),
+                            child: Transform.translate(
+                              offset: Offset(0, -scrollOffset),
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                child: effectChild,
                               ),
-                              if (canClaim)
-                                Positioned(
-                                  right: -2,
-                                  top: -2,
-                                  child: Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFE11D48),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .surface,
-                                        width: 1.2,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  Builder(
-                    builder: (context) {
-                      final remoteTheme =
-                          context.watch<ThemeProvider>().remoteTheme;
-                      return IconButton(
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const ShopScreen(),
                             ),
                           );
                         },
-                        splashRadius: 20,
-                        tooltip: 'KatShop',
-                        icon: RemoteThemedIcon(
-                          fallbackAsset: 'assets/icons/3d/shop_store.webp',
-                          remoteUrl: remoteTheme.iconUrl('shop'),
-                          size: remoteTheme.headerIconSize,
+                        child: ProfileEffectWidget(
+                          key: ValueKey(
+                              'profile_effect_${_profileUser.username}_${_profileUser.profileEffect}_$_effectVersion'),
+                          effect: _profileUser.profileEffect!,
+                          isActive: true,
+                          applyBottomFade: false,
                         ),
                       );
                     },
                   ),
-                  ValueListenableBuilder<int>(
-                    valueListenable: FeedService.unreadNotificationsNotifier,
-                    builder: (context, count, _) {
-                      final remoteTheme =
-                          context.watch<ThemeProvider>().remoteTheme;
-                      return NotificationBellButton(
-                        unreadNotifications: count,
-                        remoteBellUrl: remoteTheme.iconUrl('bell'),
-                        iconSize: remoteTheme.headerIconSize,
-                        onPressed: _openNotifications,
-                      );
-                    },
-                  ),
-                  if (isOwnProfile)
-                    Builder(
-                      builder: (context) {
-                        final remoteTheme =
-                            context.watch<ThemeProvider>().remoteTheme;
-                        return IconButton(
-                          icon: Icon(
-                            Icons.more_horiz,
-                            color: remoteTheme.accentColor,
-                            size: 24,
-                          ),
-                          onPressed: () => _showMenu(context),
-                        );
-                      },
-                    )
-                  else if (widget.extraHeaderAction != null)
-                    widget.extraHeaderAction!,
-                ],
-              ),
-              SliverToBoxAdapter(
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    RepaintBoundary(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _ProfileHeader(
-                            user: _profileUser,
-                            stories: _stories,
-                            isOwnProfile: isOwnProfile,
-                            onTapStory: () => _openUserStories(_profileUser.username ?? ''),
-                            equippedAdminFrame: _equippedAdminFrame,
-                            onChangeCover: isOwnProfile ? _handleChangeCoverPhoto : null,
-                            onViewCover: _handleViewCoverPhoto,
-                            isUpdatingCover: _isUpdatingCover,
-                          ),
-                          const SizedBox(height: 7),
-                          _ProfileBio(
-                            user: _profileUser,
-                            isOwnProfile: isOwnProfile,
-                            activeVoiceRoom: _activeVoiceRoom,
-                            isTabActive: widget.isTabActive && _tabController.index == 0,
-                            onOpenVoiceRoom: _activeVoiceRoom == null
-                                ? null
-                                : () => _openVoiceRoom(_activeVoiceRoom!),
-                          ),
-                          const SizedBox(height: 10),
-                          _ProfileMetadataRow(user: _profileUser),
-                          const SizedBox(height: 10),
-                          _ProfileInlineCounters(
-                            user: _profileUser,
-                            postCount: displayedPostCount,
-                            onTapFollowing: () => _openUserList(false),
-                            onTapFollowers: () => _openUserList(true),
-                            isOwnProfile: isOwnProfile,
-                          ),
-                          const SizedBox(height: 14),
-                          _ProfileActionRow(
-                            user: _profileUser,
-                            isOwnProfile: isOwnProfile,
-                            isUpdatingFollow: _isUpdatingFollow,
-                            onToggleFollow: _toggleFollow,
-                            isOpeningMessage: _isOpeningMessage,
-                            onMessage: _openMessage,
-                          ),
-                          const SizedBox(height: 20),
-                          FeaturedPhotosSection(
-                            key: ValueKey(
-                                'featured_photos_${_profileUser.username}'),
-                            user: _profileUser,
-                            isOwnProfile: isOwnProfile,
-                            onUpdated: (updatedUser) {
-                              if (!mounted) return;
-                              setState(() {
-                                _profileUser = updatedUser;
-                              });
-                              widget.onUserUpdated?.call(updatedUser);
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                      ),
-                    ),
-                    if (_profileUser.profileEffect != null &&
-                        _profileUser.profileEffect!.trim().isNotEmpty &&
-                        _profileUser.profileEffect!.trim() != 'none')
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: ValueListenableBuilder<bool>(
-                          valueListenable: _headerEffectActiveNotifier,
-                          builder: (context, isEffectActive, _) {
-                            return ProfileEffectWidget(
-                              key: ValueKey(
-                                  'profile_effect_${_profileUser.username}_${_profileUser.profileEffect}_$_effectVersion'),
-                              effect: _profileUser.profileEffect!,
-                              isActive: isEffectActive,
-                              applyBottomFade: false,
-                            );
-                          },
-                        ),
-                      ),
-                  ],
                 ),
               ),
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _ProfileTabBarHeaderDelegate(
-                  child: _ProfileTabBar(controller: _tabController),
-                ),
-              ),
-              _buildSelectedTabSliver(
-                profilePosts: profilePosts,
-                profileReels: profileReels,
-                discussionPosts: discussionPosts,
-              ),
-            ],
-          ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: _isTopBarCollapsedNotifier,
+      builder: (context, isCollapsed, child) {
+        final useLightStatusIcons = isDark || (hasCover && !isCollapsed);
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness:
+                useLightStatusIcons ? Brightness.light : Brightness.dark,
+            statusBarBrightness:
+                useLightStatusIcons ? Brightness.dark : Brightness.light,
+            systemNavigationBarColor:
+                isDark ? const Color(0xFF18191A) : Colors.white,
+            systemNavigationBarIconBrightness:
+                isDark ? Brightness.light : Brightness.dark,
+            systemNavigationBarDividerColor:
+                isDark ? const Color(0xFF18191A) : Colors.white,
+          ),
+          child: child!,
+        );
+      },
+      child: scaffold,
+    );
   }
 
   void _goBack() {
@@ -2267,246 +2231,347 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 }
 
-class _ProfileHeader extends StatelessWidget {
-  const _ProfileHeader({
+class _TopInsetClipper extends CustomClipper<Rect> {
+  const _TopInsetClipper({required this.topInset});
+
+  final double topInset;
+
+  @override
+  Rect getClip(Size size) {
+    final safeTop = topInset.clamp(0.0, size.height);
+    return Rect.fromLTRB(0, safeTop, size.width, size.height);
+  }
+
+  @override
+  bool shouldReclip(_TopInsetClipper oldClipper) {
+    return (oldClipper.topInset - topInset).abs() > 0.5;
+  }
+}
+
+class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
+  const _ProfileHeroSliverDelegate({
     required this.user,
     required this.stories,
     required this.isOwnProfile,
+    required this.canGoBack,
+    required this.topPadding,
+    required this.pinnedBarHeight,
+    required this.coverHeight,
+    required this.avatarSize,
+    required this.overlap,
+    required this.belowCover,
+    required this.bottomPad,
+    required this.fadeStart,
+    required this.fadeEnd,
+    required this.onBack,
+    required this.onOpenNotifications,
+    required this.onShowMenu,
     required this.onTapStory,
     this.equippedAdminFrame,
     this.onChangeCover,
     this.onViewCover,
     this.isUpdatingCover = false,
+    this.extraHeaderAction,
   });
+
+  static const String _backSvg =
+      '<svg width="800" height="800" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7z" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path opacity=".4" d="M13.2602 15.5302l-3.51997-3.53L13.2602 8.47021" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   final User user;
   final List<Story> stories;
   final bool isOwnProfile;
+  final bool canGoBack;
+  final double topPadding;
+  final double pinnedBarHeight;
+  final double coverHeight;
+  final double avatarSize;
+  final double overlap;
+  final double belowCover;
+  final double bottomPad;
+  final double fadeStart;
+  final double fadeEnd;
+  final VoidCallback onBack;
+  final VoidCallback onOpenNotifications;
+  final VoidCallback onShowMenu;
   final VoidCallback onTapStory;
   final String? equippedAdminFrame;
   final VoidCallback? onChangeCover;
   final VoidCallback? onViewCover;
   final bool isUpdatingCover;
+  final Widget? extraHeaderAction;
 
   @override
-  Widget build(BuildContext context) {
+  double get minExtent => pinnedBarHeight;
+
+  @override
+  double get maxExtent => coverHeight + belowCover + bottomPad;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
     final surfaceColor = Theme.of(context).colorScheme.surface;
     final coverUrl = user.coverUrl?.trim() ?? '';
     final hasCover = coverUrl.isNotEmpty;
 
-    // Dynamic cover & header heights
-    final double avatarSize = 72.0.r;
-    final double coverHeight = hasCover ? 160.h : (isOwnProfile ? 125.h : 90.h);
-    final double overlap = 36.h;
-    final double avatarTop = coverHeight - overlap;
-    final double headerHeight = avatarTop + avatarSize;
+    final currentExtent =
+        (maxExtent - shrinkOffset).clamp(minExtent, maxExtent);
+    final rawT =
+        ((shrinkOffset - fadeStart) / (fadeEnd - fadeStart)).clamp(0.0, 1.0);
+    final collapseT = Curves.easeOut.transform(rawT);
+    final coverVisibleHeight =
+        (currentExtent - belowCover - bottomPad).clamp(minExtent, coverHeight);
+    final coverParallax = ((coverHeight - coverVisibleHeight) * 0.45)
+        .clamp(0.0, coverHeight * 0.5);
+    final avatarBottom = currentExtent - bottomPad;
+    final avatarTop = avatarBottom - avatarSize;
+    final editCoverOpacity = (1.0 - collapseT * 1.4).clamp(0.0, 1.0);
+    final dividerAlpha = ((collapseT - 0.85) / 0.15).clamp(0.0, 1.0);
+    final dividerColor = isDark
+        ? Colors.white.withValues(alpha: 0.08 * dividerAlpha)
+        : Colors.black.withValues(alpha: 0.07 * dividerAlpha);
+
+    final baseTitleStyle = KatsText.profileName(context);
+    final resolvedTitleColor = hasCover
+        ? Color.lerp(
+            Colors.white,
+            baseTitleStyle.color ?? Theme.of(context).colorScheme.onSurface,
+            collapseT,
+          )
+        : baseTitleStyle.color;
 
     return SizedBox(
-      height: headerHeight,
+      height: currentExtent,
       width: double.infinity,
       child: Stack(
-        clipBehavior: Clip.none,
+        fit: StackFit.expand,
         children: [
-          // 1. Cover Photo Area with Seamless Bottom Fade-Out (No hard edge)
+          // 0. Base page background below cover horizon
+          Positioned.fill(
+            child: ColoredBox(color: scaffoldBg),
+          ),
+
+          // 1. Edge-to-edge Cover Photo (extends behind status bar/notifications)
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            height: coverHeight,
+            height: coverVisibleHeight,
             child: RepaintBoundary(
               child: GestureDetector(
                 onTap: hasCover
                     ? onViewCover
                     : (isOwnProfile ? onChangeCover : null),
-                child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (hasCover) ...[
-                    // Base Cover Image (avoids extra ShaderMask saveLayer; DecoratedBox below handles fade)
-                    CachedNetworkImage(
-                      imageUrl: ApiConfig.assetUrl(coverUrl),
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: coverHeight,
-                      memCacheWidth: (coverUrl.toLowerCase().contains('.gif') ||
-                              coverUrl.toLowerCase().contains('.webp'))
-                          ? null
-                          : 1080,
-                      placeholder: (context, url) => Container(
-                        color: isDark
-                            ? const Color(0xFF1E1F28)
-                            : const Color(0xFFE5E7EB),
-                        child: const Center(
-                          child: SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                Color(0xFFFF7A45),
+                child: ClipRect(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (hasCover) ...[
+                        Positioned(
+                          top: -coverParallax,
+                          left: 0,
+                          right: 0,
+                          height: coverHeight,
+                          child: CachedNetworkImage(
+                            imageUrl: ApiConfig.assetUrl(coverUrl),
+                            fit: BoxFit.cover,
+                            width: double.infinity,
+                            height: coverHeight,
+                            memCacheWidth:
+                                (coverUrl.toLowerCase().contains('.gif') ||
+                                        coverUrl.toLowerCase().contains('.webp'))
+                                    ? null
+                                    : 1080,
+                            placeholder: (context, url) => Container(
+                              color: isDark
+                                  ? const Color(0xFF1E1F28)
+                                  : const Color(0xFFE5E7EB),
+                              child: const Center(
+                                child: SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      Color(0xFFFF7A45),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            errorWidget: (context, url, error) => Container(
+                              color: isDark
+                                  ? const Color(0xFF1E1F28)
+                                  : const Color(0xFFE5E7EB),
+                              child: Center(
+                                child: Icon(
+                                  Icons.image_not_supported_outlined,
+                                  color:
+                                      isDark ? Colors.white24 : Colors.black26,
+                                  size: 28,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      errorWidget: (context, url, error) => Container(
-                        color: isDark
-                            ? const Color(0xFF1E1F28)
-                            : const Color(0xFFE5E7EB),
-                        child: Center(
-                          child: Icon(
-                            Icons.image_not_supported_outlined,
-                            color: isDark ? Colors.white24 : Colors.black26,
-                            size: 28,
+                        // Top scrim for crisp status bar & floating icons + bottom dissolve into surfaceColor
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: const [0.0, 0.24, 0.46, 0.68, 0.87, 1.0],
+                              colors: [
+                                Colors.black.withValues(alpha: 0.48),
+                                Colors.black.withValues(alpha: 0.20),
+                                Colors.transparent,
+                                surfaceColor.withValues(alpha: 0.30),
+                                surfaceColor.withValues(alpha: 0.82),
+                                surfaceColor,
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                    // Multi-stop surface color gradient overlay for flawless dissolving into page
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: const [0.0, 0.25, 0.60, 0.85, 1.0],
-                          colors: [
-                            Colors.black.withValues(alpha: 0.12),
-                            Colors.transparent,
-                            surfaceColor.withValues(alpha: 0.30),
-                            surfaceColor.withValues(alpha: 0.80),
-                            surfaceColor, // 100% surface color at bottom
-                          ],
+                      ] else ...[
+                        // Ambient placeholder gradient extending behind status bar
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: const [0.0, 0.42, 0.76, 1.0],
+                              colors: isDark
+                                  ? [
+                                      const Color(0xFF262734),
+                                      const Color(0xFF1D1E27),
+                                      surfaceColor.withValues(alpha: 0.72),
+                                      surfaceColor,
+                                    ]
+                                  : [
+                                      const Color(0xFFE2E6EC),
+                                      const Color(0xFFEDF0F5),
+                                      surfaceColor.withValues(alpha: 0.72),
+                                      surfaceColor,
+                                    ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ] else ...[
-                    // Ambient placeholder gradient that also dissolves into surfaceColor
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          stops: const [0.0, 0.40, 0.75, 1.0],
-                          colors: isDark
-                              ? [
-                                  const Color(0xFF262734),
-                                  const Color(0xFF1D1E27),
-                                  surfaceColor.withValues(alpha: 0.70),
-                                  surfaceColor,
-                                ]
-                              : [
-                                  const Color(0xFFE2E6EC),
-                                  const Color(0xFFEDF0F5),
-                                  surfaceColor.withValues(alpha: 0.70),
-                                  surfaceColor,
-                                ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
+                      ],
+                    ],
+                  ),
+                ),
               ),
-            ),
             ),
           ),
 
-          // 2. Action Button (Edit Cover / Add Cover) for isOwnProfile
+          // 2. Edit Cover / Add Cover Button (fades out cleanly on scroll)
           if (isOwnProfile && onChangeCover != null)
             Positioned(
               right: 14.w,
-              top: coverHeight - 40.h,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: isUpdatingCover ? null : onChangeCover,
-                  borderRadius: BorderRadius.circular(20.r),
-                  child: hasCover
-                      ? Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 10.w,
-                            vertical: 5.5.h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(20.r),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.25),
-                              width: 0.8,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.2),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
+              top: coverVisibleHeight - 40.h,
+              child: IgnorePointer(
+                ignoring: editCoverOpacity < 0.2,
+                child: Opacity(
+                  opacity: editCoverOpacity,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: isUpdatingCover ? null : onChangeCover,
+                      borderRadius: BorderRadius.circular(20.r),
+                      child: hasCover
+                          ? Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 10.w,
+                                vertical: 5.5.h,
                               ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.camera_alt_rounded,
-                                size: 13.5.sp,
-                                color: Colors.white,
-                              ),
-                              SizedBox(width: 4.5.w),
-                              Text(
-                                'Edit Cover',
-                                style: TextStyle(
-                                  fontFamily: 'SF Pro Rounded',
-                                  fontSize: 11.5.sp,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  letterSpacing: 0.2,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(20.r),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.25),
+                                  width: 0.8,
                                 ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.2),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                        )
-                      : Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 11.w,
-                            vertical: 6.h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFF7A45)
-                                .withValues(alpha: isDark ? 0.22 : 0.15),
-                            borderRadius: BorderRadius.circular(20.r),
-                            border: Border.all(
-                              color: const Color(0xFFFF7A45).withValues(alpha: 0.45),
-                              width: 1.0,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFFFF7A45).withValues(alpha: 0.12),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.camera_alt_rounded,
+                                    size: 13.5.sp,
+                                    color: Colors.white,
+                                  ),
+                                  SizedBox(width: 4.5.w),
+                                  Text(
+                                    'Edit Cover',
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      fontSize: 11.5.sp,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.add_photo_alternate_rounded,
-                                size: 14.sp,
-                                color: const Color(0xFFFF7A45),
+                            )
+                          : Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 11.w,
+                                vertical: 6.h,
                               ),
-                              SizedBox(width: 4.5.w),
-                              Text(
-                                'Add Cover',
-                                style: TextStyle(
-                                  fontFamily: 'SF Pro Rounded',
-                                  fontSize: 11.5.sp,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFFFF7A45),
-                                  letterSpacing: 0.2,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFF7A45)
+                                    .withValues(alpha: isDark ? 0.22 : 0.15),
+                                borderRadius: BorderRadius.circular(20.r),
+                                border: Border.all(
+                                  color: const Color(0xFFFF7A45)
+                                      .withValues(alpha: 0.45),
+                                  width: 1.0,
                                 ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFFF7A45)
+                                        .withValues(alpha: 0.12),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                        ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.add_photo_alternate_rounded,
+                                    size: 14.sp,
+                                    color: const Color(0xFFFF7A45),
+                                  ),
+                                  SizedBox(width: 4.5.w),
+                                  Text(
+                                    'Add Cover',
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      fontSize: 11.5.sp,
+                                      fontWeight: FontWeight.w700,
+                                      color: const Color(0xFFFF7A45),
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -2517,9 +2582,10 @@ class _ProfileHeader extends StatelessWidget {
               top: 0,
               left: 0,
               right: 0,
-              height: coverHeight,
+              height: coverVisibleHeight,
               child: Container(
                 color: Colors.black.withValues(alpha: 0.45),
+                padding: EdgeInsets.only(top: topPadding),
                 child: Center(
                   child: Container(
                     padding: EdgeInsets.symmetric(
@@ -2560,36 +2626,302 @@ class _ProfileHeader extends StatelessWidget {
               ),
             ),
 
-          // 4. Overlapping Avatar (positioned at the fade horizon)
+          // 4. Overlapping Avatar (glides cleanly underneath opaque pinned bar on scroll)
           Positioned(
             left: 16.w,
             top: avatarTop,
-            child: RepaintBoundary(
-              child: Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.15),
-                      blurRadius: 10,
-                      spreadRadius: 1,
-                      offset: const Offset(0, 3),
+            child: IgnorePointer(
+              ignoring: avatarBottom <= minExtent,
+              child: RepaintBoundary(
+                child: Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color:
+                            Colors.black.withValues(alpha: isDark ? 0.35 : 0.15),
+                        blurRadius: 10,
+                        spreadRadius: 1,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: _ProfileAvatar(
+                    user: user,
+                    stories: stories,
+                    isOwnProfile: isOwnProfile,
+                    onTapStory: onTapStory,
+                    equippedAdminFrame: equippedAdminFrame,
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // 5. Floating -> Pinned Top Bar (X / TikTok style over cover photo)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: pinnedBarHeight,
+            child: Container(
+              padding: EdgeInsets.only(top: topPadding, left: 10, right: 10),
+              decoration: BoxDecoration(
+                color: surfaceColor.withValues(alpha: collapseT),
+                border: dividerAlpha > 0
+                    ? Border(
+                        bottom: BorderSide(
+                          color: dividerColor,
+                          width: 0.5,
+                        ),
+                      )
+                    : null,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (canGoBack) ...[
+                    Material(
+                      color: hasCover
+                          ? Colors.black
+                              .withValues(alpha: 0.36 * (1.0 - collapseT))
+                          : Colors.transparent,
+                      shape: CircleBorder(
+                        side: hasCover && collapseT < 0.95
+                            ? BorderSide(
+                                color: Colors.white
+                                    .withValues(alpha: 0.16 * (1.0 - collapseT)),
+                                width: 0.8,
+                              )
+                            : BorderSide.none,
+                      ),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: onBack,
+                        child: SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Center(
+                            child: SvgPicture.string(
+                              _backSvg,
+                              width: 24,
+                              height: 24,
+                              colorFilter: ColorFilter.mode(
+                                hasCover
+                                    ? Color.lerp(
+                                          Colors.white,
+                                          const Color(0xFFFF7A45),
+                                          collapseT,
+                                        ) ??
+                                        const Color(0xFFFF7A45)
+                                    : const Color(0xFFFF7A45),
+                                BlendMode.srcIn,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ],
-                ),
-                child: _ProfileAvatar(
-                  user: user,
-                  stories: stories,
-                  isOwnProfile: isOwnProfile,
-                  onTapStory: onTapStory,
-                  equippedAdminFrame: equippedAdminFrame,
-                ),
+                    const SizedBox(width: 8),
+                  ] else
+                    const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      user.username ?? user.displayName,
+                      overflow: TextOverflow.ellipsis,
+                      style: baseTitleStyle.copyWith(
+                        color: resolvedTitleColor,
+                        shadows: hasCover && collapseT < 0.95
+                            ? [
+                                Shadow(
+                                  color: Colors.black.withValues(
+                                    alpha: 0.45 * (1.0 - collapseT),
+                                  ),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ]
+                            : null,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    decoration: BoxDecoration(
+                      color: hasCover
+                          ? Colors.black
+                              .withValues(alpha: 0.32 * (1.0 - collapseT))
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                      border: hasCover && collapseT < 0.95
+                          ? Border.all(
+                              color: Colors.white
+                                  .withValues(alpha: 0.15 * (1.0 - collapseT)),
+                              width: 0.8,
+                            )
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (isOwnProfile)
+                          ValueListenableBuilder<DailyRewardsStatus?>(
+                            valueListenable:
+                                DailyRewardsService.statusNotifier,
+                            builder: (context, status, _) {
+                              final canClaim = status?.canClaimToday ?? false;
+                              final remoteTheme =
+                                  context.watch<ThemeProvider>().remoteTheme;
+                              return IconButton(
+                                onPressed: () {
+                                  DailyRewardsOverlay.show(
+                                    context,
+                                    initialStatus: status,
+                                  );
+                                },
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 38,
+                                  minHeight: 38,
+                                ),
+                                splashRadius: 19,
+                                tooltip: canClaim
+                                    ? 'Claim Daily Reward'
+                                    : 'Daily Streak',
+                                icon: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    RemoteThemedIcon(
+                                      fallbackAsset: canClaim
+                                          ? 'assets/icons/3d/gift_box.webp'
+                                          : 'assets/icons/3d/fire_streak.webp',
+                                      remoteUrl: remoteTheme.iconUrl(
+                                        canClaim ? 'gift' : 'streak',
+                                      ),
+                                      size: remoteTheme.headerIconSize,
+                                    ),
+                                    if (canClaim)
+                                      Positioned(
+                                        right: -2,
+                                        top: -2,
+                                        child: Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFE11D48),
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: surfaceColor,
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        Builder(
+                          builder: (context) {
+                            final remoteTheme =
+                                context.watch<ThemeProvider>().remoteTheme;
+                            return IconButton(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const ShopScreen(),
+                                  ),
+                                );
+                              },
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 38,
+                                minHeight: 38,
+                              ),
+                              splashRadius: 19,
+                              tooltip: 'KatShop',
+                              icon: RemoteThemedIcon(
+                                fallbackAsset:
+                                    'assets/icons/3d/shop_store.webp',
+                                remoteUrl: remoteTheme.iconUrl('shop'),
+                                size: remoteTheme.headerIconSize,
+                              ),
+                            );
+                          },
+                        ),
+                        ValueListenableBuilder<int>(
+                          valueListenable:
+                              FeedService.unreadNotificationsNotifier,
+                          builder: (context, count, _) {
+                            final remoteTheme =
+                                context.watch<ThemeProvider>().remoteTheme;
+                            return NotificationBellButton(
+                              unreadNotifications: count,
+                              remoteBellUrl: remoteTheme.iconUrl('bell'),
+                              iconSize: remoteTheme.headerIconSize,
+                              onPressed: onOpenNotifications,
+                            );
+                          },
+                        ),
+                        if (isOwnProfile)
+                          Builder(
+                            builder: (context) {
+                              final remoteTheme =
+                                  context.watch<ThemeProvider>().remoteTheme;
+                              final moreColor = hasCover
+                                  ? Color.lerp(
+                                        Colors.white,
+                                        remoteTheme.accentColor,
+                                        collapseT,
+                                      ) ??
+                                      remoteTheme.accentColor
+                                  : remoteTheme.accentColor;
+                              return IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 38,
+                                  minHeight: 38,
+                                ),
+                                splashRadius: 19,
+                                icon: Icon(
+                                  Icons.more_horiz,
+                                  color: moreColor,
+                                  size: 24,
+                                ),
+                                onPressed: onShowMenu,
+                              );
+                            },
+                          )
+                        else if (extraHeaderAction != null)
+                          extraHeaderAction!,
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  @override
+  bool shouldRebuild(_ProfileHeroSliverDelegate oldDelegate) {
+    return oldDelegate.user != user ||
+        oldDelegate.stories != stories ||
+        oldDelegate.isOwnProfile != isOwnProfile ||
+        oldDelegate.canGoBack != canGoBack ||
+        oldDelegate.equippedAdminFrame != equippedAdminFrame ||
+        oldDelegate.isUpdatingCover != isUpdatingCover ||
+        oldDelegate.topPadding != topPadding ||
+        oldDelegate.pinnedBarHeight != pinnedBarHeight ||
+        oldDelegate.coverHeight != coverHeight ||
+        oldDelegate.avatarSize != avatarSize ||
+        oldDelegate.overlap != overlap ||
+        oldDelegate.extraHeaderAction != extraHeaderAction;
   }
 }
 
