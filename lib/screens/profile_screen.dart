@@ -479,8 +479,8 @@ class _ProfileScreenState extends State<ProfileScreen>
     final double avatarSize = 76.0.r;
     final double overlap = 26.h;
     final double belowCover =
-        math.max(avatarSize - overlap, (68.h * textScale) + 6.0);
-    const double bottomPad = 6.0;
+        math.max(avatarSize - overlap + 6.0, (58.h * textScale) + 2.0);
+    const double bottomPad = 4.0;
     final double rawCoverHeight = topPadding +
         (hasCover ? 106.h : (isOwnProfile ? 84.h : 74.h));
     final double coverHeight =
@@ -565,7 +565,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                             if (!isOwnProfile &&
                                 (_profileUser.username?.trim().isNotEmpty ??
                                     false)) ...[
-                              const SizedBox(height: 6),
                               _ProfileActionRow(
                                 user: _profileUser,
                                 isOwnProfile: isOwnProfile,
@@ -574,7 +573,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 isOpeningMessage: _isOpeningMessage,
                                 onMessage: _openMessage,
                               ),
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 10),
                             ],
                             _ProfileBio(
                               user: _profileUser,
@@ -2648,7 +2647,7 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                         ),
                       ),
                     ],
-                    SizedBox(height: 9.h),
+                    SizedBox(height: 7.h),
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
