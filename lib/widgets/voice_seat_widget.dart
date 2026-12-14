@@ -38,8 +38,6 @@ class VoiceSeatWidget extends StatelessWidget {
         : (isMe ? currentUser.avatarFrame : null);
     final hasFrame = effectiveAvatarFrame != null && effectiveAvatarFrame.isNotEmpty;
 
-    final isSpeaking = user != null && (!effectiveAway) && !seat.isMuted && seat.soundLevel > 6.0;
-
     // Continuous wave ripple on the seat of whoever is currently playing music
     final vrCtrl = VoiceRoomController();
     final activeTrack = vrCtrl.roomCdnTrack;
@@ -54,8 +52,25 @@ class VoiceSeatWidget extends StatelessWidget {
                 seatUserId == activeTrackOwnerId) ||
             ((activeTrackOwnerId == null || activeTrackOwnerId.isEmpty) && isHost));
 
+    // Host's Zego stream mixes Aux music for the room; when another user is the
+    // active music DJ, suppress Aux-polluted host soundLevel ripples so the wave
+    // stays strictly on the user who played the track.
+    final isHostStreamingOtherDjAux = isHost &&
+        vrCtrl.isRoomMusicPlaying &&
+        activeTrack != null &&
+        !isMusicDjPlaying &&
+        activeTrackOwnerId != null &&
+        activeTrackOwnerId.isNotEmpty;
+
+    final isSpeaking = user != null &&
+        (!effectiveAway) &&
+        !seat.isMuted &&
+        !isHostStreamingOtherDjAux &&
+        seat.soundLevel > 6.0;
+
     final isWaveActive = isSpeaking || isMusicDjPlaying;
-    final shouldForceStopWave = effectiveAway || (!isMusicDjPlaying && seat.isMuted);
+    final shouldForceStopWave = effectiveAway ||
+        (!isMusicDjPlaying && (seat.isMuted || isHostStreamingOtherDjAux));
 
     final avatarSize = isHost ? 58.w : 46.w;
     final rippleSize = isHost
