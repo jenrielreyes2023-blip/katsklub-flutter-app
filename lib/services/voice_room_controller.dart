@@ -293,8 +293,10 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   /// Toggles only the visibility of the floating Now Playing music pill UI.
+  /// Restricted to Room Owner (host) and Room Admins.
   /// Does not stop or alter room music playback.
   void toggleMusicPillVisibility() {
+    if (!isRoomAdminOrOwner) return;
     _isMusicPillVisible = !_isMusicPillVisible;
     notifyListeners();
   }
@@ -576,7 +578,7 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   void toggleMusicEnabled([bool? enable]) {
-    if (!isHost || _currentRoom == null) return;
+    if (!isRoomAdminOrOwner || _currentRoom == null) return;
     final target = enable ?? !_isMusicEnabled;
     if (!target) {
       unawaited(_stopLocalMusicInternal());

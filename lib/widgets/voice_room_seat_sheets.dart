@@ -20,6 +20,9 @@ class VoiceRoomSeatSheets {
   }) {
     final targetUser = seat.user;
     if (targetUser == null) return;
+    final isTargetAdmin = room.admins.any((a) => a.id == targetUser.id);
+    final canManageAdmin =
+        controller.isHost && room.isPermanent && targetUser.id != room.host.id;
 
     KatsBottomSheet.showMenu(
       context,
@@ -53,6 +56,61 @@ class VoiceRoomSeatSheets {
             controller.muteSeat(seat.seatIndex, !seat.isForceMuted);
           },
         ),
+        if (canManageAdmin)
+          KatsSheetItem(
+            title: isTargetAdmin ? 'Remove Room Admin' : 'Make Room Admin',
+            subtitle: isTargetAdmin
+                ? 'Revoke admin moderation & room tools'
+                : 'Allow managing seats, room tools, and music',
+            icon: isTargetAdmin
+                ? Icons.remove_moderator_rounded
+                : Icons.admin_panel_settings_rounded,
+            iconColor: isTargetAdmin
+                ? const Color(0xFFF59E0B)
+                : const Color(0xFF3B82F6),
+            onTap: () async {
+              Navigator.pop(context);
+              final displayName = targetUser.fullName.trim().isNotEmpty
+                  ? targetUser.fullName.trim()
+                  : targetUser.username;
+              if (isTargetAdmin) {
+                final ok = await controller.removeAdmin(room.id, targetUser.id);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        ok
+                            ? '$displayName has been demoted from room admin.'
+                            : 'Failed to remove $displayName as admin.',
+                      ),
+                      duration: const Duration(seconds: 2),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              } else {
+                final res = await controller.addAdmin(
+                  room.id,
+                  targetUserId: targetUser.id,
+                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        res['ok'] == true
+                            ? (res['message']?.toString() ??
+                                '$displayName is now a room admin.')
+                            : (res['error']?.toString() ??
+                                'Could not make $displayName an admin.'),
+                      ),
+                      duration: const Duration(seconds: 2),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              }
+            },
+          ),
         KatsSheetItem(
           title: 'Remove from Microphone',
           subtitle: 'Move user back to audience section',

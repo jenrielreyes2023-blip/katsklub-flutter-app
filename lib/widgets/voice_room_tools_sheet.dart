@@ -193,6 +193,7 @@ class VoiceRoomToolsSheet extends StatelessWidget {
       animation: controller,
       builder: (context, _) {
         final isPillVisible = controller.isMusicPillVisible;
+        final canUseRoomTools = controller.isRoomAdminOrOwner;
 
         return Container(
           width: double.infinity,
@@ -233,22 +234,23 @@ class VoiceRoomToolsSheet extends StatelessWidget {
                 ),
                 _buildGameGrid(context),
 
-                SizedBox(height: 11.h),
-
-                // Section 2: Room Tools
-                Padding(
-                  padding: EdgeInsets.only(left: 4.w, bottom: 7.h),
-                  child: Text(
-                    'Room Tools',
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      color: Colors.white.withValues(alpha: 0.48),
-                      fontSize: 9.5.sp,
-                      fontWeight: FontWeight.w500,
+                // Section 2: Room Tools (Host & Room Admins only)
+                if (canUseRoomTools) ...[
+                  SizedBox(height: 11.h),
+                  Padding(
+                    padding: EdgeInsets.only(left: 4.w, bottom: 7.h),
+                    child: Text(
+                      'Room Tools',
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: Colors.white.withValues(alpha: 0.48),
+                        fontSize: 9.5.sp,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
-                ),
-                _buildRoomToolsRow(context, isPillVisible: isPillVisible),
+                  _buildRoomToolsRow(context, isPillVisible: isPillVisible),
+                ],
               ],
             ),
           ),
@@ -409,6 +411,7 @@ class VoiceRoomToolsSheet extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
+        if (!controller.isRoomAdminOrOwner) return;
         if (isToggleTile) {
           HapticFeedback.lightImpact();
           controller.toggleMusicPillVisibility();

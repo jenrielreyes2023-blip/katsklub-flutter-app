@@ -20,6 +20,7 @@ class VoiceRoomOptionsSheets {
     required VoidCallback onOpenMusicPicker,
     required VoidCallback onOpenVoiceEffects,
   }) {
+    if (!controller.isRoomAdminOrOwner) return;
     KatsBottomSheet.showCustom(
       context,
       child: StatefulBuilder(
@@ -111,7 +112,7 @@ class VoiceRoomOptionsSheets {
                             ),
                             SizedBox(height: 2.h),
                             Text(
-                              controller.isHost
+                              controller.isRoomAdminOrOwner
                                   ? (isMusicOn
                                       ? (hasPlayingMusic
                                           ? 'Now playing: $musicTitle'
@@ -120,8 +121,8 @@ class VoiceRoomOptionsSheets {
                                   : (isMusicOn
                                       ? (hasPlayingMusic
                                           ? 'Now playing: $musicTitle'
-                                          : 'Music active (controlled by host)')
-                                      : 'Disabled by room owner'),
+                                          : 'Music active (controlled by host/admins)')
+                                      : 'Disabled by room owner/admins'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -134,7 +135,7 @@ class VoiceRoomOptionsSheets {
                         ),
                       ),
                       SizedBox(width: 8.w),
-                      if (controller.isHost)
+                      if (controller.isRoomAdminOrOwner)
                         Switch.adaptive(
                           value: isMusicOn,
                           activeThumbColor: const Color(0xFFFF7A45),
@@ -231,7 +232,7 @@ class VoiceRoomOptionsSheets {
                               ],
                             ),
                           ),
-                          if (controller.isHost)
+                          if (controller.isRoomAdminOrOwner)
                             IconButton(
                               icon: Icon(
                                 controller.isRoomMusicPlaying
