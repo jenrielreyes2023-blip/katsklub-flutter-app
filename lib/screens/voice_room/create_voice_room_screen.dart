@@ -325,51 +325,59 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
           bottom: false,
           child: Column(
             children: [
-              // Top Bar: Left 'X', Centered Bold 'Create Voice Room'
+              // Top Bar: Left 'X', Centered Bold 'Create Voice Room' (full-width Row, no overlap)
               SizedBox(
-                height: 48.h,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Positioned(
-                      left: 6.w,
-                      child: IconButton(
-                        icon: Icon(
-                          Icons.close_rounded,
-                          color: _darkText,
-                          size: 22.r,
+                width: double.infinity,
+                height: 40.h,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6.w),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.of(context).pop(),
+                        child: Padding(
+                          padding: EdgeInsets.all(8.r),
+                          child: Icon(
+                            Icons.close_rounded,
+                            color: _darkText,
+                            size: 18.r,
+                          ),
                         ),
-                        onPressed: () => Navigator.of(context).pop(),
                       ),
-                    ),
-                    Text(
-                      'Create Voice Room',
-                      style: TextStyle(
-                        fontFamily: 'SF Pro Rounded',
-                        color: _darkText,
-                        fontSize: 16.5.sp,
-                        fontWeight: FontWeight.w700,
+                      Expanded(
+                        child: Text(
+                          'Create Voice Room',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: 'SF Pro Rounded',
+                            color: _darkText,
+                            fontSize: 13.5.sp,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                      SizedBox(width: 34.r),
+                    ],
+                  ),
                 ),
               ),
 
               Expanded(
                 child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
-                  padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 20.h),
+                  padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 16.h),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // 1. Room Title Input Pill
+                      // 1. Compact Room Title Input Pill
                       Container(
-                        height: 46.h,
+                        height: 36.h,
                         decoration: BoxDecoration(
                           color: const Color(0xFFF5F6F8),
-                          borderRadius: BorderRadius.circular(10.r),
+                          borderRadius: BorderRadius.circular(9.r),
                         ),
-                        padding: EdgeInsets.symmetric(horizontal: 14.w),
+                        padding: EdgeInsets.symmetric(horizontal: 12.w),
                         child: Row(
                           children: [
                             Expanded(
@@ -381,7 +389,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                 style: TextStyle(
                                   fontFamily: 'SF Pro Rounded',
                                   color: _darkText,
-                                  fontSize: 14.sp,
+                                  fontSize: 11.5.sp,
                                   fontWeight: FontWeight.w500,
                                 ),
                                 decoration: InputDecoration(
@@ -389,7 +397,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                   hintStyle: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     color: const Color(0xFFB5BAC4),
-                                    fontSize: 14.sp,
+                                    fontSize: 11.5.sp,
                                   ),
                                   counterText: '',
                                   border: InputBorder.none,
@@ -405,8 +413,8 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                   setState(() {});
                                 },
                                 child: Container(
-                                  width: 18.r,
-                                  height: 18.r,
+                                  width: 15.r,
+                                  height: 15.r,
                                   decoration: const BoxDecoration(
                                     color: Color(0xFFCDD1D8),
                                     shape: BoxShape.circle,
@@ -415,7 +423,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                   child: Icon(
                                     Icons.close_rounded,
                                     color: Colors.white,
-                                    size: 12.r,
+                                    size: 10.r,
                                   ),
                                 ),
                               ),
@@ -423,9 +431,9 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                         ),
                       ),
 
-                      SizedBox(height: 16.h),
+                      SizedBox(height: 12.h),
 
-                      // 2. Room Password Toggle Row
+                      // 2. Compact Room Password Toggle Row
                       Row(
                         children: [
                           Text(
@@ -433,13 +441,14 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                             style: TextStyle(
                               fontFamily: 'SF Pro Rounded',
                               color: _darkText,
-                              fontSize: 14.sp,
+                              fontSize: 11.5.sp,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
                           const Spacer(),
                           Transform.scale(
-                            scale: 0.88,
+                            scale: 0.76,
+                            alignment: Alignment.centerRight,
                             child: Switch.adaptive(
                               value: _enablePassword,
                               activeTrackColor: _cyan,
@@ -459,14 +468,14 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                       ),
 
                       if (_enablePassword) ...[
-                        SizedBox(height: 8.h),
+                        SizedBox(height: 6.h),
                         Container(
-                          height: 44.h,
+                          height: 35.h,
                           decoration: BoxDecoration(
                             color: const Color(0xFFF5F6F8),
-                            borderRadius: BorderRadius.circular(10.r),
+                            borderRadius: BorderRadius.circular(9.r),
                           ),
-                          padding: EdgeInsets.symmetric(horizontal: 14.w),
+                          padding: EdgeInsets.symmetric(horizontal: 12.w),
                           alignment: Alignment.centerLeft,
                           child: TextField(
                             controller: _pinController,
@@ -478,16 +487,16 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                             style: TextStyle(
                               fontFamily: 'SF Pro Rounded',
                               color: _darkText,
-                              fontSize: 14.sp,
+                              fontSize: 11.5.sp,
                               fontWeight: FontWeight.w600,
-                              letterSpacing: 4,
+                              letterSpacing: 3,
                             ),
                             decoration: InputDecoration(
                               hintText: 'Enter 4-digit PIN',
                               hintStyle: TextStyle(
                                 fontFamily: 'SF Pro Rounded',
                                 color: const Color(0xFFB5BAC4),
-                                fontSize: 13.5.sp,
+                                fontSize: 11.sp,
                                 letterSpacing: 0,
                               ),
                               counterText: '',
@@ -499,28 +508,28 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                         ),
                       ],
 
-                      SizedBox(height: 18.h),
+                      SizedBox(height: 14.h),
 
-                      // 3. Room Mode 3x2 Grid
+                      // 3. Compact Room Mode 3x2 Grid
                       Text(
                         'Room Mode',
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _mutedGray,
-                          fontSize: 12.sp,
+                          fontSize: 10.sp,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      SizedBox(height: 10.h),
+                      SizedBox(height: 8.h),
                       GridView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: _modeOptions.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 3,
-                          crossAxisSpacing: 8.w,
-                          mainAxisSpacing: 8.h,
-                          childAspectRatio: 1.62,
+                          crossAxisSpacing: 7.w,
+                          mainAxisSpacing: 7.h,
+                          childAspectRatio: 1.85,
                         ),
                         itemBuilder: (context, index) {
                           final mode = _modeOptions[index];
@@ -529,22 +538,22 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                         },
                       ),
 
-                      SizedBox(height: 22.h),
+                      SizedBox(height: 16.h),
 
-                      // 4. Select Room Tag (KatsKlub Categories)
+                      // 4. Compact Select Room Tag (KatsKlub Categories)
                       Text(
                         'Select Room Tag',
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _mutedGray,
-                          fontSize: 12.sp,
+                          fontSize: 10.sp,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
-                      SizedBox(height: 10.h),
+                      SizedBox(height: 8.h),
                       Wrap(
-                        spacing: 10.w,
-                        runSpacing: 8.h,
+                        spacing: 8.w,
+                        runSpacing: 6.h,
                         children: _categories.map((cat) {
                           final isSelected = _category == cat;
                           return GestureDetector(
@@ -555,8 +564,8 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 150),
                               padding: EdgeInsets.symmetric(
-                                horizontal: 16.w,
-                                vertical: 8.h,
+                                horizontal: 13.w,
+                                vertical: 5.5.h,
                               ),
                               decoration: BoxDecoration(
                                 color: isSelected
@@ -567,7 +576,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                   color: isSelected
                                       ? const Color(0xFF42C4FA)
                                       : Colors.transparent,
-                                  width: 1.1,
+                                  width: 1.0,
                                 ),
                               ),
                               child: Text(
@@ -577,7 +586,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                   color: isSelected
                                       ? const Color(0xFF19B5EC)
                                       : const Color(0xFF4B5563),
-                                  fontSize: 12.5.sp,
+                                  fontSize: 10.5.sp,
                                   fontWeight: isSelected
                                       ? FontWeight.w700
                                       : FontWeight.w500,
@@ -588,17 +597,17 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                         }).toList(),
                       ),
 
-                      SizedBox(height: 24.h),
+                      SizedBox(height: 18.h),
 
-                      // 5. Subscribe Advanced Voice Room Link (999 KC)
+                      // 5. Compact Subscribe Advanced Voice Room Link (999 KC)
                       Center(
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: _openSubscribeAdvanced,
                           child: Padding(
                             padding: EdgeInsets.symmetric(
-                              horizontal: 10.w,
-                              vertical: 6.h,
+                              horizontal: 8.w,
+                              vertical: 4.h,
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -610,7 +619,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                   style: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     color: const Color(0xFFD99B38),
-                                    fontSize: 13.sp,
+                                    fontSize: 10.5.sp,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -618,7 +627,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                 Icon(
                                   Icons.chevron_right_rounded,
                                   color: const Color(0xFFD99B38),
-                                  size: 16.r,
+                                  size: 13.r,
                                 ),
                               ],
                             ),
@@ -628,12 +637,12 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
 
                       // Active Temporary Room Notice (if user already has a 24h room)
                       if (_userActiveTempRoom != null) ...[
-                        SizedBox(height: 16.h),
+                        SizedBox(height: 12.h),
                         Container(
-                          padding: EdgeInsets.all(12.w),
+                          padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
                           decoration: BoxDecoration(
                             color: const Color(0xFFFFFBF2),
-                            borderRadius: BorderRadius.circular(12.r),
+                            borderRadius: BorderRadius.circular(10.r),
                             border: Border.all(
                               color: const Color(0xFFFFE4B5),
                             ),
@@ -643,9 +652,9 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                               Icon(
                                 Icons.info_outline_rounded,
                                 color: const Color(0xFFD99B38),
-                                size: 18.r,
+                                size: 15.r,
                               ),
-                              SizedBox(width: 8.w),
+                              SizedBox(width: 6.w),
                               Expanded(
                                 child: Text(
                                   'Active 24h room: "${_userActiveTempRoom!.title}"',
@@ -654,29 +663,29 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                                   style: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     color: _darkText,
-                                    fontSize: 12.sp,
+                                    fontSize: 10.5.sp,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
-                              SizedBox(width: 8.w),
+                              SizedBox(width: 6.w),
                               GestureDetector(
                                 onTap: _confirmDissolveActiveRoom,
                                 child: Container(
                                   padding: EdgeInsets.symmetric(
-                                    horizontal: 10.w,
-                                    vertical: 5.h,
+                                    horizontal: 8.w,
+                                    vertical: 4.h,
                                   ),
                                   decoration: BoxDecoration(
                                     color: Colors.redAccent.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(8.r),
+                                    borderRadius: BorderRadius.circular(6.r),
                                   ),
                                   child: Text(
                                     'Dissolve',
                                     style: TextStyle(
                                       fontFamily: 'SF Pro Rounded',
                                       color: Colors.redAccent,
-                                      fontSize: 11.sp,
+                                      fontSize: 10.sp,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -691,17 +700,17 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                 ),
               ),
 
-              // Bottom Full-Width Cyan Confirm Button
+              // Bottom Compact Cyan Confirm Pill Button
               Padding(
                 padding: EdgeInsets.fromLTRB(
-                  16.w,
-                  8.h,
-                  16.w,
-                  bottomSafe > 0 ? bottomSafe + 14.h : 18.h,
+                  22.w,
+                  6.h,
+                  22.w,
+                  bottomSafe > 0 ? bottomSafe + 12.h : 16.h,
                 ),
                 child: SizedBox(
                   width: double.infinity,
-                  height: 48.h,
+                  height: 38.h,
                   child: ElevatedButton(
                     onPressed: _isSubmitting ? null : _handleConfirmCreate,
                     style: ElevatedButton.styleFrom(
@@ -709,14 +718,15 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                       disabledBackgroundColor: const Color(0xFFD5DCE4),
                       foregroundColor: Colors.white,
                       elevation: 0,
+                      padding: EdgeInsets.zero,
                       shape: const StadiumBorder(),
                     ),
                     child: _isSubmitting
                         ? SizedBox(
-                            width: 20.r,
-                            height: 20.r,
+                            width: 16.r,
+                            height: 16.r,
                             child: const CircularProgressIndicator(
-                              strokeWidth: 2.2,
+                              strokeWidth: 2.0,
                               color: Colors.white,
                             ),
                           )
@@ -724,7 +734,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                             'Confirm',
                             style: TextStyle(
                               fontFamily: 'SF Pro Rounded',
-                              fontSize: 15.5.sp,
+                              fontSize: 12.5.sp,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -751,23 +761,23 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
             duration: const Duration(milliseconds: 150),
             width: double.infinity,
             height: double.infinity,
-            padding: EdgeInsets.fromLTRB(10.w, 8.h, 6.w, 6.h),
+            padding: EdgeInsets.fromLTRB(8.w, 6.h, 5.w, 5.h),
             decoration: BoxDecoration(
               color: isSelected ? const Color(0xFFEEF9FF) : Colors.white,
-              borderRadius: BorderRadius.circular(11.r),
+              borderRadius: BorderRadius.circular(10.r),
               border: Border.all(
                 color: isSelected
                     ? const Color(0xFF4FC4FA)
                     : const Color(0xFFF0F2F5),
-                width: isSelected ? 1.2 : 1.0,
+                width: isSelected ? 1.1 : 0.9,
               ),
               boxShadow: isSelected
                   ? null
                   : [
                       BoxShadow(
                         color: Colors.black.withValues(alpha: 0.025),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
+                        blurRadius: 5,
+                        offset: const Offset(0, 1.5),
                       ),
                     ],
             ),
@@ -780,7 +790,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: isSelected ? const Color(0xFF1D8BF1) : _darkText,
-                      fontSize: 12.5.sp,
+                      fontSize: 10.5.sp,
                       fontWeight:
                           isSelected ? FontWeight.w700 : FontWeight.w500,
                     ),
@@ -791,10 +801,10 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                   child: mode.iconUrl != null
                       ? CachedNetworkImage(
                           imageUrl: mode.iconUrl!,
-                          width: 30.r,
-                          height: 30.r,
-                          memCacheWidth: 96,
-                          memCacheHeight: 96,
+                          width: 24.r,
+                          height: 24.r,
+                          memCacheWidth: 80,
+                          memCacheHeight: 80,
                           fadeInDuration: Duration.zero,
                           errorWidget: (_, __, ___) => _buildFallbackModeIcon(mode),
                         )
@@ -806,9 +816,9 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
           if (mode.isNew)
             Positioned(
               right: 2.w,
-              top: -5.h,
+              top: -4.h,
               child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 5.5.w, vertical: 1.5.h),
+                padding: EdgeInsets.symmetric(horizontal: 4.5.w, vertical: 1.h),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
                     colors: [Color(0xFFFF4D8D), Color(0xFFFF2A6D)],
@@ -820,9 +830,9 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: Colors.white,
-                    fontSize: 8.sp,
+                    fontSize: 7.sp,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.3,
+                    letterSpacing: 0.2,
                   ),
                 ),
               ),
@@ -834,8 +844,8 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
 
   Widget _buildFallbackModeIcon(_RoomModeOption mode) {
     return Container(
-      width: 28.r,
-      height: 28.r,
+      width: 23.r,
+      height: 23.r,
       decoration: BoxDecoration(
         color: mode.fallbackColor.withValues(alpha: 0.16),
         shape: BoxShape.circle,
@@ -844,7 +854,7 @@ class _CreateVoiceRoomScreenState extends State<CreateVoiceRoomScreen> {
       child: Icon(
         mode.fallbackIcon,
         color: mode.fallbackColor,
-        size: 16.r,
+        size: 13.r,
       ),
     );
   }

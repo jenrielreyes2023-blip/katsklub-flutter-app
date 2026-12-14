@@ -259,10 +259,10 @@ class _SubscribeAdvancedVoiceRoomScreenState
           bottom: false,
           child: Column(
             children: [
-              // Top Bar
+              // Compact Top Bar
               Container(
-                height: 48.h,
-                padding: EdgeInsets.symmetric(horizontal: 6.w),
+                height: 40.h,
+                padding: EdgeInsets.symmetric(horizontal: 4.w),
                 decoration: const BoxDecoration(
                   color: Colors.white,
                   border: Border(
@@ -271,13 +271,17 @@ class _SubscribeAdvancedVoiceRoomScreenState
                 ),
                 child: Row(
                   children: [
-                    IconButton(
-                      icon: Icon(
-                        Icons.arrow_back_rounded,
-                        color: _darkText,
-                        size: 22.r,
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => Navigator.of(context).pop(),
+                      child: Padding(
+                        padding: EdgeInsets.all(8.r),
+                        child: Icon(
+                          Icons.arrow_back_rounded,
+                          color: _darkText,
+                          size: 18.r,
+                        ),
                       ),
-                      onPressed: () => Navigator.of(context).pop(),
                     ),
                     SizedBox(width: 2.w),
                     Text(
@@ -285,7 +289,7 @@ class _SubscribeAdvancedVoiceRoomScreenState
                       style: TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         color: _darkText,
-                        fontSize: 16.5.sp,
+                        fontSize: 13.5.sp,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -293,11 +297,11 @@ class _SubscribeAdvancedVoiceRoomScreenState
                 ),
               ),
 
-              // Main Content
+              // Compact Main Content
               Expanded(
                 child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
-                  padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 20.h),
+                  padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 16.h),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -307,33 +311,33 @@ class _SubscribeAdvancedVoiceRoomScreenState
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _bodyGray,
-                          fontSize: 13.sp,
-                          height: 1.4,
+                          fontSize: 10.5.sp,
+                          height: 1.38,
                         ),
                       ),
 
-                      SizedBox(height: 18.h),
+                      SizedBox(height: 14.h),
 
                       Text(
                         'Premium Voice Room Benefits',
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _darkText,
-                          fontSize: 15.5.sp,
+                          fontSize: 12.5.sp,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
 
-                      SizedBox(height: 12.h),
+                      SizedBox(height: 10.h),
 
-                      // 5 Benefit Tabs with pointer triangle on active tab
+                      // 5 Compact Benefit Tabs with pointer triangle on active tab
                       SizedBox(
-                        height: 76.h,
+                        height: 60.h,
                         child: ListView.separated(
                           scrollDirection: Axis.horizontal,
                           physics: const BouncingScrollPhysics(),
                           itemCount: _benefits.length,
-                          separatorBuilder: (_, __) => SizedBox(width: 9.w),
+                          separatorBuilder: (_, __) => SizedBox(width: 7.w),
                           itemBuilder: (context, index) {
                             final b = _benefits[index];
                             final selected = index == _selectedBenefitIndex;
@@ -347,10 +351,10 @@ class _SubscribeAdvancedVoiceRoomScreenState
                                 children: [
                                   AnimatedContainer(
                                     duration: const Duration(milliseconds: 160),
-                                    width: 66.w,
-                                    height: 60.h,
+                                    width: 56.w,
+                                    height: 48.h,
                                     decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(10.r),
+                                      borderRadius: BorderRadius.circular(9.r),
                                       gradient: selected
                                           ? const LinearGradient(
                                               begin: Alignment.topCenter,
@@ -366,42 +370,42 @@ class _SubscribeAdvancedVoiceRoomScreenState
                                           ? null
                                           : Border.all(
                                               color: const Color(0xFFF0F2F5),
-                                              width: 1,
+                                              width: 0.9,
                                             ),
                                       boxShadow: [
                                         BoxShadow(
                                           color: selected
                                               ? const Color(0x331BB7F5)
-                                              : Colors.black.withValues(alpha: 0.04),
-                                          blurRadius: 8,
-                                          offset: const Offset(0, 2.5),
+                                              : Colors.black.withValues(alpha: 0.035),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
                                         ),
                                       ],
                                     ),
                                     alignment: Alignment.center,
-                                    padding: EdgeInsets.symmetric(horizontal: 4.w),
+                                    padding: EdgeInsets.symmetric(horizontal: 3.w),
                                     child: Text(
                                       b.tabLabel,
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         fontFamily: 'SF Pro Rounded',
                                         color: selected ? Colors.white : _darkText,
-                                        fontSize: 11.5.sp,
+                                        fontSize: 9.5.sp,
                                         fontWeight:
                                             selected ? FontWeight.w700 : FontWeight.w500,
-                                        height: 1.2,
+                                        height: 1.15,
                                       ),
                                     ),
                                   ),
                                   if (selected)
                                     CustomPaint(
-                                      size: Size(12.w, 6.h),
+                                      size: Size(9.w, 5.h),
                                       painter: const _DownTrianglePainter(
                                         color: Color(0xFF1BB7F5),
                                       ),
                                     )
                                   else
-                                    SizedBox(height: 6.h),
+                                    SizedBox(height: 5.h),
                                 ],
                               ),
                             );
@@ -409,31 +413,31 @@ class _SubscribeAdvancedVoiceRoomScreenState
                         ),
                       ),
 
-                      SizedBox(height: 10.h),
+                      SizedBox(height: 8.h),
 
                       // Benefit Visual Preview Card
                       Container(
                         width: double.infinity,
-                        padding: EdgeInsets.all(14.w),
+                        padding: EdgeInsets.all(11.w),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(14.r),
+                          borderRadius: BorderRadius.circular(12.r),
                           border: Border.all(
                             color: const Color(0xFFEDF0F5),
-                            width: 1,
+                            width: 0.9,
                           ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.025),
-                              blurRadius: 10,
-                              offset: const Offset(0, 2),
+                              color: Colors.black.withValues(alpha: 0.02),
+                              blurRadius: 8,
+                              offset: const Offset(0, 1.5),
                             ),
                           ],
                         ),
                         child: _buildBenefitPreview(_selectedBenefitIndex),
                       ),
 
-                      SizedBox(height: 18.h),
+                      SizedBox(height: 14.h),
 
                       // Benefit Title & Description
                       Text(
@@ -441,18 +445,18 @@ class _SubscribeAdvancedVoiceRoomScreenState
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _darkText,
-                          fontSize: 15.sp,
+                          fontSize: 12.sp,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(height: 6.h),
+                      SizedBox(height: 4.h),
                       Text(
                         activeBenefit.description,
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _bodyGray,
-                          fontSize: 13.sp,
-                          height: 1.45,
+                          fontSize: 10.5.sp,
+                          height: 1.4,
                         ),
                       ),
                     ],
@@ -460,13 +464,13 @@ class _SubscribeAdvancedVoiceRoomScreenState
                 ),
               ),
 
-              // Bottom Pinned CTA Area
+              // Bottom Pinned Compact CTA Area
               Padding(
                 padding: EdgeInsets.fromLTRB(
-                  16.w,
-                  8.h,
-                  16.w,
-                  bottomSafe > 0 ? bottomSafe + 14.h : 18.h,
+                  20.w,
+                  6.h,
+                  20.w,
+                  bottomSafe > 0 ? bottomSafe + 12.h : 16.h,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -478,14 +482,14 @@ class _SubscribeAdvancedVoiceRoomScreenState
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _mutedGray,
-                          fontSize: 11.5.sp,
+                          fontSize: 9.5.sp,
                         ),
                       ),
                     ),
-                    SizedBox(height: 10.h),
+                    SizedBox(height: 8.h),
                     SizedBox(
                       width: double.infinity,
-                      height: 48.h,
+                      height: 38.h,
                       child: ElevatedButton(
                         onPressed:
                             (_isSubmitting || hasExisting) ? null : _handleSubscribeAndCreate,
@@ -494,14 +498,15 @@ class _SubscribeAdvancedVoiceRoomScreenState
                           disabledBackgroundColor: const Color(0xFFD5DCE4),
                           foregroundColor: Colors.white,
                           elevation: 0,
+                          padding: EdgeInsets.zero,
                           shape: const StadiumBorder(),
                         ),
                         child: _isSubmitting
                             ? SizedBox(
-                                width: 20.r,
-                                height: 20.r,
+                                width: 16.r,
+                                height: 16.r,
                                 child: const CircularProgressIndicator(
-                                  strokeWidth: 2.2,
+                                  strokeWidth: 2.0,
                                   color: Colors.white,
                                 ),
                               )
@@ -510,7 +515,7 @@ class _SubscribeAdvancedVoiceRoomScreenState
                                     'Advanced Room Already Active',
                                     style: TextStyle(
                                       fontFamily: 'SF Pro Rounded',
-                                      fontSize: 14.5.sp,
+                                      fontSize: 12.sp,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   )
@@ -522,14 +527,14 @@ class _SubscribeAdvancedVoiceRoomScreenState
                                         'Open Now  999',
                                         style: TextStyle(
                                           fontFamily: 'SF Pro Rounded',
-                                          fontSize: 15.5.sp,
+                                          fontSize: 12.5.sp,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
-                                      SizedBox(width: 6.w),
+                                      SizedBox(width: 5.w),
                                       Container(
-                                        width: 18.r,
-                                        height: 18.r,
+                                        width: 14.r,
+                                        height: 14.r,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
                                           gradient: const LinearGradient(
@@ -542,16 +547,16 @@ class _SubscribeAdvancedVoiceRoomScreenState
                                           ),
                                           border: Border.all(
                                             color: Colors.white,
-                                            width: 1.2,
+                                            width: 1.0,
                                           ),
                                         ),
                                         alignment: Alignment.center,
                                         child: Container(
-                                          width: 6.r,
-                                          height: 6.r,
+                                          width: 4.5.r,
+                                          height: 4.5.r,
                                           decoration: BoxDecoration(
                                             color: Colors.white.withValues(alpha: 0.92),
-                                            borderRadius: BorderRadius.circular(1.5),
+                                            borderRadius: BorderRadius.circular(1),
                                           ),
                                         ),
                                       ),
@@ -559,7 +564,7 @@ class _SubscribeAdvancedVoiceRoomScreenState
                                   ),
                       ),
                     ),
-                    SizedBox(height: 8.h),
+                    SizedBox(height: 6.h),
                     Text(
                       hasExisting
                           ? 'Active room: "${widget.existingPermanentRoom!.title}" (1/1)'
@@ -570,7 +575,7 @@ class _SubscribeAdvancedVoiceRoomScreenState
                       style: TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         color: _mutedGray,
-                        fontSize: 11.5.sp,
+                        fontSize: 9.5.sp,
                       ),
                     ),
                   ],
@@ -595,19 +600,19 @@ class _SubscribeAdvancedVoiceRoomScreenState
       return Column(
         children: tiers.map((tier) {
           return Padding(
-            padding: EdgeInsets.symmetric(vertical: 6.h),
+            padding: EdgeInsets.symmetric(vertical: 4.5.h),
             child: Row(
               children: [
                 CachedNetworkImage(
                   imageUrl: _levelBadgeUrl(tier.$1),
-                  width: 34.r,
-                  height: 34.r,
-                  memCacheWidth: 96,
-                  memCacheHeight: 96,
+                  width: 26.r,
+                  height: 26.r,
+                  memCacheWidth: 80,
+                  memCacheHeight: 80,
                   fadeInDuration: Duration.zero,
                   errorWidget: (_, __, ___) => Container(
-                    width: 34.r,
-                    height: 34.r,
+                    width: 26.r,
+                    height: 26.r,
                     decoration: const BoxDecoration(
                       color: Color(0xFFFFF4E5),
                       shape: BoxShape.circle,
@@ -617,13 +622,13 @@ class _SubscribeAdvancedVoiceRoomScreenState
                       '${tier.$1}',
                       style: TextStyle(
                         color: const Color(0xFFFF8C00),
-                        fontSize: 13.sp,
+                        fontSize: 10.5.sp,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
                 ),
-                SizedBox(width: 12.w),
+                SizedBox(width: 10.w),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -633,24 +638,24 @@ class _SubscribeAdvancedVoiceRoomScreenState
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _darkText,
-                          fontSize: 12.5.sp,
+                          fontSize: 10.5.sp,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(height: 2.h),
+                      SizedBox(height: 1.5.h),
                       Text(
                         tier.$3,
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _mutedGray,
-                          fontSize: 11.sp,
+                          fontSize: 9.5.sp,
                         ),
                       ),
                     ],
                   ),
                 ),
                 Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                  padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
                   decoration: BoxDecoration(
                     color: const Color(0xFFE9F9FF),
                     borderRadius: BorderRadius.circular(999),
@@ -660,7 +665,7 @@ class _SubscribeAdvancedVoiceRoomScreenState
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: const Color(0xFF12B5F0),
-                      fontSize: 10.sp,
+                      fontSize: 8.5.sp,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -712,34 +717,34 @@ class _SubscribeAdvancedVoiceRoomScreenState
     };
 
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: 8.h, horizontal: 4.w),
+      padding: EdgeInsets.symmetric(vertical: 6.h, horizontal: 4.w),
       child: Column(
         children: [
           Container(
-            width: 52.r,
-            height: 52.r,
+            width: 42.r,
+            height: 42.r,
             decoration: BoxDecoration(
               color: accent.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
-            child: Icon(icon, color: accent, size: 28.r),
+            child: Icon(icon, color: accent, size: 22.r),
           ),
-          SizedBox(height: 12.h),
+          SizedBox(height: 8.h),
           for (final line in highlights) ...[
             Padding(
-              padding: EdgeInsets.symmetric(vertical: 4.h),
+              padding: EdgeInsets.symmetric(vertical: 3.h),
               child: Row(
                 children: [
-                  Icon(Icons.check_circle_rounded, color: accent, size: 16.r),
-                  SizedBox(width: 8.w),
+                  Icon(Icons.check_circle_rounded, color: accent, size: 13.5.r),
+                  SizedBox(width: 6.w),
                   Expanded(
                     child: Text(
                       line,
                       style: TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         color: _darkText,
-                        fontSize: 12.5.sp,
+                        fontSize: 10.5.sp,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
