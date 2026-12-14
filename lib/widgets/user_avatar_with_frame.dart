@@ -218,6 +218,7 @@ class UserAvatarWithFrame extends StatelessWidget {
         pathLower.contains('heart');
     final isPotionFrame =
         pathLower.contains('potion') || pathLower.contains('magical_potion');
+    final isAvatarDecoration = pathLower.contains('avatar-decorations');
 
     final double frameSize;
     if (isWingFrame) {
@@ -238,6 +239,8 @@ class UserAvatarWithFrame extends StatelessWidget {
       frameSize = size * 1.38;
     } else if (isSvga) {
       frameSize = size * 1.50;
+    } else if (isAvatarDecoration) {
+      frameSize = size * 1.20;
     } else {
       frameSize = size * 1.30;
     }

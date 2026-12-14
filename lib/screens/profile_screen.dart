@@ -2296,9 +2296,9 @@ class _ProfileHeader extends StatelessWidget {
     final hasCover = coverUrl.isNotEmpty;
 
     // Dynamic cover & header heights
-    final double avatarSize = 80.0.r;
+    final double avatarSize = 72.0.r;
     final double coverHeight = hasCover ? 160.h : (isOwnProfile ? 125.h : 90.h);
-    final double overlap = 40.h;
+    final double overlap = 36.h;
     final double avatarTop = coverHeight - overlap;
     final double headerHeight = avatarTop + avatarSize;
 
@@ -2749,7 +2749,7 @@ class _ProfileAvatar extends StatelessWidget {
     avatar = UserAvatarWithFrame(
       avatarUrl: user.avatarUrl ?? '',
       initials: user.initials,
-      radius: 40.0.r,
+      radius: 36.0.r,
       framePath: activeFrame,
       preserveLayoutFootprint: true,
     );
