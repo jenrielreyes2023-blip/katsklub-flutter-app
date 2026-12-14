@@ -2,25 +2,18 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
-import 'custom_icons.dart';
 
-/// Single room card for the Party Rooms lobby grid.
+/// Single WePlay-style horizontal room row for the Party Rooms lobby list.
 ///
-/// Scroll-jank notes: the card deliberately avoids [ClipRRect] — the cover
-/// image and the scrim carry their own [BorderRadius] so the raster thread
-/// never pays a full-card saveLayer. Cover/avatar images are downscaled on
-/// decode, the image placeholder is static (no spinner repainting while
-/// scrolling), and each card is wrapped in a [RepaintBoundary] so it
-/// rasterizes once and is reused from the raster cache.
+/// Scroll-jank notes: deliberately avoids [ClipRRect] — the rounded-square cover
+/// carries its own [BorderRadius] inside [BoxDecoration] so the raster thread
+/// never pays a full-row saveLayer. Images are downscaled on decode, placeholders
+/// are static, and each row is wrapped in a [RepaintBoundary].
 class VoiceRoomCard extends StatelessWidget {
-  static const double _radius = 16;
+  static const double _coverRadius = 14;
 
-  /// Max decoded cover size. Cards are ~160dp wide, so ~512px covers 3x screens.
-  static const int _coverCacheWidth = 512;
-  static const int _coverCacheHeight = 560;
-
-  /// Host avatar is ~18dp, so 72px covers 3x screens.
-  static const int _avatarCacheSize = 72;
+  /// Cover square is ~68dp, so 220px covers 3x screens crisply.
+  static const int _coverCacheSize = 220;
 
   const VoiceRoomCard({
     super.key,
@@ -31,269 +24,238 @@ class VoiceRoomCard extends StatelessWidget {
   final VoiceRoom room;
   final VoidCallback onTap;
 
+  int get _activeCount {
+    if (room.audienceCount > 0) return room.audienceCount;
+    return room.occupiedSeatsCount > 0 ? room.occupiedSeatsCount : 1;
+  }
+
+  _CategoryBadgeStyle _badgeStyle() {
+    final cat = room.category.trim().toLowerCase();
+    if (room.isPermanent) {
+      return const _CategoryBadgeStyle(
+        bg: Color(0xFFE7F9FF),
+        fg: Color(0xFF0FB5EA),
+        hasShield: true,
+        vibeLabel: 'Good Vibe',
+      );
+    }
+    if (cat.contains('music')) {
+      return const _CategoryBadgeStyle(
+        bg: Color(0xFFF3ECFF),
+        fg: Color(0xFF9353D3),
+        hasShield: false,
+        vibeLabel: 'Music Lounge',
+      );
+    }
+    if (cat.contains('gam')) {
+      return const _CategoryBadgeStyle(
+        bg: Color(0xFFEAFBF3),
+        fg: Color(0xFF10B981),
+        hasShield: false,
+        vibeLabel: 'Game Squad',
+      );
+    }
+    if (cat.contains('chat')) {
+      return const _CategoryBadgeStyle(
+        bg: Color(0xFFFFF2F7),
+        fg: Color(0xFFEC4899),
+        hasShield: false,
+        vibeLabel: 'Open Chat',
+      );
+    }
+    return const _CategoryBadgeStyle(
+      bg: Color(0xFFFFF4E8),
+      fg: Color(0xFFE08B3C),
+      hasShield: false,
+      vibeLabel: 'Good Vibe',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final badge = _badgeStyle();
+    final categoryLabel =
+        room.category.trim().isNotEmpty ? room.category.trim() : 'Chill';
+    final hostLabel = room.host.fullName.trim().isNotEmpty
+        ? room.host.fullName.trim()
+        : room.host.username.trim();
+    final vibeText = badge.vibeLabel;
+
     return RepaintBoundary(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(_radius),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.1),
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // 1. Full Card Face Image: Room Cover / Icon (own radius, no clip).
-              _buildCover(),
-              // 2. Gradient Scrim Overlay for Readability (own radius, no clip).
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(_radius),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: const [0.0, 0.35, 0.65, 1.0],
-                    colors: [
-                      Colors.black.withValues(alpha: 0.55),
-                      Colors.black.withValues(alpha: 0.10),
-                      Colors.black.withValues(alpha: 0.65),
-                      const Color(0xFF0F1015).withValues(alpha: 0.95),
+      child: Material(
+        color: Colors.white,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: const Color(0xFF1DBBFF).withValues(alpha: 0.08),
+          highlightColor: const Color(0xFFF4F8FA),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 9.h),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // 1. Rounded-square room cover (no ClipRRect saveLayer)
+                SizedBox(
+                  width: 68.r,
+                  height: 68.r,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _buildCover(),
+                      if (room.isLocked)
+                        Positioned(
+                          right: 4.r,
+                          bottom: 4.r,
+                          child: Container(
+                            width: 18.r,
+                            height: 18.r,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.62),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.lock_rounded,
+                              color: Colors.white,
+                              size: 10.5.r,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
-              ),
-              // 3. Foreground Content.
-              Padding(
-                padding: EdgeInsets.all(10.w),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Top Row: Category tag + Rule Badge + LIVE pill + Lock
-                    Row(
-                      children: [
-                        // Category Chip
-                        Container(
-                          padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.5.h),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.18),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CustomIcons.roomCategory(room.category, color: const Color(0xFFFF7A45), size: 10),
-                              SizedBox(width: 3.w),
-                              Text(
-                                room.category,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9.sp,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        SizedBox(width: 4.w),
 
-                        // Rule Badge (Permanent crown / 24h Temp)
-                        Container(
-                          padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 2.5.h),
-                          decoration: BoxDecoration(
-                            color: room.isPermanent
-                                ? const Color(0xFFFFB800).withValues(alpha: 0.25)
-                                : Colors.black.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: room.isPermanent
-                                  ? const Color(0xFFFFB800).withValues(alpha: 0.5)
-                                  : Colors.white.withValues(alpha: 0.18),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (room.isPermanent)
-                                CustomIcons.crown(color: const Color(0xFFFFB800), size: 8)
-                              else
-                                const Icon(Icons.access_time_rounded, color: Colors.white70, size: 8.5),
-                              SizedBox(width: 2.5.w),
-                              Text(
-                                room.durationBadgeText,
-                                style: TextStyle(
-                                  color: room.isPermanent ? const Color(0xFFFFB800) : Colors.white70,
-                                  fontSize: 8.5.sp,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Spacer(),
+                SizedBox(width: 12.w),
 
-                        // LIVE Pill
-                        Container(
-                          padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 2.h),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: const Color(0xFF10B981).withValues(alpha: 0.5),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 4.5,
-                                height: 4.5,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF10B981),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              SizedBox(width: 3.w),
-                              Text(
-                                'LIVE',
-                                style: TextStyle(
-                                  color: const Color(0xFF10B981),
-                                  fontSize: 8.5.sp,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        if (room.isLocked) ...[
-                          SizedBox(width: 4.w),
+                // 2. Right column: [Category Pill + Title] & [Signal Count + Vibe Tag]
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Line 1: Pastel Category Pill + Room Title
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
                           Container(
-                            padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 2.h),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.25),
-                                width: 0.8,
-                              ),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 6.5.w,
+                              vertical: 2.5.h,
                             ),
-                            child: const Icon(Icons.lock_rounded, color: Colors.white, size: 9),
-                          ),
-                        ],
-                      ],
-                    ),
-
-                    const Spacer(),
-
-                    // Host Info Row (Host Avatar + Host Name + Mics)
-                    Row(
-                      children: [
-                        Container(
-                          width: 18.r,
-                          height: 18.r,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white70, width: 1),
-                          ),
-                          child: ClipOval(
-                            child: room.host.avatarUrl.isNotEmpty
-                                ? CachedNetworkImage(
-                                    imageUrl: room.host.avatarUrl,
-                                    fit: BoxFit.cover,
-                                    memCacheWidth: _avatarCacheSize,
-                                    memCacheHeight: _avatarCacheSize,
-                                    fadeInDuration: Duration.zero,
-                                    fadeOutDuration: Duration.zero,
-                                    placeholder: (_, __) => Container(color: const Color(0xFF1E2028)),
-                                    errorWidget: (_, __, ___) => Container(
-                                      color: const Color(0xFF141519),
-                                      child: const Icon(Icons.person, color: Colors.white, size: 12),
+                            decoration: BoxDecoration(
+                              color: badge.bg,
+                              borderRadius: BorderRadius.circular(6.r),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (badge.hasShield) ...[
+                                  Container(
+                                    width: 12.r,
+                                    height: 12.r,
+                                    decoration: BoxDecoration(
+                                      color: badge.fg,
+                                      borderRadius: BorderRadius.circular(3.5.r),
                                     ),
-                                  )
-                                : const Icon(Icons.person, color: Colors.white, size: 12),
-                          ),
-                        ),
-                        SizedBox(width: 5.w),
-                        Expanded(
-                          child: Text(
-                            room.host.fullName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.88),
-                              fontSize: 10.5.sp,
-                              fontWeight: FontWeight.w600,
-                              shadows: const [
-                                Shadow(color: Colors.black, blurRadius: 4),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      Icons.star_rounded,
+                                      color: Colors.white,
+                                      size: 8.5.r,
+                                    ),
+                                  ),
+                                  SizedBox(width: 3.5.w),
+                                ],
+                                Text(
+                                  categoryLabel,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: badge.fg,
+                                    fontSize: 10.5.sp,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.05,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
-                        ),
-                        // Active Mics Badge
-                        Container(
-                          padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.mic_rounded, size: 9.5.r, color: Colors.white70),
-                              SizedBox(width: 2.w),
-                              Text(
-                                '${room.occupiedSeatsCount}/8',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 9.sp,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                          SizedBox(width: 7.w),
+                          Expanded(
+                            child: Text(
+                              room.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: const Color(0xFF1A1D24),
+                                fontSize: 14.5.sp,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -0.15,
+                                height: 1.2,
                               ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-
-                    SizedBox(height: 4.h),
-
-                    // Room Title
-                    Text(
-                      room.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.sp,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.2,
-                        height: 1.2,
-                        shadows: const [
-                          Shadow(color: Colors.black87, blurRadius: 6, offset: Offset(0, 1)),
                         ],
                       ),
-                    ),
-                  ],
+
+                      SizedBox(height: 9.h),
+
+                      // Line 2: 3-bar signal icon + active count + cyan vibe tag + host
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const _MiniSignalBars(),
+                          SizedBox(width: 5.w),
+                          Text(
+                            '$_activeCount',
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: const Color(0xFF8C93A0),
+                              fontSize: 12.sp,
+                              fontWeight: FontWeight.w500,
+                              height: 1.0,
+                            ),
+                          ),
+                          SizedBox(width: 10.w),
+                          Icon(
+                            Icons.local_offer_rounded,
+                            color: const Color(0xFF1DBBFF),
+                            size: 11.5.r,
+                          ),
+                          SizedBox(width: 3.5.w),
+                          Text(
+                            vibeText,
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: const Color(0xFF19B5EC),
+                              fontSize: 11.5.sp,
+                              fontWeight: FontWeight.w500,
+                              height: 1.0,
+                            ),
+                          ),
+                          if (hostLabel.isNotEmpty) ...[
+                            SizedBox(width: 6.w),
+                            Expanded(
+                              child: Text(
+                                '· $hostLabel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: const Color(0xFFA0A7B4),
+                                  fontSize: 11.sp,
+                                  fontWeight: FontWeight.w400,
+                                  height: 1.0,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -301,50 +263,116 @@ class VoiceRoomCard extends StatelessWidget {
   }
 
   Widget _buildCover() {
-    if (room.coverUrl.isEmpty) {
-      return Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(_radius),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF22242C), Color(0xFF121317)],
-          ),
-        ),
-        child: Center(
-          child: Icon(
-            Icons.graphic_eq_rounded,
-            color: Colors.white.withValues(alpha: 0.08),
-            size: 48.r,
-          ),
-        ),
-      );
+    final effectiveUrl = room.coverUrl.trim().isNotEmpty
+        ? room.coverUrl.trim()
+        : room.host.avatarUrl.trim();
+
+    if (effectiveUrl.isEmpty) {
+      return _buildFallbackCover();
     }
+
     return CachedNetworkImage(
-      imageUrl: room.coverUrl,
+      imageUrl: effectiveUrl,
       fit: BoxFit.cover,
-      memCacheWidth: _coverCacheWidth,
-      memCacheHeight: _coverCacheHeight,
+      memCacheWidth: _coverCacheSize,
+      memCacheHeight: _coverCacheSize,
       fadeInDuration: Duration.zero,
       fadeOutDuration: Duration.zero,
-      imageBuilder: (context, imageProvider) => Container(
+      imageBuilder: (context, imageProvider) => DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(_radius),
-          image: DecorationImage(image: imageProvider, fit: BoxFit.cover),
+          borderRadius: BorderRadius.circular(_coverRadius),
+          border: Border.all(
+            color: const Color(0xFFECEFF3),
+            width: 0.7,
+          ),
+          image: DecorationImage(
+            image: imageProvider,
+            fit: BoxFit.cover,
+          ),
         ),
       ),
-      placeholder: (_, __) => Container(
+      placeholder: (_, __) => DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xFF1E2028),
-          borderRadius: BorderRadius.circular(_radius),
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(_coverRadius),
         ),
       ),
-      errorWidget: (_, __, ___) => Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFF141519),
-          borderRadius: BorderRadius.circular(_radius),
+      errorWidget: (_, __, ___) => _buildFallbackCover(),
+    );
+  }
+
+  Widget _buildFallbackCover() {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(_coverRadius),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFE6F8FF), Color(0xFFD0F0FF)],
         ),
-        child: const Icon(Icons.graphic_eq_rounded, color: Colors.white24, size: 36),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.mic_rounded,
+        color: const Color(0xFF1DBBFF),
+        size: 26.r,
+      ),
+    );
+  }
+}
+
+class _CategoryBadgeStyle {
+  final Color bg;
+  final Color fg;
+  final bool hasShield;
+  final String vibeLabel;
+
+  const _CategoryBadgeStyle({
+    required this.bg,
+    required this.fg,
+    required this.hasShield,
+    required this.vibeLabel,
+  });
+}
+
+class _MiniSignalBars extends StatelessWidget {
+  const _MiniSignalBars();
+
+  @override
+  Widget build(BuildContext context) {
+    const barColor = Color(0xFFC5CCD6);
+    return SizedBox(
+      width: 11.w,
+      height: 10.h,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Container(
+            width: 2.2.w,
+            height: 4.5.h,
+            decoration: BoxDecoration(
+              color: barColor,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+          Container(
+            width: 2.2.w,
+            height: 8.5.h,
+            decoration: BoxDecoration(
+              color: barColor,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+          Container(
+            width: 2.2.w,
+            height: 6.2.h,
+            decoration: BoxDecoration(
+              color: barColor,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -5,7 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:katsklub_flutter/models/voice_room.dart';
 import 'package:katsklub_flutter/widgets/voice_room_card.dart';
 
-VoiceRoom _fakeRoom({String coverUrl = '', String avatarUrl = ''}) {
+VoiceRoom _fakeRoom({
+  String coverUrl = '',
+  String avatarUrl = '',
+  int audienceCount = 12,
+}) {
   return VoiceRoom(
     id: 1,
     roomCode: 'room-test',
@@ -16,6 +20,7 @@ VoiceRoom _fakeRoom({String coverUrl = '', String avatarUrl = ''}) {
     coverUrl: coverUrl,
     maxSeats: 8,
     occupiedSeatsCount: 2,
+    audienceCount: audienceCount,
     host: VoiceRoomUser(
       id: 10,
       username: 'orion_varyn',
@@ -43,12 +48,8 @@ Future<void> _pumpCard(
       splitScreenMode: true,
       builder: (_, __) => MaterialApp(
         home: Scaffold(
-          // Full-width box: widget-test fonts measure wider than Roboto on
-          // device, so a narrow box would overflow for reasons unrelated to
-          // the card. The card itself is width-agnostic.
           body: SizedBox(
             width: 360,
-            height: 200,
             child: VoiceRoomCard(room: room, onTap: onTap ?? () {}),
           ),
         ),
@@ -58,16 +59,16 @@ Future<void> _pumpCard(
 }
 
 void main() {
-  group('VoiceRoomCard', () {
-    testWidgets('shows room title, host, category and mics badge',
+  group('VoiceRoomCard (WePlay horizontal row)', () {
+    testWidgets('shows room title, category pill, active count, vibe and host',
         (tester) async {
       await _pumpCard(tester, _fakeRoom());
 
       expect(find.text('Tulog na kayo'), findsOneWidget);
-      expect(find.text('Orion Varyn'), findsOneWidget);
       expect(find.text('Chill'), findsOneWidget);
-      expect(find.text('2/8'), findsOneWidget);
-      expect(find.text('LIVE'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
+      expect(find.text('Good Vibe'), findsOneWidget);
+      expect(find.text('· Orion Varyn'), findsOneWidget);
     });
 
     testWidgets('fires onTap', (tester) async {
@@ -91,7 +92,7 @@ void main() {
       );
     });
 
-    testWidgets('uses no ClipRRect (no full-card saveLayer while scrolling)',
+    testWidgets('uses no ClipRRect (no full-row saveLayer while scrolling)',
         (tester) async {
       await _pumpCard(tester, _fakeRoom());
 
@@ -104,9 +105,7 @@ void main() {
       );
     });
 
-    testWidgets('downscales cover and avatar on decode', (tester) async {
-      // Unreachable URLs fail fast (connection refused) and are handled by
-      // the image widget internally; the test only checks decode config.
+    testWidgets('downscales cover image on decode', (tester) async {
       await _pumpCard(
         tester,
         _fakeRoom(
@@ -118,11 +117,12 @@ void main() {
       final images = tester
           .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
           .toList();
-      expect(images.length, 2);
-      for (final img in images) {
-        expect(img.memCacheWidth, isNotNull,
-            reason: 'every lobby image must be downscaled on decode');
-      }
+      expect(images.length, 1);
+      expect(
+        images.first.memCacheWidth,
+        isNotNull,
+        reason: 'cover image must be downscaled on decode',
+      );
     });
   });
 }
