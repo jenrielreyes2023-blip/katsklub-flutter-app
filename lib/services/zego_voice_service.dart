@@ -219,6 +219,7 @@ class ZegoVoiceService {
     required String roomId,
     required String userId,
     required String userName,
+    bool initialSpeakerMuted = false,
   }) async {
     final initialized = await ensureInitialized();
     if (!initialized) {
@@ -232,6 +233,7 @@ class ZegoVoiceService {
     }
 
     try {
+      await ZegoExpressEngine.instance.muteSpeaker(initialSpeakerMuted);
       final user = ZegoUser(userId, userName);
       final roomConfig = ZegoRoomConfig.defaultConfig()
         ..isUserStatusNotify = true;
@@ -246,11 +248,12 @@ class ZegoVoiceService {
         _currentRoomId = roomId;
         // Ensure playback routes to device loudspeaker (not call receiver)
         await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
+        await ZegoExpressEngine.instance.muteSpeaker(initialSpeakerMuted);
         // Start sound level monitoring every 200ms
         await ZegoExpressEngine.instance.startSoundLevelMonitor(
           config: ZegoSoundLevelConfig(200, false),
         );
-        debugPrint('[ZegoVoiceService] Logged in to room $roomId successfully');
+        debugPrint('[ZegoVoiceService] Logged in to room $roomId successfully (speakerMuted: $initialSpeakerMuted)');
         return true;
       } else {
         debugPrint('[ZegoVoiceService] loginRoom failed: code ${result.errorCode}');
@@ -284,6 +287,7 @@ class ZegoVoiceService {
       await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
 
       _myStreamId = 'stream_${_currentRoomId}_user_${userId}_seat_$seatIndex';
+      await ZegoExpressEngine.instance.muteMicrophone(!micGranted || _isMuted);
       await ZegoExpressEngine.instance.startPublishingStream(_myStreamId!);
       await ZegoExpressEngine.instance.muteMicrophone(!micGranted || _isMuted);
       _isPublishing = true;

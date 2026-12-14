@@ -119,6 +119,8 @@ class VoiceRoomController extends ChangeNotifier {
   bool _isMuted = false;
   bool _isHostMuted = false;
   bool _isSpeakerMuted = false;
+  bool _preferredMicMuted = false;
+  bool _preferredSpeakerMuted = false;
   double _hostSoundLevel = 0.0;
   /// Dedicated tick notifier for 200ms Zego sound levels so only seat widgets rebuild (not the full 5k-line VoiceRoomScreen).
   final ValueNotifier<int> soundLevelTick = ValueNotifier<int>(0);
@@ -211,6 +213,7 @@ class VoiceRoomController extends ChangeNotifier {
 
   Future<void> toggleSpeakerMute() async {
     _isSpeakerMuted = !_isSpeakerMuted;
+    unawaited(_saveSpeakerPreference(_isSpeakerMuted));
     try {
       await ZegoExpressEngine.instance.muteSpeaker(_isSpeakerMuted);
       if (isHost) {
@@ -987,7 +990,75 @@ class VoiceRoomController extends ChangeNotifier {
   static const String _prefActiveRoomId = 'active_vr_room_id';
   static const String _prefActiveRoomUserId = 'active_vr_user_id';
   static const String _prefActiveRoomSavedAt = 'active_vr_saved_at_ms';
+  static const String _prefMicMutedPrefix = 'vr_pref_mic_muted_';
+  static const String _prefSpeakerMutedPrefix = 'vr_pref_speaker_muted_';
   static const int _graceRestoreWindowMs = 2 * 60 * 1000; // 2 minutes
+
+  Future<void> _loadAudioPreferences(String userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _preferredMicMuted = prefs.getBool('$_prefMicMutedPrefix$userId') ?? false;
+      _preferredSpeakerMuted = prefs.getBool('$_prefSpeakerMutedPrefix$userId') ?? false;
+    } catch (_) {}
+  }
+
+  Future<void> _saveMicPreference(bool muted) async {
+    _preferredMicMuted = muted;
+    final uid = currentUser?.id?.toString();
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('$_prefMicMutedPrefix$uid', muted);
+    } catch (_) {}
+  }
+
+  Future<void> _saveSpeakerPreference(bool muted) async {
+    _preferredSpeakerMuted = muted;
+    final uid = currentUser?.id?.toString();
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('$_prefSpeakerMutedPrefix$uid', muted);
+    } catch (_) {}
+  }
+
+  void _applyGuestSeatMicPreference({
+    required String userId,
+    required int seatIndex,
+    required bool serverMuted,
+    required bool serverForceMuted,
+  }) {
+    final effectiveMuted = serverForceMuted ? true : _preferredMicMuted;
+    _isMuted = effectiveMuted;
+    if (_currentRoom != null &&
+        seatIndex >= 0 &&
+        seatIndex < _currentRoom!.seats.length) {
+      _currentRoom!.seats[seatIndex] = _currentRoom!.seats[seatIndex].copyWith(
+        isMuted: effectiveMuted,
+        isForceMuted: serverForceMuted,
+        soundLevel: effectiveMuted ? 0.0 : null,
+      );
+    }
+    unawaited(() async {
+      await ZegoVoiceService().setMuted(effectiveMuted);
+      await ZegoVoiceService().startSpeaking(
+        userId: userId,
+        seatIndex: seatIndex,
+      );
+      await ZegoVoiceService().setMuted(effectiveMuted);
+    }());
+    if (!serverForceMuted && effectiveMuted != serverMuted && _currentRoom != null) {
+      final socket = FeedService.getSocket();
+      if (socket != null && socket.connected) {
+        socket.emit('voice_room:toggle_mute_seat', {
+          'roomId': _currentRoom!.id,
+          'seatIndex': seatIndex,
+          'isMuted': effectiveMuted,
+          'isForceMute': false,
+        });
+      }
+    }
+  }
 
   Future<void> _persistActiveRoomSession(int roomId, String userId) async {
     try {
@@ -1553,20 +1624,23 @@ class VoiceRoomController extends ChangeNotifier {
           } else if (myId != null) {
             int? foundSeat;
             bool foundMuted = false;
+            bool foundForceMuted = false;
             for (final s in refreshedRoom.seats) {
               if (s.user?.id.toString() == myId) {
                 foundSeat = s.seatIndex;
                 foundMuted = s.isMuted;
+                foundForceMuted = s.isForceMuted;
                 break;
               }
             }
             if (foundSeat != _mySeatIndex) {
               _mySeatIndex = foundSeat;
               if (foundSeat != null) {
-                _isMuted = foundMuted;
-                await ZegoVoiceService().startSpeaking(
+                _applyGuestSeatMicPreference(
                   userId: myId,
                   seatIndex: foundSeat,
+                  serverMuted: foundMuted,
+                  serverForceMuted: foundForceMuted,
                 );
               } else {
                 await ZegoVoiceService().stopSpeaking();
@@ -1625,6 +1699,8 @@ class VoiceRoomController extends ChangeNotifier {
       await leaveRoom();
     }
 
+    await _loadAudioPreferences(user.id.toString());
+
     final isUserHost = room.host.id.toString() == user.id.toString();
 
     _currentRoom = room.copyWith(
@@ -1636,15 +1712,19 @@ class VoiceRoomController extends ChangeNotifier {
     _isMusicPillVisible = true;
     unawaited(_persistActiveRoomSession(room.id, user.id.toString()));
     _mySeatIndex = null;
-    _isMuted = false;
-    _isHostMuted = false;
+    _isSpeakerMuted = _preferredSpeakerMuted;
+    _isMuted = _preferredMicMuted;
+    _isHostMuted = isUserHost ? _preferredMicMuted : false;
     _hostSoundLevel = 0.0;
     _messages.clear();
 
+    bool initialSeatServerMuted = false;
+    bool initialSeatForceMuted = false;
     if (isUserHost) {
       // Host automatically occupies the main Stage Seat (seat 99)
       _mySeatIndex = 99;
-      _isMuted = false;
+      _isMuted = _preferredMicMuted;
+      _isHostMuted = _preferredMicMuted;
       // Ensure host is removed from any guest seats in memory
       for (int i = 0; i < room.seats.length; i++) {
         if (room.seats[i].user?.id.toString() == user.id.toString()) {
@@ -1656,29 +1736,34 @@ class VoiceRoomController extends ChangeNotifier {
       for (final seat in room.seats) {
         if (seat.user?.id.toString() == user.id.toString()) {
           _mySeatIndex = seat.seatIndex;
-          _isMuted = seat.isMuted;
+          initialSeatServerMuted = seat.isMuted;
+          initialSeatForceMuted = seat.isForceMuted;
+          _isMuted = seat.isForceMuted ? true : _preferredMicMuted;
           break;
         }
       }
     }
 
-    // Connect to ZegoCloud RTC
+    // Connect to ZegoCloud RTC with saved speaker preference applied immediately
     final zegoOk = await ZegoVoiceService().joinRoom(
       roomId: room.roomCode.isNotEmpty ? room.roomCode : 'room_${room.id}',
       userId: user.id.toString(),
       userName: user.fullName ?? user.username ?? 'User',
+      initialSpeakerMuted: _isSpeakerMuted,
     );
 
     if (!zegoOk) {
       debugPrint('[VoiceRoomController] Failed to connect to ZegoCloud audio');
     }
 
-    // If seated or host on stage, start speaking
+    // If seated or host on stage, apply saved mic mute BEFORE publishing stream
     if (_mySeatIndex != null) {
+      await ZegoVoiceService().setMuted(_isMuted);
       await ZegoVoiceService().startSpeaking(
         userId: user.id.toString(),
         seatIndex: _mySeatIndex!,
       );
+      await ZegoVoiceService().setMuted(_isMuted);
     }
 
     // Setup Socket.io listeners
@@ -1705,6 +1790,22 @@ class VoiceRoomController extends ChangeNotifier {
           'gender': user.gender ?? '',
         },
       });
+      if (isUserHost && _isMuted) {
+        s.emit('voice_room:toggle_host_mute', {
+          'roomId': room.id,
+          'isMuted': true,
+        });
+      } else if (!isUserHost &&
+          _mySeatIndex != null &&
+          !initialSeatForceMuted &&
+          _isMuted != initialSeatServerMuted) {
+        s.emit('voice_room:toggle_mute_seat', {
+          'roomId': room.id,
+          'seatIndex': _mySeatIndex,
+          'isMuted': _isMuted,
+          'isForceMute': false,
+        });
+      }
     }
 
     final socket = FeedService.getSocket();
@@ -2007,20 +2108,23 @@ class VoiceRoomController extends ChangeNotifier {
           final myId = localUser.id.toString();
           int? mySeat;
           bool myMuted = false;
+          bool myForceMuted = false;
           for (final s in syncedSeats) {
             if (s.user?.id.toString() == myId) {
               mySeat = s.seatIndex;
               myMuted = s.isMuted;
+              myForceMuted = s.isForceMuted;
               break;
             }
           }
           if (mySeat != _mySeatIndex) {
             _mySeatIndex = mySeat;
             if (mySeat != null) {
-              _isMuted = myMuted;
-              ZegoVoiceService().startSpeaking(
+              _applyGuestSeatMicPreference(
                 userId: myId,
                 seatIndex: mySeat,
+                serverMuted: myMuted,
+                serverForceMuted: myForceMuted,
               );
             } else {
               ZegoVoiceService().stopSpeaking();
@@ -2311,14 +2415,12 @@ class VoiceRoomController extends ChangeNotifier {
             _currentRoom!.seats[_mySeatIndex!].soundLevel = 0.0;
           }
           _mySeatIndex = seatIndex;
-          _isMuted = isMuted;
-          ZegoVoiceService().startSpeaking(
+          _applyGuestSeatMicPreference(
             userId: meId,
             seatIndex: seatIndex,
+            serverMuted: isMuted,
+            serverForceMuted: isForceMuted,
           );
-          if (isMuted) {
-            ZegoVoiceService().setMuted(true);
-          }
         } else if (_mySeatIndex == seatIndex && newUser == null) {
           _mySeatIndex = null;
           ZegoVoiceService().stopSpeaking();
@@ -2809,6 +2911,7 @@ class VoiceRoomController extends ChangeNotifier {
     }
 
     _isMuted = !_isMuted;
+    unawaited(_saveMicPreference(_isMuted));
     if (isHost) {
       _isHostMuted = _isMuted;
     } else if (_mySeatIndex != null && _currentRoom != null) {
@@ -3238,7 +3341,7 @@ class VoiceRoomController extends ChangeNotifier {
     try {
       _audienceMembers = [];
       _isAdvancingQueue = false;
-      _isSpeakerMuted = false;
+      _isSpeakerMuted = _preferredSpeakerMuted;
       _flirtClearTimer?.cancel();
       _flirtClearTimer = null;
       _clearChatRateLimitLock();
@@ -3319,7 +3422,7 @@ class VoiceRoomController extends ChangeNotifier {
     _currentUser = null;
     _isMinimized = false;
     _mySeatIndex = null;
-    _isMuted = false;
+    _isMuted = _preferredMicMuted;
     _isHostMuted = false;
     _hostSoundLevel = 0.0;
     _messages.clear();
