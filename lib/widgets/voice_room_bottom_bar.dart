@@ -37,7 +37,8 @@ class VoiceRoomBottomBar extends StatelessWidget {
         room.isUserHostOrAdmin(
           int.tryParse(controller.currentUser?.id ?? ''),
         );
-    final chatDisabled = room.banTextChat && !isStaff;
+    final isRoomInactive = controller.isRoomInactiveForNormalUser;
+    final chatDisabled = (room.banTextChat && !isStaff) || isRoomInactive;
 
     return Container(
       padding: EdgeInsets.only(

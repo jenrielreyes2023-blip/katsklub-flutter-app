@@ -25,6 +25,7 @@ import '../../widgets/voice_room_chat_stream.dart';
 import '../../widgets/voice_room_chat_toast.dart';
 import '../../widgets/voice_room_flirt_overlay.dart';
 import '../../widgets/voice_room_follow_toast.dart';
+import '../../widgets/voice_room_inactive_overlay.dart';
 import '../../widgets/voice_room_info_sheet.dart';
 import '../../widgets/voice_room_members_sheet.dart';
 import '../../widgets/voice_room_options_sheets.dart';
@@ -82,6 +83,12 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   bool _showFollowToast = false;
   bool _followToastShownThisVisit = false;
 
+  // Recommended rooms for the "Owner Exited" inactive room overlay
+  List<VoiceRoom> _recommendedRooms = const [];
+  bool _loadingRecommendedRooms = false;
+  int? _recommendedFetchedForRoomId;
+  bool _switchingRoom = false;
+
   @override
   void initState() {
     super.initState();
@@ -91,6 +98,36 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     _lastHandledChatErrorToken = controller.chatErrorToken;
     controller.addListener(_handleControllerUpdate);
     _startFollowToastTimer();
+    _maybeLoadRecommendedRooms(controller);
+  }
+
+  Future<void> _maybeLoadRecommendedRooms(VoiceRoomController controller) async {
+    final room = controller.currentRoom;
+    if (room == null || !controller.isRoomInactiveForNormalUser) return;
+    if (_loadingRecommendedRooms || _recommendedFetchedForRoomId == room.id) return;
+    _recommendedFetchedForRoomId = room.id;
+    setState(() => _loadingRecommendedRooms = true);
+    final fetched = await controller.fetchRecommendedRooms(limit: 3);
+    if (!mounted) return;
+    setState(() {
+      _recommendedRooms = fetched;
+      _loadingRecommendedRooms = false;
+    });
+  }
+
+  Future<void> _switchToRecommendedRoom(VoiceRoom targetRoom) async {
+    if (_switchingRoom) return;
+    final controller = VoiceRoomController();
+    final me = controller.currentUser;
+    if (me == null) return;
+    _switchingRoom = true;
+    try {
+      _recommendedFetchedForRoomId = null;
+      _recommendedRooms = const [];
+      await controller.enterRoom(targetRoom, me);
+    } finally {
+      _switchingRoom = false;
+    }
   }
 
   void _startFollowToastTimer() {
@@ -148,6 +185,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       }
     }
 
+    _maybeLoadRecommendedRooms(controller);
     setState(() {});
   }
 
@@ -177,8 +215,16 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
     if (seat.user == null) {
       if (isHost || isViewerAdmin) {
-        // Host or Room Admin tapped an empty seat -> Seat moderation (Close / Mute / Invite)
+        // Host or Room Admin tapped an empty seat -> Seat moderation (Close / Mute / Invite / Take Seat)
         _showHostSeatModeration(seat);
+        return;
+      }
+
+      if (!controller.hasActiveRoomStaff) {
+        VoiceRoomChatToast.show(
+          context,
+          'The room owner has exited from the room. Cannot use the mic',
+        );
         return;
       }
 
@@ -386,6 +432,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   }
 
   void _showChatInputSheet() {
+    final controller = VoiceRoomController();
+    if (controller.isRoomInactiveForNormalUser) {
+      VoiceRoomChatToast.show(context, 'The room owner has exited from the room');
+      return;
+    }
     VoiceRoomActionSheets.showChatInput(
       context,
       textController: _chatTextController,
@@ -399,6 +450,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   }
 
   void _showQuickEmojiSheet() {
+    final controller = VoiceRoomController();
+    if (controller.isRoomInactiveForNormalUser) {
+      VoiceRoomChatToast.show(context, 'The room owner has exited from the room');
+      return;
+    }
     VoiceRoomActionSheets.showQuickEmoji(context);
   }
 
@@ -543,6 +599,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   }
 
   void _showVoiceEffectsSheet() {
+    final controller = VoiceRoomController();
+    if (controller.isRoomInactiveForNormalUser) {
+      VoiceRoomChatToast.show(context, 'The room owner has exited from the room');
+      return;
+    }
     VoiceRoomActionSheets.showVoiceEffects(context);
   }
 
@@ -556,10 +617,23 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
   void _openRoomMusicPicker(VoiceRoomController controller) {
     HapticFeedback.lightImpact();
+    if (!controller.hasActiveRoomStaff) {
+      VoiceRoomChatToast.show(
+        context,
+        controller.isRoomAdminOrOwner
+            ? 'Take a seat first to activate the room and play music'
+            : 'The room owner has exited from the room. Cannot use the music player',
+      );
+      return;
+    }
     VoiceRoomMusicSheet.show(context, controller);
   }
 
   void _showRoomToolsSheet(BuildContext context, VoiceRoom room, VoiceRoomController controller) {
+    if (controller.isRoomInactiveForNormalUser) {
+      VoiceRoomChatToast.show(context, 'The room owner has exited from the room');
+      return;
+    }
     VoiceRoomToolsSheet.show(
       context,
       controller: controller,
@@ -597,6 +671,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     }
 
     final seats = room.seats;
+    final isInactiveForNormalUser = controller.isRoomInactiveForNormalUser;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -654,9 +729,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 SizedBox(height: 4.h),
 
                 // Isolated ValueListenableBuilder for 200ms sound-level updates (prevents rebuilding chat & overlays 5x/sec)
-                ValueListenableBuilder<int>(
-                  valueListenable: controller.soundLevelTick,
-                  builder: (_, __, ___) {
+                Stack(
+                  children: [
+                    IgnorePointer(
+                      ignoring: isInactiveForNormalUser,
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: controller.soundLevelTick,
+                        builder: (_, __, ___) {
                     final liveHostSeat = VoiceSeat(
                       seatIndex: 99,
                       user: room.host,
@@ -847,6 +926,17 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     );
                   },
                 ),
+                    ),
+                    if (isInactiveForNormalUser)
+                      Positioned.fill(
+                        child: VoiceRoomInactiveOverlay(
+                          recommendedRooms: _recommendedRooms,
+                          isLoading: _loadingRecommendedRooms,
+                          onSelectRoom: _switchToRecommendedRoom,
+                        ),
+                      ),
+                  ],
+                ),
 
                 SizedBox(height: 6.h),
 
@@ -888,7 +978,16 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   },
                   onTapChatInput: _showChatInputSheet,
                   onTapQuickEmoji: _showQuickEmojiSheet,
-                  onTapGift: () => VoiceRoomGiftSheet.show(context, room: room),
+                  onTapGift: () {
+                    if (isInactiveForNormalUser) {
+                      VoiceRoomChatToast.show(
+                        context,
+                        'The room owner has exited from the room',
+                      );
+                      return;
+                    }
+                    VoiceRoomGiftSheet.show(context, room: room);
+                  },
                   onTapVoiceEffects: _showVoiceEffectsSheet,
                   onTapTools: () => _showRoomToolsSheet(context, room, controller),
                 ),
@@ -901,9 +1000,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             Positioned(
               top: MediaQuery.of(context).padding.top + 66.h,
               right: 0,
-              child: VoiceRoomMusicPill(
-                controller: controller,
-                onTap: () => _openRoomMusicPicker(controller),
+              child: IgnorePointer(
+                ignoring: isInactiveForNormalUser,
+                child: Opacity(
+                  opacity: isInactiveForNormalUser ? 0.25 : 1.0,
+                  child: VoiceRoomMusicPill(
+                    controller: controller,
+                    onTap: () => _openRoomMusicPicker(controller),
+                  ),
+                ),
               ),
             ),
 
