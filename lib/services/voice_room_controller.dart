@@ -213,6 +213,12 @@ class VoiceRoomController extends ChangeNotifier {
     _isSpeakerMuted = !_isSpeakerMuted;
     try {
       await ZegoExpressEngine.instance.muteSpeaker(_isSpeakerMuted);
+      if (isHost) {
+        await ZegoVoiceService().setMediaPlayerMuteLocal(_isSpeakerMuted);
+        if (!_isSpeakerMuted) {
+          await ZegoVoiceService().setMusicPublishVolume(_roomMusicVolume);
+        }
+      }
     } catch (e) {
       debugPrint('[VoiceRoomController] toggleSpeakerMute error: $e');
     }
@@ -704,7 +710,7 @@ class VoiceRoomController extends ChangeNotifier {
       bool zegoSuccess = await ZegoVoiceService().playBackgroundMusic(
         resolvedStreamUrl,
         volume: _roomMusicVolume,
-        playLocally: true,
+        playLocally: !_isSpeakerMuted,
         startPositionMs: startPositionMs,
       );
 
@@ -725,7 +731,7 @@ class VoiceRoomController extends ChangeNotifier {
         zegoSuccess = await ZegoVoiceService().playBackgroundMusic(
           track.streamUrl.trim(),
           volume: _roomMusicVolume,
-          playLocally: true,
+          playLocally: !_isSpeakerMuted,
           startPositionMs: startPositionMs,
         );
       }

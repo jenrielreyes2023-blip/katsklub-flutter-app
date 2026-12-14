@@ -395,16 +395,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   }
 
   Future<void> _toggleSpeaker() async {
-    final controller = VoiceRoomController();
-    await controller.toggleSpeakerMute();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(controller.isSpeakerMuted ? 'Room audio muted' : 'Room audio unmuted'),
-        duration: const Duration(seconds: 1),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    await VoiceRoomController().toggleSpeakerMute();
   }
 
   void _showQuickEmojiSheet() {
