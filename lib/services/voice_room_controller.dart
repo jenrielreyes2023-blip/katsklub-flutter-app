@@ -424,9 +424,10 @@ class VoiceRoomController extends ChangeNotifier {
       debugPrint('[VoiceRoomController] 🎵 Emitting voice_room:music_queue_add: roomId=${_currentRoom!.id}, track=${track.title}, userId=${user?.id}');
       socket.emit('voice_room:music_queue_add', payload);
     } else {
+      final targetRoomId = _currentRoom!.id;
       debugPrint('[VoiceRoomController] ⚠️ Socket not yet connected for addToQueue. Hooking onSocketReady...');
       FeedService.onSocketReady((s) {
-        if (s.connected && _currentRoom != null) {
+        if (s.connected && _currentRoom != null && _currentRoom!.id == targetRoomId) {
           debugPrint('[VoiceRoomController] Socket ready -> emitting queued voice_room:music_queue_add: track=${track.title}');
           s.emit('voice_room:music_queue_add', payload);
         }
@@ -655,7 +656,7 @@ class VoiceRoomController extends ChangeNotifier {
         // Download to local temp .m4a file first because ZegoMediaPlayer's native FFmpeg
         // cannot reliably stream IP/header-restricted googlevideo.com URLs directly.
         final localOrDirectUrl = await YouTubeService().getCachedOrDownloadAudio(ytVideoId);
-        if (loadGen != _musicLoadGeneration) {
+        if (loadGen != _musicLoadGeneration || _currentRoom == null) {
           debugPrint('[VoiceRoomController] Stale YouTube resolution ignored (gen=$loadGen != $_musicLoadGeneration)');
           return;
         }
@@ -673,7 +674,7 @@ class VoiceRoomController extends ChangeNotifier {
           trackId: track.id,
           streamUrl: resolvedStreamUrl,
         );
-        if (loadGen != _musicLoadGeneration) {
+        if (loadGen != _musicLoadGeneration || _currentRoom == null) {
           debugPrint('[VoiceRoomController] Stale remote track cache ignored (gen=$loadGen != $_musicLoadGeneration)');
           return;
         }
@@ -729,7 +730,10 @@ class VoiceRoomController extends ChangeNotifier {
         );
       }
 
-      if (loadGen != _musicLoadGeneration) {
+      if (loadGen != _musicLoadGeneration || _currentRoom == null) {
+        if (zegoSuccess) {
+          unawaited(ZegoVoiceService().stopBackgroundMusic());
+        }
         return;
       }
 
@@ -775,8 +779,13 @@ class VoiceRoomController extends ChangeNotifier {
         Future.delayed(const Duration(milliseconds: 700), _emitHostMusicSync);
       } else {
         final user = currentUser;
+        final targetRoomId = _currentRoom?.id;
         void emitPlay(dynamic s) {
-          if (s != null && s.connected == true && _currentRoom != null) {
+          if (s != null &&
+              s.connected == true &&
+              _currentRoom != null &&
+              _currentRoom!.id == targetRoomId &&
+              loadGen == _musicLoadGeneration) {
             debugPrint('[VoiceRoomController] ▶️ Emitting voice_room:music_play: roomId=${_currentRoom!.id}, track=${track.title}, queueIndex=$_currentQueueIndex, userId=${user?.id}');
             s.emit('voice_room:music_play', {
               'roomId': _currentRoom!.id,
@@ -3241,8 +3250,12 @@ class VoiceRoomController extends ChangeNotifier {
       }
       _hostSoundLevel = 0.0;
       soundLevelTick.value++;
-      // Clear _currentRoom up front so incoming events during async cleanup cannot mutate stale state
+      // Clear _currentRoom and invalidate any in-flight music load up front
+      // so async downloads or socket events cannot restart playback after exit.
       _currentRoom = null;
+      _musicLoadGeneration++;
+      _localPlaybackActive = false;
+      _currentPlayingTrackId = null;
 
     if (room != null) {
       try {
@@ -3473,6 +3486,15 @@ class VoiceRoomController extends ChangeNotifier {
         if (_localPlaybackActive) {
           unawaited(_stopLocalMusicInternal());
         }
+        _isRoomMusicPlaying = false;
+        notifyListeners();
+        return;
+      }
+
+      // 1.5. If the currently loaded track was removed while paused (e.g. its DJ left),
+      // unload it from Zego so resuming later cannot play the departed user's track.
+      if (data['wasPlayingRemoved'] == true && !isPlaying) {
+        unawaited(_stopLocalMusicInternal());
         _isRoomMusicPlaying = false;
         notifyListeners();
         return;
