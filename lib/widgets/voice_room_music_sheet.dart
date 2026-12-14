@@ -724,6 +724,10 @@ class _VoiceRoomMusicSheetState extends State<VoiceRoomMusicSheet> {
           child: GestureDetector(
             onTap: () {
               HapticFeedback.mediumImpact();
+              if (!widget.controller.isOnMic) {
+                VoiceRoomChatToast.show(context, 'Take your seat first');
+                return;
+              }
               VoiceRoomMusicPickerScreen.open(context, widget.controller);
             },
             child: Container(
