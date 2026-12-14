@@ -474,17 +474,22 @@ class _ProfileScreenState extends State<ProfileScreen>
     final topPadding = MediaQuery.paddingOf(context).top;
     final pinnedBarHeight = topPadding + _kProfileToolbarHeight;
     final hasCover = (_profileUser.coverUrl?.trim() ?? '').isNotEmpty;
-    final double avatarSize = 72.0.r;
-    final double overlap = 36.h;
-    final double belowCover = math.max(0.0, avatarSize - overlap);
-    const double bottomPad = 8.0;
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
+    final double avatarSize = 76.0.r;
+    final double overlap = 26.h;
+    final double belowCover =
+        math.max(avatarSize - overlap, (68.h * textScale) + 6.0);
+    const double bottomPad = 6.0;
     final double rawCoverHeight = topPadding +
-        (hasCover ? 165.h : (isOwnProfile ? 125.h : 112.h));
+        (hasCover ? 106.h : (isOwnProfile ? 84.h : 74.h));
     final double coverHeight =
-        math.max(rawCoverHeight, pinnedBarHeight + overlap + 24.0);
-    final double fadeEnd =
-        math.max(16.0, coverHeight - overlap - bottomPad - pinnedBarHeight);
-    final double fadeStart = fadeEnd * 0.25;
+        math.max(rawCoverHeight, pinnedBarHeight + 24.0);
+    final double fadeEnd = math.max(
+      16.0,
+      (coverHeight + belowCover + bottomPad) - pinnedBarHeight - 10.0,
+    );
+    final double fadeStart = fadeEnd * 0.20;
     _lastTopBarFadeThreshold = (fadeStart + fadeEnd) * 0.5;
 
     final scaffold = Scaffold(
@@ -543,6 +548,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                         onShowMenu: () => _showMenu(context),
                         onTapStory: () =>
                             _openUserStories(_profileUser.username ?? ''),
+                        postCount: displayedPostCount,
+                        onTapFollowing: () => _openUserList(false),
+                        onTapFollowers: () => _openUserList(true),
                         onChangeCover:
                             isOwnProfile ? _handleChangeCoverPhoto : null,
                         onViewCover: _handleViewCoverPhoto,
@@ -554,6 +562,20 @@ class _ProfileScreenState extends State<ProfileScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (!isOwnProfile &&
+                                (_profileUser.username?.trim().isNotEmpty ??
+                                    false)) ...[
+                              const SizedBox(height: 6),
+                              _ProfileActionRow(
+                                user: _profileUser,
+                                isOwnProfile: isOwnProfile,
+                                isUpdatingFollow: _isUpdatingFollow,
+                                onToggleFollow: _toggleFollow,
+                                isOpeningMessage: _isOpeningMessage,
+                                onMessage: _openMessage,
+                              ),
+                              const SizedBox(height: 12),
+                            ],
                             _ProfileBio(
                               user: _profileUser,
                               isOwnProfile: isOwnProfile,
@@ -564,26 +586,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   ? null
                                   : () => _openVoiceRoom(_activeVoiceRoom!),
                             ),
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 8),
                             _ProfileMetadataRow(user: _profileUser),
-                            const SizedBox(height: 10),
-                            _ProfileInlineCounters(
-                              user: _profileUser,
-                              postCount: displayedPostCount,
-                              onTapFollowing: () => _openUserList(false),
-                              onTapFollowers: () => _openUserList(true),
-                              isOwnProfile: isOwnProfile,
-                            ),
-                            const SizedBox(height: 14),
-                            _ProfileActionRow(
-                              user: _profileUser,
-                              isOwnProfile: isOwnProfile,
-                              isUpdatingFollow: _isUpdatingFollow,
-                              onToggleFollow: _toggleFollow,
-                              isOpeningMessage: _isOpeningMessage,
-                              onMessage: _openMessage,
-                            ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 16),
                             FeaturedPhotosSection(
                               key: ValueKey(
                                   'featured_photos_${_profileUser.username}'),
@@ -2267,6 +2272,9 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
     required this.onOpenNotifications,
     required this.onShowMenu,
     required this.onTapStory,
+    required this.onTapFollowing,
+    required this.onTapFollowers,
+    this.postCount,
     this.equippedAdminFrame,
     this.onChangeCover,
     this.onViewCover,
@@ -2294,6 +2302,9 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback onOpenNotifications;
   final VoidCallback onShowMenu;
   final VoidCallback onTapStory;
+  final VoidCallback onTapFollowing;
+  final VoidCallback onTapFollowers;
+  final int? postCount;
   final String? equippedAdminFrame;
   final VoidCallback? onChangeCover;
   final VoidCallback? onViewCover;
@@ -2305,6 +2316,63 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   double get maxExtent => coverHeight + belowCover + bottomPad;
+
+  String _formatCount(int value) {
+    if (value >= 1000000) {
+      return '${(value / 1000000).toStringAsFixed(1)}M';
+    }
+    if (value >= 1000) {
+      return '${(value / 1000).toStringAsFixed(1)}K';
+    }
+    return value.toString();
+  }
+
+  Widget _buildStatItem(
+    BuildContext context, {
+    required String value,
+    required String label,
+    VoidCallback? onTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            fontSize: 14.5.sp,
+            fontWeight: FontWeight.w800,
+            color: Theme.of(context).colorScheme.onSurface,
+            height: 1.15,
+            letterSpacing: -0.2,
+          ),
+        ),
+        SizedBox(height: 1.h),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            fontSize: 11.sp,
+            fontWeight: FontWeight.w500,
+            color: isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280),
+            height: 1.15,
+          ),
+        ),
+      ],
+    );
+    if (onTap == null) return content;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: content,
+    );
+  }
 
   @override
   Widget build(
@@ -2323,26 +2391,24 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
     final rawT =
         ((shrinkOffset - fadeStart) / (fadeEnd - fadeStart)).clamp(0.0, 1.0);
     final collapseT = Curves.easeOut.transform(rawT);
-    final coverVisibleHeight =
-        (currentExtent - belowCover - bottomPad).clamp(minExtent, coverHeight);
-    final coverParallax = ((coverHeight - coverVisibleHeight) * 0.45)
-        .clamp(0.0, coverHeight * 0.5);
-    final avatarBottom = currentExtent - bottomPad;
-    final avatarTop = avatarBottom - avatarSize;
-    final editCoverOpacity = (1.0 - collapseT * 1.4).clamp(0.0, 1.0);
+    final anchorY = currentExtent - belowCover - bottomPad;
+    final coverVisibleHeight = anchorY.clamp(minExtent, coverHeight);
+    final coverParallax = ((coverHeight - coverVisibleHeight) * 0.35)
+        .clamp(0.0, coverHeight * 0.4);
+    final avatarTop = anchorY - overlap;
+    final identityTop = anchorY - 20.h;
+    final heroContentOpacity =
+        ((currentExtent - minExtent) / (belowCover + 24.0)).clamp(0.0, 1.0);
     final dividerAlpha = ((collapseT - 0.85) / 0.15).clamp(0.0, 1.0);
     final dividerColor = isDark
         ? Colors.white.withValues(alpha: 0.08 * dividerAlpha)
         : Colors.black.withValues(alpha: 0.07 * dividerAlpha);
 
     final baseTitleStyle = KatsText.profileName(context);
-    final resolvedTitleColor = hasCover
-        ? Color.lerp(
-            Colors.white,
-            baseTitleStyle.color ?? Theme.of(context).colorScheme.onSurface,
-            collapseT,
-          )
-        : baseTitleStyle.color;
+    final resolvedTitleColor =
+        baseTitleStyle.color ?? Theme.of(context).colorScheme.onSurface;
+    final postsLabel = postCount == null ? '...' : _formatCount(postCount!);
+    final usernameText = (user.username ?? '').trim();
 
     return SizedBox(
       height: currentExtent,
@@ -2355,7 +2421,7 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
             child: ColoredBox(color: scaffoldBg),
           ),
 
-          // 1. Edge-to-edge Cover Photo (extends behind status bar/notifications)
+          // 1. Sleek Edge-to-Edge Cover Photo (extends behind status bar, dissolves softly into page)
           Positioned(
             top: 0,
             left: 0,
@@ -2363,9 +2429,9 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
             height: coverVisibleHeight,
             child: RepaintBoundary(
               child: GestureDetector(
-                onTap: hasCover
-                    ? onViewCover
-                    : (isOwnProfile ? onChangeCover : null),
+                onTap: isOwnProfile
+                    ? onChangeCover
+                    : (hasCover ? onViewCover : null),
                 child: ClipRect(
                   child: Stack(
                     fit: StackFit.expand,
@@ -2418,20 +2484,20 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                             ),
                           ),
                         ),
-                        // Top scrim for crisp status bar & floating icons + bottom dissolve into surfaceColor
+                        // Top scrim for crisp status bar & floating icons + silky bottom dissolve
                         DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              stops: const [0.0, 0.24, 0.46, 0.68, 0.87, 1.0],
+                              stops: const [0.0, 0.22, 0.42, 0.65, 0.86, 1.0],
                               colors: [
-                                Colors.black.withValues(alpha: 0.48),
-                                Colors.black.withValues(alpha: 0.20),
+                                Colors.black.withValues(alpha: 0.42),
+                                Colors.black.withValues(alpha: 0.16),
                                 Colors.transparent,
-                                surfaceColor.withValues(alpha: 0.30),
-                                surfaceColor.withValues(alpha: 0.82),
-                                surfaceColor,
+                                scaffoldBg.withValues(alpha: 0.28),
+                                scaffoldBg.withValues(alpha: 0.86),
+                                scaffoldBg,
                               ],
                             ),
                           ),
@@ -2443,19 +2509,19 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                             gradient: LinearGradient(
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
-                              stops: const [0.0, 0.42, 0.76, 1.0],
+                              stops: const [0.0, 0.42, 0.78, 1.0],
                               colors: isDark
                                   ? [
                                       const Color(0xFF262734),
                                       const Color(0xFF1D1E27),
-                                      surfaceColor.withValues(alpha: 0.72),
-                                      surfaceColor,
+                                      scaffoldBg.withValues(alpha: 0.78),
+                                      scaffoldBg,
                                     ]
                                   : [
                                       const Color(0xFFE2E6EC),
                                       const Color(0xFFEDF0F5),
-                                      surfaceColor.withValues(alpha: 0.72),
-                                      surfaceColor,
+                                      scaffoldBg.withValues(alpha: 0.78),
+                                      scaffoldBg,
                                     ],
                             ),
                           ),
@@ -2468,115 +2534,7 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
             ),
           ),
 
-          // 2. Edit Cover / Add Cover Button (fades out cleanly on scroll)
-          if (isOwnProfile && onChangeCover != null)
-            Positioned(
-              right: 14.w,
-              top: coverVisibleHeight - 40.h,
-              child: IgnorePointer(
-                ignoring: editCoverOpacity < 0.2,
-                child: Opacity(
-                  opacity: editCoverOpacity,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: isUpdatingCover ? null : onChangeCover,
-                      borderRadius: BorderRadius.circular(20.r),
-                      child: hasCover
-                          ? Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 10.w,
-                                vertical: 5.5.h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.55),
-                                borderRadius: BorderRadius.circular(20.r),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.25),
-                                  width: 0.8,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.2),
-                                    blurRadius: 6,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.camera_alt_rounded,
-                                    size: 13.5.sp,
-                                    color: Colors.white,
-                                  ),
-                                  SizedBox(width: 4.5.w),
-                                  Text(
-                                    'Edit Cover',
-                                    style: TextStyle(
-                                      fontFamily: 'SF Pro Rounded',
-                                      fontSize: 11.5.sp,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 11.w,
-                                vertical: 6.h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFF7A45)
-                                    .withValues(alpha: isDark ? 0.22 : 0.15),
-                                borderRadius: BorderRadius.circular(20.r),
-                                border: Border.all(
-                                  color: const Color(0xFFFF7A45)
-                                      .withValues(alpha: 0.45),
-                                  width: 1.0,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFFFF7A45)
-                                        .withValues(alpha: 0.12),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.add_photo_alternate_rounded,
-                                    size: 14.sp,
-                                    color: const Color(0xFFFF7A45),
-                                  ),
-                                  SizedBox(width: 4.5.w),
-                                  Text(
-                                    'Add Cover',
-                                    style: TextStyle(
-                                      fontFamily: 'SF Pro Rounded',
-                                      fontSize: 11.5.sp,
-                                      fontWeight: FontWeight.w700,
-                                      color: const Color(0xFFFF7A45),
-                                      letterSpacing: 0.2,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-          // 3. Updating Cover Loading Overlay
+          // 2. Updating Cover Loading Overlay
           if (isUpdatingCover)
             Positioned(
               top: 0,
@@ -2626,39 +2584,141 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
               ),
             ),
 
-          // 4. Overlapping Avatar (glides cleanly underneath opaque pinned bar on scroll)
+          // 3. Left Identity + Compact Stats Column (TikTok Option A layout)
           Positioned(
             left: 16.w,
-            top: avatarTop,
+            right: 16.w + avatarSize + 14.w,
+            top: identityTop,
             child: IgnorePointer(
-              ignoring: avatarBottom <= minExtent,
-              child: RepaintBoundary(
-                child: Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color:
-                            Colors.black.withValues(alpha: isDark ? 0.35 : 0.15),
-                        blurRadius: 10,
-                        spreadRadius: 1,
-                        offset: const Offset(0, 3),
+              ignoring: heroContentOpacity < 0.15,
+              child: Opacity(
+                opacity: heroContentOpacity,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: SpecialNameText(
+                            username: usernameText,
+                            displayName: user.displayName,
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              fontSize: 18.sp,
+                              fontWeight: FontWeight.w800,
+                              color: Theme.of(context).colorScheme.onSurface,
+                              letterSpacing: -0.35,
+                              height: 1.15,
+                            ),
+                          ),
+                        ),
+                        if (user.isVerified) ...[
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.verified,
+                            size: 16,
+                            color: Color(0xFF1D9BF0),
+                          ),
+                        ],
+                        const SizedBox(width: 5),
+                        Image.asset(
+                          User.getCharmBadgeAsset(user.charmLevel),
+                          height: 15.h,
+                          fit: BoxFit.contain,
+                        ),
+                      ],
+                    ),
+                    if (usernameText.isNotEmpty) ...[
+                      SizedBox(height: 1.h),
+                      Text(
+                        '@$usernameText',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          fontSize: 12.sp,
+                          fontWeight: FontWeight.w500,
+                          color: isDark
+                              ? const Color(0xFF9CA3AF)
+                              : const Color(0xFF6B7280),
+                          height: 1.2,
+                        ),
                       ),
                     ],
-                  ),
-                  child: _ProfileAvatar(
-                    user: user,
-                    stories: stories,
-                    isOwnProfile: isOwnProfile,
-                    onTapStory: onTapStory,
-                    equippedAdminFrame: equippedAdminFrame,
+                    SizedBox(height: 9.h),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildStatItem(
+                            context,
+                            value: _formatCount(user.followingCount),
+                            label: 'Following',
+                            onTap: onTapFollowing,
+                          ),
+                          SizedBox(width: 18.w),
+                          _buildStatItem(
+                            context,
+                            value: _formatCount(user.followersCount),
+                            label: 'Followers',
+                            onTap: onTapFollowers,
+                          ),
+                          SizedBox(width: 18.w),
+                          _buildStatItem(
+                            context,
+                            value: postsLabel,
+                            label: 'Posts',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // 4. Right-Side Overlapping Avatar (glides cleanly underneath opaque pinned bar on scroll)
+          Positioned(
+            right: 16.w,
+            top: avatarTop,
+            child: IgnorePointer(
+              ignoring: heroContentOpacity < 0.15,
+              child: Opacity(
+                opacity: heroContentOpacity,
+                child: RepaintBoundary(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black
+                              .withValues(alpha: isDark ? 0.35 : 0.16),
+                          blurRadius: 10,
+                          spreadRadius: 1,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: _ProfileAvatar(
+                      user: user,
+                      stories: stories,
+                      isOwnProfile: isOwnProfile,
+                      onTapStory: onTapStory,
+                      equippedAdminFrame: equippedAdminFrame,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
 
-          // 5. Floating -> Pinned Top Bar (X / TikTok style over cover photo)
+          // 5. Floating -> Pinned Top Bar (TikTok style over slim cover photo)
           Positioned(
             top: 0,
             left: 0,
@@ -2684,7 +2744,7 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                     Material(
                       color: hasCover
                           ? Colors.black
-                              .withValues(alpha: 0.36 * (1.0 - collapseT))
+                              .withValues(alpha: 0.38 * (1.0 - collapseT))
                           : Colors.transparent,
                       shape: CircleBorder(
                         side: hasCover && collapseT < 0.95
@@ -2726,22 +2786,14 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                   ] else
                     const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      user.username ?? user.displayName,
-                      overflow: TextOverflow.ellipsis,
-                      style: baseTitleStyle.copyWith(
-                        color: resolvedTitleColor,
-                        shadows: hasCover && collapseT < 0.95
-                            ? [
-                                Shadow(
-                                  color: Colors.black.withValues(
-                                    alpha: 0.45 * (1.0 - collapseT),
-                                  ),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 1),
-                                ),
-                              ]
-                            : null,
+                    child: Opacity(
+                      opacity: collapseT,
+                      child: Text(
+                        user.username ?? user.displayName,
+                        overflow: TextOverflow.ellipsis,
+                        style: baseTitleStyle.copyWith(
+                          color: resolvedTitleColor,
+                        ),
                       ),
                     ),
                   ),
@@ -2751,7 +2803,7 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                     decoration: BoxDecoration(
                       color: hasCover
                           ? Colors.black
-                              .withValues(alpha: 0.32 * (1.0 - collapseT))
+                              .withValues(alpha: 0.34 * (1.0 - collapseT))
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(999),
                       border: hasCover && collapseT < 0.95
@@ -2765,6 +2817,37 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (isOwnProfile && onChangeCover != null)
+                          Builder(
+                            builder: (context) {
+                              final remoteTheme =
+                                  context.watch<ThemeProvider>().remoteTheme;
+                              final camColor = hasCover
+                                  ? Color.lerp(
+                                        Colors.white,
+                                        remoteTheme.accentColor,
+                                        collapseT,
+                                      ) ??
+                                      remoteTheme.accentColor
+                                  : remoteTheme.accentColor;
+                              return IconButton(
+                                onPressed:
+                                    isUpdatingCover ? null : onChangeCover,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                splashRadius: 18,
+                                tooltip: hasCover ? 'Edit Cover' : 'Add Cover',
+                                icon: Icon(
+                                  Icons.photo_camera_outlined,
+                                  color: camColor,
+                                  size: 20,
+                                ),
+                              );
+                            },
+                          ),
                         if (isOwnProfile)
                           ValueListenableBuilder<DailyRewardsStatus?>(
                             valueListenable:
@@ -2782,10 +2865,10 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                 },
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(
-                                  minWidth: 38,
-                                  minHeight: 38,
+                                  minWidth: 36,
+                                  minHeight: 36,
                                 ),
-                                splashRadius: 19,
+                                splashRadius: 18,
                                 tooltip: canClaim
                                     ? 'Claim Daily Reward'
                                     : 'Daily Streak',
@@ -2837,10 +2920,10 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                               },
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
-                                minWidth: 38,
-                                minHeight: 38,
+                                minWidth: 36,
+                                minHeight: 36,
                               ),
-                              splashRadius: 19,
+                              splashRadius: 18,
                               tooltip: 'KatShop',
                               icon: RemoteThemedIcon(
                                 fallbackAsset:
@@ -2881,14 +2964,14 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                               return IconButton(
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(
-                                  minWidth: 38,
-                                  minHeight: 38,
+                                  minWidth: 36,
+                                  minHeight: 36,
                                 ),
-                                splashRadius: 19,
+                                splashRadius: 18,
                                 icon: Icon(
                                   Icons.more_horiz,
                                   color: moreColor,
-                                  size: 24,
+                                  size: 23,
                                 ),
                                 onPressed: onShowMenu,
                               );
@@ -2914,6 +2997,7 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.stories != stories ||
         oldDelegate.isOwnProfile != isOwnProfile ||
         oldDelegate.canGoBack != canGoBack ||
+        oldDelegate.postCount != postCount ||
         oldDelegate.equippedAdminFrame != equippedAdminFrame ||
         oldDelegate.isUpdatingCover != isUpdatingCover ||
         oldDelegate.topPadding != topPadding ||
@@ -2921,6 +3005,8 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.coverHeight != coverHeight ||
         oldDelegate.avatarSize != avatarSize ||
         oldDelegate.overlap != overlap ||
+        oldDelegate.belowCover != belowCover ||
+        oldDelegate.bottomPad != bottomPad ||
         oldDelegate.extraHeaderAction != extraHeaderAction;
   }
 }
@@ -3081,7 +3167,7 @@ class _ProfileAvatar extends StatelessWidget {
     avatar = UserAvatarWithFrame(
       avatarUrl: user.avatarUrl ?? '',
       initials: user.initials,
-      radius: 36.0.r,
+      radius: 38.0.r,
       framePath: activeFrame,
       preserveLayoutFootprint: true,
     );
@@ -3099,122 +3185,6 @@ class _ProfileAvatar extends StatelessWidget {
         child: avatar,
       ),
     );
-  }
-}
-
-class _ProfileInlineCounters extends StatelessWidget {
-  const _ProfileInlineCounters({
-    required this.user,
-    required this.postCount,
-    required this.onTapFollowing,
-    required this.onTapFollowers,
-    required this.isOwnProfile,
-  });
-
-  final User user;
-  final int? postCount;
-  final VoidCallback onTapFollowing;
-  final VoidCallback onTapFollowers;
-  final bool isOwnProfile;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final postsLabel = postCount == null ? '...' : _formatCount(postCount!);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 0,
-        runSpacing: 8,
-        children: [
-          GestureDetector(
-            onTap: onTapFollowing,
-            child: Text.rich(
-              TextSpan(
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  fontSize: 12.sp,
-                  color: const Color(0xFF65676B),
-                  height: 1.3,
-                ),
-                children: [
-                  _boldNumber(context, _formatCount(user.followingCount)),
-                  const TextSpan(text: ' Following'),
-                ],
-              ),
-            ),
-          ),
-          Text(
-            '  ·  ',
-            style: TextStyle(
-              fontFamily: 'SF Pro Rounded',
-              fontSize: 12.sp,
-              color: const Color(0xFF65676B),
-            ),
-          ),
-          GestureDetector(
-            onTap: onTapFollowers,
-            child: Text.rich(
-              TextSpan(
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  fontSize: 12.sp,
-                  color: const Color(0xFF65676B),
-                  height: 1.3,
-                ),
-                children: [
-                  _boldNumber(context, _formatCount(user.followersCount)),
-                  const TextSpan(text: ' Followers'),
-                ],
-              ),
-            ),
-          ),
-          Text(
-            '  ·  ',
-            style: TextStyle(
-              fontFamily: 'SF Pro Rounded',
-              fontSize: 12.sp,
-              color: const Color(0xFF65676B),
-            ),
-          ),
-          Text.rich(
-            TextSpan(
-              style: TextStyle(
-                fontFamily: 'SF Pro Rounded',
-                fontSize: 12.sp,
-                color: const Color(0xFF65676B),
-                height: 1.3,
-              ),
-              children: [
-                _boldNumber(context, postsLabel),
-                const TextSpan(text: ' Posts'),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  TextSpan _boldNumber(BuildContext context, String value) {
-    return TextSpan(
-      text: value,
-      style: TextStyle(fontFamily: 'SF Pro Rounded',
-        fontWeight: FontWeight.w700,
-        color: Theme.of(context).colorScheme.onSurface,
-      ),
-    );
-  }
-
-  String _formatCount(int value) {
-    if (value >= 1000000) {
-      return '${(value / 1000000).toStringAsFixed(1)}M';
-    }
-    if (value >= 1000) {
-      return '${(value / 1000).toStringAsFixed(1)}K';
-    }
-    return value.toString();
   }
 }
 
@@ -3236,6 +3206,8 @@ class _ProfileBio extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final achievements = _resolveProfileAchievements(user.achievements);
+    final hasRoleTitle =
+        user.roleTitle != null && user.roleTitle!.trim().isNotEmpty;
     final secondaryLines = <_ProfileBioLine>[
       if (user.bio != null && user.bio!.trim().isNotEmpty)
         _ProfileBioLine(
@@ -3259,62 +3231,48 @@ class _ProfileBio extends StatelessWidget {
         ),
     ];
 
+    final hasContent = activeVoiceRoom != null ||
+        achievements.isNotEmpty ||
+        hasRoleTitle ||
+        user.hasProfileMusic ||
+        secondaryLines.isNotEmpty ||
+        user.profileLinks.isNotEmpty;
+    if (!hasContent) {
+      return const SizedBox.shrink();
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: SpecialNameText(
-                        username: user.username ?? '',
-                        displayName: user.displayName,
-                        style: TextStyle(fontFamily: 'SF Pro Rounded',
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w700,
-                          color: Theme.of(context).colorScheme.onSurface,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
+          if (achievements.isNotEmpty || activeVoiceRoom != null) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (achievements.isNotEmpty)
+                  Expanded(
+                    child: _ProfileAchievementPillGroup(
+                      achievements: achievements,
                     ),
-                    if (user.isVerified) ...[
-                      const SizedBox(width: 5),
-                      const Icon(
-                        Icons.verified,
-                        size: 18,
-                        color: Color(0xFF1D9BF0),
-                      ),
-                    ],
-                    const SizedBox(width: 6),
-                    _buildCharmLevelBadge(user.charmLevel),
-                  ],
-                ),
-              ),
-              if (activeVoiceRoom != null) ...[
-                const SizedBox(width: 12),
-                _buildClubhousePill(context, activeVoiceRoom!),
+                  )
+                else
+                  const Spacer(),
+                if (activeVoiceRoom != null) ...[
+                  if (achievements.isNotEmpty) const SizedBox(width: 8),
+                  _buildClubhousePill(context, activeVoiceRoom!),
+                ],
               ],
-            ],
-          ),
-          if (achievements.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            _ProfileAchievementPillGroup(achievements: achievements),
+            ),
           ],
-          if ((user.roleTitle != null && user.roleTitle!.trim().isNotEmpty) ||
-              user.hasProfileMusic) ...[
-            const SizedBox(height: 4),
+          if (hasRoleTitle || user.hasProfileMusic) ...[
+            if (achievements.isNotEmpty || activeVoiceRoom != null)
+              const SizedBox(height: 5),
             Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                if (user.roleTitle != null && user.roleTitle!.trim().isNotEmpty) ...[
+                if (hasRoleTitle) ...[
                   Flexible(
                     child: Text(
                       user.roleTitle!.trim(),
@@ -3463,14 +3421,6 @@ class _ProfileBio extends StatelessWidget {
           ],
         ],
       ),
-    );
-  }
-
-  Widget _buildCharmLevelBadge(int level) {
-    return Image.asset(
-      User.getCharmBadgeAsset(level),
-      height: 16.h,
-      fit: BoxFit.contain,
     );
   }
 
