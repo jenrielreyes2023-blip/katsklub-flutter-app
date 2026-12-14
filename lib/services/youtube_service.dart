@@ -65,6 +65,8 @@ const List<yte.YoutubeApiClient> _preferredAudioClients = [
 ];
 
 const List<yte.YoutubeApiClient> _preferredMuxedClients = [
+  youtubeIosProducerClient,
+  youtubeVisionOsClient,
   yte.YoutubeApiClient.androidSdkless,
   yte.YoutubeApiClient.androidVr,
 ];
@@ -214,13 +216,17 @@ Future<String?> _extractDirectInnertubeAudioUrl(
   return null;
 }
 
-Future<String?> _extractDirectInnertubeHlsUrl(
+Future<({String? hlsUrl, Map<String, String> muxedStreams})>
+    _extractDirectInnertubeVideoStreams(
   String videoId,
   http.Client client,
 ) async {
   final endpoint = Uri.parse(
     'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
   );
+
+  String? verifiedHls;
+  final muxedStreams = <String, String>{};
 
   for (final apiClient in const [youtubeVisionOsClient, youtubeIosProducerClient]) {
     try {
@@ -243,13 +249,60 @@ Future<String?> _extractDirectInnertubeHlsUrl(
       if (response.statusCode < 200 || response.statusCode >= 300) continue;
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) continue;
+
+      final playability = decoded['playabilityStatus'];
+      if (playability is Map<String, dynamic>) {
+        final status = playability['status']?.toString().toUpperCase() ?? '';
+        if (status.isNotEmpty && status != 'OK') continue;
+      }
+
       final streamingData = decoded['streamingData'];
       if (streamingData is! Map<String, dynamic>) continue;
+
+      // 1. Check adaptive HD HLS master manifest (video+audio, ideal for ExoPlayer/AVPlayer)
       final hls = streamingData['hlsManifestUrl']?.toString() ?? '';
-      if (hls.isNotEmpty) return hls;
+      if (hls.isNotEmpty && verifiedHls == null) {
+        try {
+          final probe = await client
+              .get(Uri.parse(hls))
+              .timeout(const Duration(seconds: 3));
+          if (probe.statusCode >= 200 &&
+              probe.statusCode < 300 &&
+              probe.body.contains('#EXTM3U')) {
+            verifiedHls = hls;
+          }
+        } catch (_) {}
+      }
+
+      // 2. Check progressive muxed MP4 formats (e.g. itag 18 / 22)
+      final formats = (streamingData['formats'] as List?) ?? const [];
+      for (final raw in formats) {
+        if (raw is! Map<String, dynamic>) continue;
+        final url = raw['url']?.toString() ?? '';
+        if (url.isEmpty) continue;
+        final label =
+            (raw['qualityLabel']?.toString() ?? '360p').toLowerCase();
+        if (muxedStreams.containsKey(label)) continue;
+        try {
+          final probe = await client
+              .get(
+                Uri.parse(url),
+                headers: const {'Range': 'bytes=0-0'},
+              )
+              .timeout(const Duration(seconds: 3));
+          if (probe.statusCode == 200 || probe.statusCode == 206) {
+            muxedStreams[label] = url;
+          }
+        } catch (_) {}
+      }
+
+      if (verifiedHls != null || muxedStreams.isNotEmpty) {
+        break;
+      }
     } catch (_) {}
   }
-  return null;
+
+  return (hlsUrl: verifiedHls, muxedStreams: muxedStreams);
 }
 
 /// Top-level worker isolate helpers so heavy YouTube HTML/JS/cipher parsing
@@ -268,6 +321,33 @@ Future<({String? bestUrl, Map<String, String> streams})>
       final yt = yte.YoutubeExplode();
       final client = http.Client();
       try {
+        final streams = <String, String>{};
+        String? bestMuxedUrl;
+        int bestMuxedHeight = 0;
+
+        // 1. Direct InnerTube HLS (adaptive 720p/1080p video+audio) & progressive muxed MP4
+        final direct = await _extractDirectInnertubeVideoStreams(cleanId, client);
+        if (direct.hlsUrl != null && direct.hlsUrl!.isNotEmpty) {
+          streams['auto'] = direct.hlsUrl!;
+        }
+        for (final entry in direct.muxedStreams.entries) {
+          streams[entry.key] = entry.value;
+          final h = int.tryParse(entry.key.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          if (h >= bestMuxedHeight) {
+            bestMuxedHeight = h;
+            bestMuxedUrl = entry.value;
+          }
+        }
+
+        // Fast return if verified HD HLS or >=720p muxed stream is already ready
+        if (direct.hlsUrl != null && direct.hlsUrl!.isNotEmpty) {
+          return (bestUrl: direct.hlsUrl, streams: streams);
+        }
+        if (bestMuxedUrl != null && bestMuxedHeight >= 720) {
+          return (bestUrl: bestMuxedUrl, streams: streams);
+        }
+
+        // 2. youtube_explode_dart muxed streams across PO-token-free clients
         for (final apiClient in _preferredMuxedClients) {
           try {
             final manifest = await yt.videos.streamsClient.getManifest(
@@ -275,9 +355,9 @@ Future<({String? bestUrl, Map<String, String> streams})>
               ytClients: [apiClient],
               requireWatchPage: false,
             );
-            final streams = <String, String>{};
             for (final s in manifest.muxed) {
-              streams[s.qualityLabel.toLowerCase()] = s.url.toString();
+              final label = s.qualityLabel.toLowerCase();
+              streams[label] = s.url.toString();
             }
             if (manifest.muxed.isNotEmpty) {
               final best = manifest.muxed.withHighestBitrate().url.toString();
@@ -288,13 +368,8 @@ Future<({String? bestUrl, Map<String, String> streams})>
           } catch (_) {}
         }
 
-        // Fallback to HLS master manifest (video+audio) from VISIONOS / IOS_PRODUCER
-        final hlsUrl = await _extractDirectInnertubeHlsUrl(cleanId, client);
-        if (hlsUrl != null && hlsUrl.isNotEmpty) {
-          return (
-            bestUrl: hlsUrl,
-            streams: <String, String>{'auto': hlsUrl},
-          );
+        if (bestMuxedUrl != null && bestMuxedUrl.isNotEmpty) {
+          return (bestUrl: bestMuxedUrl, streams: streams);
         }
 
         return (bestUrl: null, streams: const <String, String>{});

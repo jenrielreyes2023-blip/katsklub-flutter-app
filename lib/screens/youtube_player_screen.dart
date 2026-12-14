@@ -73,6 +73,7 @@ class YouTubePlayerScreen extends StatefulWidget {
     this.author,
     this.thumbnail,
     this.streamUrl,
+    this.initialPosition,
     this.forceWebPlayer = false,
     super.key,
   });
@@ -82,6 +83,7 @@ class YouTubePlayerScreen extends StatefulWidget {
   final String? author;
   final String? thumbnail;
   final String? streamUrl;
+  final Duration? initialPosition;
   final bool forceWebPlayer;
 
   static Route<void> route({
@@ -90,6 +92,7 @@ class YouTubePlayerScreen extends StatefulWidget {
     String? author,
     String? thumbnail,
     String? streamUrl,
+    Duration? initialPosition,
     bool forceWebPlayer = false,
   }) {
     return MaterialPageRoute<void>(
@@ -99,6 +102,7 @@ class YouTubePlayerScreen extends StatefulWidget {
         author: author,
         thumbnail: thumbnail,
         streamUrl: streamUrl,
+        initialPosition: initialPosition,
         forceWebPlayer: forceWebPlayer,
       ),
     );
@@ -126,7 +130,7 @@ class _YouTubePlayerScreenState extends State<YouTubePlayerScreen> {
   void initState() {
     super.initState();
     WakelockPlus.enable().catchError((_) {});
-    _startPlayback();
+    _startPlayback(startAt: widget.initialPosition);
   }
 
   Future<void> _startPlayback({Duration? startAt}) async {

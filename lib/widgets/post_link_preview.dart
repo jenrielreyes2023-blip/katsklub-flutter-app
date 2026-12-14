@@ -3,35 +3,49 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 import '../models/post.dart'; // For LinkPreview
+import '../screens/youtube_player_screen.dart';
 import '../services/global_audio_player_service.dart';
-import '../services/normal_video_playback_session.dart';
+import '../services/youtube_inline_playback_session.dart';
 import '../services/youtube_service.dart';
 import 'loading_skeletons.dart'; // For SkeletonPulse
 
 typedef YouTubeOpenCallback = Future<void> Function({String? streamUrl});
-typedef YouTubeAudioStreamResolver = Future<String?> Function(String videoId);
+typedef YouTubeVideoStreamResolver = Future<String?> Function(String videoId);
+typedef YouTubeFullscreenCallback = Future<void> Function({
+  required String videoId,
+  required String title,
+  required String author,
+  required String thumbnail,
+  String? streamUrl,
+  Duration? initialPosition,
+});
 
-/// Inline YouTube audio playback card for feeds.
+/// Inline native YouTube video playback card for feeds and post details.
 ///
-/// - Tapping Play resolves the stream strictly on-device in a background
-///   Isolate and plays inside the app via [GlobalAudioPlayerService] and
-///   [GlobalAudioMiniPlayer] (no WebView, no external browser).
-/// - Preserves all anti-stutter protections: background Isolate extraction,
-///   5-minute failure cooldown, in-flight request deduplication, 2-hour URL
-///   cache TTL, and 350ms scroll/visibility debounce.
-/// - On extraction failure, displays an inline Error + Retry state on this
-///   card only. WebView is NEVER launched automatically and is only offered
-///   as an explicit last-resort button the user chooses.
+/// - Tap-to-play: resolves a playable muxed MP4 / adaptive HLS video+audio stream
+///   strictly on-device in a background Isolate (`extractYoutubeMuxedStreamsBackground`)
+///   and plays natively inline via `VideoPlayer` coordinated by
+///   [youtubeInlinePlaybackSession] (at most one active video controller at a time).
+/// - Zero scroll lag: no stream extraction or video controller creation while scrolling;
+///   automatically pauses when scrolled off screen.
+/// - Preserves 5-minute failure cooldown, in-flight request deduplication, and 2-hour
+///   URL cache TTL.
+/// - On extraction or playback failure, shows an inline Error overlay with Retry,
+///   explicit opt-in Web Player, and Open in YouTube fallback.
 class YouTubePreviewCard extends StatefulWidget {
   const YouTubePreviewCard({
     required this.preview,
     this.videoId,
     this.author,
     this.onOpenWebFallback,
+    this.onOpenFullscreen,
     this.onTapDown,
     this.streamResolver,
+    this.videoViewBuilder,
     super.key,
   });
 
@@ -40,13 +54,22 @@ class YouTubePreviewCard extends StatefulWidget {
   final String? author;
 
   /// Explicit last-resort WebView callback; only invoked when the user taps
-  /// "Web Player" after an extraction error.
+  /// "Web Player" after an error.
   final YouTubeOpenCallback? onOpenWebFallback;
+
+  /// Optional override when the user taps Fullscreen. Defaults to pushing
+  /// [YouTubePlayerScreen] with the resolved stream URL and current position.
+  final YouTubeFullscreenCallback? onOpenFullscreen;
   final VoidCallback? onTapDown;
 
-  /// Optional resolver override for testing. Defaults to
-  /// [extractYoutubeAudioUrlBackground].
-  final YouTubeAudioStreamResolver? streamResolver;
+  /// Optional resolver override for testing. Defaults to on-device
+  /// [extractYoutubeMuxedStreamsBackground].
+  final YouTubeVideoStreamResolver? streamResolver;
+
+  /// Optional widget builder override for widget tests where platform
+  /// [VideoPlayer] textures are unavailable.
+  @visibleForTesting
+  final Widget Function(VideoPlayerController controller)? videoViewBuilder;
 
   @visibleForTesting
   static void resetCacheForTesting() {
@@ -65,12 +88,17 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
   static final Map<String, Future<String?>> _inFlightResolves = {};
   static const Duration _failureCooldown = Duration(minutes: 5);
   static const Duration _streamCacheTtl = Duration(hours: 2);
-  static const Duration _scrollDebounceDelay = Duration(milliseconds: 350);
+  static const Duration _controlsAutoHideDelay = Duration(seconds: 3);
 
-  Timer? _visibilityDebounceTimer;
-  bool _isSettledVisible = false;
+  late final String _cardKey =
+      'yt_inline_${_effectiveVideoId}_${identityHashCode(this)}';
+
   bool _isLoadingStream = false;
+  bool _showControls = true;
+  bool _wasActiveCard = false;
+  bool _isOpeningFullscreen = false;
   String? _errorMessage;
+  Timer? _controlsHideTimer;
 
   String get _effectiveVideoId {
     final direct = widget.videoId?.trim() ?? '';
@@ -82,8 +110,6 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
     return match?.group(1) ?? '';
   }
 
-  String get _trackId => 'yt_$_effectiveVideoId';
-
   String get _displayTitle {
     final title = widget.preview.title.trim();
     if (title.isNotEmpty &&
@@ -91,7 +117,7 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
         title.toLowerCase() != 'youtube') {
       return title;
     }
-    return 'YouTube Audio';
+    return 'YouTube Video';
   }
 
   String get _displayArtist {
@@ -113,10 +139,53 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _wasActiveCard = youtubeInlinePlaybackSession.isActiveCard(_cardKey);
+    youtubeInlinePlaybackSession.addListener(_handleSessionChanged);
+  }
+
+  @override
   void dispose() {
-    _visibilityDebounceTimer?.cancel();
-    _visibilityDebounceTimer = null;
+    _controlsHideTimer?.cancel();
+    _controlsHideTimer = null;
+    youtubeInlinePlaybackSession.removeListener(_handleSessionChanged);
+    if (!_isOpeningFullscreen &&
+        youtubeInlinePlaybackSession.isActiveCard(_cardKey)) {
+      unawaited(youtubeInlinePlaybackSession.clearIfCard(_cardKey));
+    }
     super.dispose();
+  }
+
+  void _handleSessionChanged() {
+    if (!mounted) return;
+    final isNowActive = youtubeInlinePlaybackSession.isActiveCard(_cardKey);
+    if (isNowActive || _wasActiveCard) {
+      _wasActiveCard = isNowActive;
+      if (!isNowActive) {
+        _controlsHideTimer?.cancel();
+        _showControls = true;
+      } else if (!youtubeInlinePlaybackSession.isPlaying) {
+        _controlsHideTimer?.cancel();
+        _showControls = true;
+      }
+      setState(() {});
+    }
+  }
+
+  void _scheduleControlsAutoHide() {
+    _controlsHideTimer?.cancel();
+    if (!youtubeInlinePlaybackSession.isActiveCard(_cardKey) ||
+        !youtubeInlinePlaybackSession.isPlaying) {
+      return;
+    }
+    _controlsHideTimer = Timer(_controlsAutoHideDelay, () {
+      if (!mounted) return;
+      if (youtubeInlinePlaybackSession.isActiveCard(_cardKey) &&
+          youtubeInlinePlaybackSession.isPlaying) {
+        setState(() => _showControls = false);
+      }
+    });
   }
 
   static bool _isInFailureCooldown(String videoId) {
@@ -140,29 +209,24 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
     return null;
   }
 
+  static Future<String?> _defaultVideoStreamResolver(String videoId) async {
+    final res = await extractYoutubeMuxedStreamsBackground(
+      videoId,
+      timeout: const Duration(seconds: 10),
+    );
+    return res.bestUrl;
+  }
+
   void _handleVisibilityChanged(VisibilityInfo info) {
-    final isVisible = info.visibleFraction >= 0.6;
-    final isHidden = info.visibleFraction <= 0.05;
-
-    if (isHidden) {
-      _visibilityDebounceTimer?.cancel();
-      _visibilityDebounceTimer = null;
-      _isSettledVisible = false;
-      return;
-    }
-
-    if (isVisible && !_isSettledVisible) {
-      // Scroll debounce (350ms): ensures fast scrolling past YouTube posts
-      // never triggers extraction or UI churn.
-      _visibilityDebounceTimer?.cancel();
-      _visibilityDebounceTimer = Timer(_scrollDebounceDelay, () {
-        if (!mounted) return;
-        _isSettledVisible = true;
-      });
+    if (info.visibleFraction <= 0.15) {
+      if (youtubeInlinePlaybackSession.isActiveCard(_cardKey) &&
+          youtubeInlinePlaybackSession.isPlaying) {
+        unawaited(youtubeInlinePlaybackSession.pauseIfCard(_cardKey));
+      }
     }
   }
 
-  Future<String?> _resolveAudioStream(
+  Future<String?> _resolveVideoStream(
     String videoId, {
     bool forceRefresh = false,
   }) async {
@@ -180,7 +244,7 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
     final existing = _inFlightResolves[videoId];
     if (existing != null) return existing;
 
-    final resolver = widget.streamResolver ?? extractYoutubeAudioUrlBackground;
+    final resolver = widget.streamResolver ?? _defaultVideoStreamResolver;
     final future = resolver(videoId);
     _inFlightResolves[videoId] = future;
     try {
@@ -223,33 +287,30 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
       return;
     }
 
-    final player = _readAudioPlayer();
-
-    // If this video is already loaded in the global audio player, toggle play/pause.
-    if (!forceRetry && player.currentTrack?.id == _trackId) {
+    // If this card already owns the initialized inline video player, toggle play/pause
+    if (!forceRetry &&
+        youtubeInlinePlaybackSession.isActiveCard(_cardKey) &&
+        youtubeInlinePlaybackSession.isInitialized) {
       if (_errorMessage != null && mounted) {
         setState(() => _errorMessage = null);
       }
-      try {
-        await player.togglePlaying();
-      } catch (_) {
-        if (mounted) {
-          setState(() {
-            _errorMessage = 'Playback error. Tap retry to reload.';
-          });
-        }
+      await youtubeInlinePlaybackSession.togglePlayPause(
+        audioPlayer: _readAudioPlayer(),
+      );
+      if (mounted) {
+        setState(() => _showControls = true);
+        _scheduleControlsAutoHide();
       }
       return;
     }
 
     if (_isLoadingStream) return;
 
-    // Respect failure cooldown on non-explicit retries so repeated taps on a
-    // known-failing video don't hammer extraction without an explicit Retry.
+    // Respect failure cooldown on non-explicit retries
     if (!forceRetry && _isInFailureCooldown(videoId)) {
       if (mounted) {
         setState(() {
-          _errorMessage = 'Could not load audio stream.';
+          _errorMessage = 'Could not load video stream.';
         });
       }
       return;
@@ -263,92 +324,125 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
     }
 
     final wasCached = !forceRetry && _getValidCachedStream(videoId) != null;
-    String? audioUrl = await _resolveAudioStream(
+    String? videoUrl = await _resolveVideoStream(
       videoId,
       forceRefresh: forceRetry,
     );
 
-    if (audioUrl == null || audioUrl.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _isLoadingStream = false;
-          _errorMessage = 'Could not load audio stream.';
-        });
-      }
+    if (!mounted) return;
+
+    if (videoUrl == null || videoUrl.isEmpty) {
+      setState(() {
+        _isLoadingStream = false;
+        _errorMessage = 'Could not load video stream.';
+      });
       return;
     }
 
-    // Pause any active feed video before starting inline YouTube audio
-    if (normalVideoPlaybackSession.isPlaying) {
-      normalVideoPlaybackSession.pause();
-    }
+    final audioPlayer = _readAudioPlayer();
+    var started = await youtubeInlinePlaybackSession.playStream(
+      cardKey: _cardKey,
+      videoId: videoId,
+      streamUrl: videoUrl,
+      audioPlayer: audioPlayer,
+    );
 
-    final started = await _startAudioPlayback(player, audioUrl);
-    if (!started && wasCached) {
+    if (!started && wasCached && mounted) {
       // Cached googlevideo URL may have expired; evict and re-extract once
-      audioUrl = await _resolveAudioStream(videoId, forceRefresh: true);
-      if (audioUrl != null && audioUrl.isNotEmpty) {
-        final retried = await _startAudioPlayback(player, audioUrl);
-        if (retried) {
-          if (mounted) {
-            setState(() {
-              _isLoadingStream = false;
-              _errorMessage = null;
-            });
-          }
-          return;
-        }
+      videoUrl = await _resolveVideoStream(videoId, forceRefresh: true);
+      if (!mounted) return;
+      if (videoUrl != null && videoUrl.isNotEmpty) {
+        started = await youtubeInlinePlaybackSession.playStream(
+          cardKey: _cardKey,
+          videoId: videoId,
+          streamUrl: videoUrl,
+          audioPlayer: audioPlayer,
+        );
       }
     }
+
+    if (!mounted) return;
 
     if (!started) {
       _streamCache.remove(videoId);
       _failedCache[videoId] = DateTime.now();
-      if (mounted) {
-        setState(() {
-          _isLoadingStream = false;
-          _errorMessage = 'Could not play audio stream.';
-        });
-      }
+      setState(() {
+        _isLoadingStream = false;
+        _errorMessage = 'Could not play video stream.';
+      });
       return;
     }
 
-    if (mounted) {
-      setState(() {
-        _isLoadingStream = false;
-        _errorMessage = null;
-      });
-    }
+    setState(() {
+      _isLoadingStream = false;
+      _errorMessage = null;
+      _showControls = true;
+    });
+    _scheduleControlsAutoHide();
   }
 
-  Future<bool> _startAudioPlayback(
-    GlobalAudioPlayerService player,
-    String audioUrl,
-  ) async {
-    try {
-      final item = GlobalAudioQueueItem(
-        id: _trackId,
-        src: audioUrl,
-        title: _displayTitle,
-        artist: _displayArtist,
-        artworkUrl: _artworkUrl,
-        source: 'youtube',
-      );
-      await player.setPlaylist(
-        [item],
-        startIndex: 0,
-        autoPlay: true,
-      );
-      return true;
-    } catch (_) {
-      return false;
+  void _handleVideoSurfaceTap() {
+    widget.onTapDown?.call();
+    if (!youtubeInlinePlaybackSession.isActiveCard(_cardKey) ||
+        !youtubeInlinePlaybackSession.isInitialized) {
+      unawaited(_handlePlayTap());
+      return;
+    }
+    setState(() => _showControls = !_showControls);
+    if (_showControls) {
+      _scheduleControlsAutoHide();
+    } else {
+      _controlsHideTimer?.cancel();
     }
   }
 
   Future<void> _handleStopTap() async {
-    final player = _readAudioPlayer();
-    if (player.currentTrack?.id == _trackId) {
-      await player.clearPlayer();
+    widget.onTapDown?.call();
+    _controlsHideTimer?.cancel();
+    await youtubeInlinePlaybackSession.clearIfCard(_cardKey);
+  }
+
+  Future<void> _handleFullscreenTap() async {
+    widget.onTapDown?.call();
+    final videoId = _effectiveVideoId;
+    if (videoId.isEmpty) return;
+
+    final isThisActive = youtubeInlinePlaybackSession.isActiveCard(_cardKey);
+    final currentPos =
+        isThisActive ? youtubeInlinePlaybackSession.position : Duration.zero;
+    final currentUrl =
+        isThisActive ? youtubeInlinePlaybackSession.activeStreamUrl : null;
+
+    _isOpeningFullscreen = true;
+    _controlsHideTimer?.cancel();
+    if (isThisActive) {
+      await youtubeInlinePlaybackSession.pauseIfCard(_cardKey);
+    }
+
+    try {
+      if (widget.onOpenFullscreen != null) {
+        await widget.onOpenFullscreen!(
+          videoId: videoId,
+          title: _displayTitle,
+          author: _displayArtist,
+          thumbnail: _artworkUrl,
+          streamUrl: currentUrl,
+          initialPosition: currentPos,
+        );
+      } else if (mounted) {
+        await Navigator.of(context).push(
+          YouTubePlayerScreen.route(
+            videoId: videoId,
+            title: _displayTitle,
+            author: _displayArtist,
+            thumbnail: _artworkUrl,
+            streamUrl: currentUrl,
+            initialPosition: currentPos,
+          ),
+        );
+      }
+    } finally {
+      _isOpeningFullscreen = false;
     }
   }
 
@@ -356,11 +450,23 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
     widget.onTapDown?.call();
     final callback = widget.onOpenWebFallback;
     if (callback == null) return;
-    final player = _readAudioPlayer();
-    if (player.currentTrack?.id == _trackId && player.playing) {
-      await player.setPlaying(false);
+    if (youtubeInlinePlaybackSession.isActiveCard(_cardKey)) {
+      await youtubeInlinePlaybackSession.pauseIfCard(_cardKey);
     }
     await callback(streamUrl: null);
+  }
+
+  Future<void> _handleOpenExternalYouTube() async {
+    widget.onTapDown?.call();
+    final videoId = _effectiveVideoId;
+    if (videoId.isEmpty) return;
+    if (youtubeInlinePlaybackSession.isActiveCard(_cardKey)) {
+      await youtubeInlinePlaybackSession.pauseIfCard(_cardKey);
+    }
+    final uri = Uri.parse('https://www.youtube.com/watch?v=$videoId');
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
   }
 
   @override
@@ -372,39 +478,48 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
         title.toLowerCase() != 'youtube';
     final videoId = _effectiveVideoId;
 
-    return VisibilityDetector(
-      key: ValueKey('yt-feed-$videoId-${widget.preview.url.hashCode}'),
-      onVisibilityChanged: _handleVisibilityChanged,
-      child: Selector<GlobalAudioPlayerService,
-          ({bool isActive, bool playing, bool isBuffering})>(
-        selector: (_, player) {
-          final isActive =
-              videoId.isNotEmpty && player.currentTrack?.id == _trackId;
-          return (
-            isActive: isActive,
-            playing: isActive && player.playing,
-            isBuffering: isActive && player.isBuffering,
-          );
-        },
-        builder: (context, playback, _) {
-          final isActive = playback.isActive;
-          final isPlaying = playback.playing;
-          final isBusy = _isLoadingStream || (isActive && playback.isBuffering);
-          final hasError = !isBusy && !isActive && _errorMessage != null;
+    final session = youtubeInlinePlaybackSession;
+    final isActive = session.isActiveCard(_cardKey);
+    final controller = isActive ? session.controller : null;
+    final isInitialized = isActive && session.isInitialized && controller != null;
+    final isPlaying = isInitialized && session.isPlaying;
+    final isBusy =
+        _isLoadingStream || (isActive && (session.isInitializing || session.isBuffering));
+    final hasError = !isBusy && !isInitialized && _errorMessage != null;
+    final controlsVisible = !isInitialized || !isPlaying || _showControls;
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => widget.onTapDown?.call(),
-                onTap: hasError ? null : () => _handlePlayTap(),
-                child: AspectRatio(
-                  aspectRatio: 16 / 9,
+    return VisibilityDetector(
+      key: ValueKey('yt-feed-$videoId-${widget.preview.url.hashCode}-$_cardKey'),
+      onVisibilityChanged: _handleVisibilityChanged,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (_) => widget.onTapDown?.call(),
+            onTap: hasError
+                ? null
+                : (isInitialized ? _handleVideoSurfaceTap : () => _handlePlayTap()),
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: ClipRect(
+                child: ColoredBox(
+                  color: Colors.black,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (imageUrl.isNotEmpty)
+                      if (isInitialized)
+                        Center(
+                          child: AspectRatio(
+                            aspectRatio: controller.value.aspectRatio > 0
+                                ? controller.value.aspectRatio
+                                : 16 / 9,
+                            child: widget.videoViewBuilder != null
+                                ? widget.videoViewBuilder!(controller)
+                                : VideoPlayer(controller),
+                          ),
+                        )
+                      else if (imageUrl.isNotEmpty)
                         CachedNetworkImage(
                           imageUrl: imageUrl,
                           fit: BoxFit.cover,
@@ -418,116 +533,120 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                         )
                       else
                         _fallback(),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: hasError
-                                ? [
-                                    Colors.black.withValues(alpha: 0.72),
-                                    Colors.black.withValues(alpha: 0.82),
-                                  ]
-                                : isActive
-                                    ? [
-                                        Colors.black.withValues(alpha: 0.25),
-                                        Colors.black.withValues(alpha: 0.20),
-                                        Colors.black.withValues(alpha: 0.72),
-                                      ]
-                                    : [
-                                        Colors.black.withValues(alpha: 0.18),
-                                        Colors.black.withValues(alpha: 0.28),
-                                      ],
+
+                      // Gradient scrim when showing thumbnail, error, or controls
+                      if (!isInitialized || hasError || controlsVisible)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: hasError
+                                  ? [
+                                      Colors.black.withValues(alpha: 0.72),
+                                      Colors.black.withValues(alpha: 0.84),
+                                    ]
+                                  : isInitialized
+                                      ? [
+                                          Colors.black.withValues(alpha: 0.42),
+                                          Colors.transparent,
+                                          Colors.black.withValues(alpha: 0.72),
+                                        ]
+                                      : [
+                                          Colors.black.withValues(alpha: 0.18),
+                                          Colors.black.withValues(alpha: 0.30),
+                                        ],
+                            ),
                           ),
                         ),
-                      ),
+
+                      // Center status / Play-Pause control
                       if (hasError)
                         _buildErrorOverlay()
                       else if (isBusy)
                         _buildLoadingOverlay()
-                      else
+                      else if (controlsVisible)
                         Center(
-                          child: Container(
-                            width: 68,
-                            height: 68,
-                            decoration: BoxDecoration(
-                              color: isPlaying
-                                  ? const Color(0xCCDC2626)
-                                  : Colors.black.withValues(alpha: 0.60),
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.25),
-                                width: 1.2,
-                              ),
-                            ),
-                            child: Icon(
-                              isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              color: Colors.white,
-                              size: 40,
-                            ),
-                          ),
-                        ),
-                      // Top-left status badge
-                      Positioned(
-                        left: 12,
-                        top: 12,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isActive
-                                ? const Color(0xE616A34A)
-                                : const Color(0xCCDC2626),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              width: 0.8,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isPlaying
-                                    ? Icons.graphic_eq_rounded
-                                    : isActive
-                                        ? Icons.pause_rounded
-                                        : Icons.play_arrow_rounded,
-                                color: Colors.white,
-                                size: 13,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                isPlaying
-                                    ? 'Playing Audio'
-                                    : isActive
-                                        ? 'Paused'
-                                        : 'YouTube',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11.sp,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.2,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _handlePlayTap(),
+                            child: Container(
+                              key: const Key('yt_inline_play_pause_btn'),
+                              width: 60,
+                              height: 60,
+                              decoration: BoxDecoration(
+                                color: isPlaying
+                                    ? Colors.black.withValues(alpha: 0.56)
+                                    : const Color(0xCCDC2626),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.28),
+                                  width: 1.2,
                                 ),
                               ),
-                            ],
+                              child: Icon(
+                                isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 36,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                      // Top-right Stop button when active
-                      if (isActive)
+
+                      // Top-left YouTube badge
+                      if (controlsVisible && !hasError)
+                        Positioned(
+                          left: 12,
+                          top: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xCCDC2626),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.2),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: Colors.white,
+                                  size: 13,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'YouTube',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11.sp,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                      // Top-right Close/Stop button when inline video is active & controls visible
+                      if (isInitialized && controlsVisible)
                         Positioned(
                           right: 12,
-                          top: 12,
+                          top: 10,
                           child: Material(
                             color: Colors.black.withValues(alpha: 0.62),
                             shape: const CircleBorder(),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
+                              key: const Key('yt_inline_close_btn'),
                               onTap: _handleStopTap,
                               child: const Padding(
                                 padding: EdgeInsets.all(6),
@@ -540,35 +659,45 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                             ),
                           ),
                         ),
-                      // Bottom inline progress & seek bar (only built while active)
-                      if (isActive)
-                        const Positioned(
-                          left: 12,
-                          right: 12,
-                          bottom: 10,
-                          child: _InlineAudioProgressBar(),
+
+                      // Bottom inline video controls (seek bar + mute + fullscreen)
+                      if (isInitialized && controlsVisible)
+                        Positioned(
+                          left: 8,
+                          right: 8,
+                          bottom: 6,
+                          child: _InlineVideoControlsBar(
+                            controller: controller,
+                            isMuted: session.isMuted,
+                            onInteraction: _scheduleControlsAutoHide,
+                            onToggleMute: () {
+                              unawaited(session.toggleMute());
+                              _scheduleControlsAutoHide();
+                            },
+                            onFullscreen: _handleFullscreenTap,
+                          ),
                         ),
                     ],
                   ),
                 ),
               ),
-              if (hasDisplayableTitle)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurface,
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+            ),
+          ),
+          if (hasDisplayableTitle)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurface,
+                  fontSize: 14.sp,
+                  fontWeight: FontWeight.w700,
                 ),
-            ],
-          );
-        },
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -597,7 +726,7 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
             ),
             const SizedBox(width: 10),
             Text(
-              'Loading audio...',
+              'Loading video...',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 12.sp,
@@ -613,28 +742,28 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
   Widget _buildErrorOverlay() {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(
               Icons.error_outline_rounded,
               color: Colors.white,
-              size: 30,
+              size: 28,
             ),
             const SizedBox(height: 6),
             Text(
-              _errorMessage ?? 'Could not load audio stream.',
+              _errorMessage ?? 'Could not load video stream.',
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 12.5.sp,
+                fontSize: 12.sp,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -642,19 +771,19 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
               children: [
                 ElevatedButton.icon(
                   onPressed: () => _handlePlayTap(forceRetry: true),
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  icon: const Icon(Icons.refresh_rounded, size: 15),
                   label: const Text('Retry'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFDC2626),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+                      horizontal: 12,
+                      vertical: 6,
                     ),
-                    minimumSize: const Size(0, 34),
+                    minimumSize: const Size(0, 32),
                     shape: const StadiumBorder(),
                     textStyle: TextStyle(
-                      fontSize: 12.sp,
+                      fontSize: 11.5.sp,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -662,7 +791,7 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                 if (widget.onOpenWebFallback != null)
                   OutlinedButton.icon(
                     onPressed: _handleWebFallbackTap,
-                    icon: const Icon(Icons.open_in_browser_rounded, size: 15),
+                    icon: const Icon(Icons.open_in_browser_rounded, size: 14),
                     label: const Text('Web Player'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: Colors.white,
@@ -670,17 +799,38 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                         color: Colors.white.withValues(alpha: 0.45),
                       ),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                        horizontal: 11,
+                        vertical: 6,
                       ),
-                      minimumSize: const Size(0, 34),
+                      minimumSize: const Size(0, 32),
                       shape: const StadiumBorder(),
                       textStyle: TextStyle(
-                        fontSize: 12.sp,
+                        fontSize: 11.5.sp,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
+                OutlinedButton.icon(
+                  onPressed: _handleOpenExternalYouTube,
+                  icon: const Icon(Icons.play_circle_outline_rounded, size: 14),
+                  label: const Text('YouTube'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.45),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    minimumSize: const Size(0, 32),
+                    shape: const StadiumBorder(),
+                    textStyle: TextStyle(
+                      fontSize: 11.5.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               ],
             ),
           ],
@@ -703,17 +853,29 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
   }
 }
 
-/// Lightweight progress bar mounted ONLY for the currently active YouTube card
-/// so non-playing feed cards incur zero rebuilds during audio playback ticks.
-class _InlineAudioProgressBar extends StatefulWidget {
-  const _InlineAudioProgressBar();
+/// Lightweight inline video seek + mute + fullscreen bar mounted ONLY while this
+/// card's native `VideoPlayer` is active and controls are visible.
+class _InlineVideoControlsBar extends StatefulWidget {
+  const _InlineVideoControlsBar({
+    required this.controller,
+    required this.isMuted,
+    required this.onInteraction,
+    required this.onToggleMute,
+    required this.onFullscreen,
+  });
+
+  final VideoPlayerController controller;
+  final bool isMuted;
+  final VoidCallback onInteraction;
+  final VoidCallback onToggleMute;
+  final VoidCallback onFullscreen;
 
   @override
-  State<_InlineAudioProgressBar> createState() =>
-      _InlineAudioProgressBarState();
+  State<_InlineVideoControlsBar> createState() =>
+      _InlineVideoControlsBarState();
 }
 
-class _InlineAudioProgressBarState extends State<_InlineAudioProgressBar> {
+class _InlineVideoControlsBarState extends State<_InlineVideoControlsBar> {
   double? _dragValue;
 
   static String _formatDuration(Duration d) {
@@ -731,87 +893,112 @@ class _InlineAudioProgressBarState extends State<_InlineAudioProgressBar> {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.read<GlobalAudioPlayerService>();
-    return Selector<GlobalAudioPlayerService, Duration>(
-      selector: (_, p) => p.duration,
-      builder: (context, duration, _) {
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: widget.controller,
+      builder: (context, value, _) {
+        final duration = value.duration;
+        final position = value.position;
         final durationMs = duration.inMilliseconds;
-        return ValueListenableBuilder<Duration>(
-          valueListenable: player.positionNotifier,
-          builder: (context, position, _) {
-            final progress = durationMs <= 0
-                ? 0.0
-                : (position.inMilliseconds / durationMs)
-                    .clamp(0.0, 1.0)
-                    .toDouble();
-            final sliderValue = (_dragValue ?? progress).clamp(0.0, 1.0);
-            final displayPosition = _dragValue != null && durationMs > 0
-                ? Duration(milliseconds: (durationMs * _dragValue!).round())
-                : position;
+        final progress = durationMs <= 0
+            ? 0.0
+            : (position.inMilliseconds / durationMs).clamp(0.0, 1.0).toDouble();
+        final sliderValue = (_dragValue ?? progress).clamp(0.0, 1.0);
+        final displayPosition = _dragValue != null && durationMs > 0
+            ? Duration(milliseconds: (durationMs * _dragValue!).round())
+            : position;
 
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {}, // Consume taps so seeking doesn't toggle card play/pause
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 6,
-                      ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 12,
-                      ),
-                      activeTrackColor: const Color(0xFFEF4444),
-                      inactiveTrackColor: Colors.white.withValues(alpha: 0.32),
-                      thumbColor: Colors.white,
-                    ),
-                    child: Slider(
-                      value: sliderValue,
-                      onChangeStart: durationMs > 0
-                          ? (value) => setState(() => _dragValue = value)
-                          : null,
-                      onChanged: durationMs > 0
-                          ? (value) => setState(() => _dragValue = value)
-                          : null,
-                      onChangeEnd: durationMs > 0
-                          ? (value) {
-                              setState(() => _dragValue = null);
-                              final target = Duration(
-                                milliseconds: (durationMs * value).round(),
-                              );
-                              unawaited(player.seek(target));
-                            }
-                          : null,
-                    ),
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {}, // Consume taps so bar interactions don't hide controls
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 2.8,
+                  thumbShape: const RoundSliderThumbShape(
+                    enabledThumbRadius: 5.5,
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        _formatDuration(displayPosition),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        durationMs > 0 ? _formatDuration(duration) : '--:--',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.85),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 11,
                   ),
-                ],
+                  activeTrackColor: const Color(0xFFEF4444),
+                  inactiveTrackColor: Colors.white.withValues(alpha: 0.32),
+                  thumbColor: Colors.white,
+                ),
+                child: Slider(
+                  value: sliderValue,
+                  onChangeStart: durationMs > 0
+                      ? (v) {
+                          widget.onInteraction();
+                          setState(() => _dragValue = v);
+                        }
+                      : null,
+                  onChanged: durationMs > 0
+                      ? (v) {
+                          widget.onInteraction();
+                          setState(() => _dragValue = v);
+                        }
+                      : null,
+                  onChangeEnd: durationMs > 0
+                      ? (v) {
+                          setState(() => _dragValue = null);
+                          final target = Duration(
+                            milliseconds: (durationMs * v).round(),
+                          );
+                          unawaited(youtubeInlinePlaybackSession.seekTo(target));
+                          widget.onInteraction();
+                        }
+                      : null,
+                ),
               ),
-            );
-          },
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  children: [
+                    Text(
+                      '${_formatDuration(displayPosition)} / ${durationMs > 0 ? _formatDuration(duration) : '--:--'}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    InkWell(
+                      key: const Key('yt_inline_mute_btn'),
+                      onTap: widget.onToggleMute,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          widget.isMuted
+                              ? Icons.volume_off_rounded
+                              : Icons.volume_up_rounded,
+                          color: Colors.white,
+                          size: 19,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    InkWell(
+                      key: const Key('yt_inline_fullscreen_btn'),
+                      onTap: widget.onFullscreen,
+                      borderRadius: BorderRadius.circular(999),
+                      child: const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: Icon(
+                          Icons.fullscreen_rounded,
+                          color: Colors.white,
+                          size: 21,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
