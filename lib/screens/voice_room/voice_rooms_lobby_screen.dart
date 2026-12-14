@@ -273,11 +273,11 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                   ),
                   scrollCacheExtent: ScrollCacheExtent.pixels(600),
                   slivers: [
-                    // 1. Promo / Ads Banner between Top Header and Subheader (scrolls off)
+                    // 1. Compact Promo / Ads Banner between Top Header and Subheader (scrolls off)
                     if (!_isSearchOpen)
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: EdgeInsets.fromLTRB(14.w, 6.h, 14.w, 6.h),
+                          padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 4.h),
                           child: _buildPromoBanner(),
                         ),
                       ),
@@ -286,7 +286,7 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                     SliverPersistentHeader(
                       pinned: true,
                       delegate: _StickySubHeaderDelegate(
-                        height: 46.h,
+                        height: 36.h,
                         selectedTab: _selectedSubTab,
                         onSelect: (tab) {
                           HapticFeedback.selectionClick();
@@ -349,21 +349,21 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
   Widget _buildTopHeaderBar() {
     if (_isSearchOpen) {
       return Padding(
-        padding: EdgeInsets.fromLTRB(10.w, 8.h, 14.w, 8.h),
+        padding: EdgeInsets.fromLTRB(10.w, 6.h, 14.w, 6.h),
         child: Row(
           children: [
             Expanded(
               child: Container(
-                height: 36.h,
+                height: 32.h,
                 decoration: BoxDecoration(
                   color: const Color(0xFFF3F6F9),
-                  borderRadius: BorderRadius.circular(18.r),
+                  borderRadius: BorderRadius.circular(16.r),
                 ),
-                padding: EdgeInsets.symmetric(horizontal: 12.w),
+                padding: EdgeInsets.symmetric(horizontal: 10.w),
                 child: Row(
                   children: [
-                    Icon(Icons.search_rounded, color: _mutedGray, size: 18.r),
-                    SizedBox(width: 7.w),
+                    Icon(Icons.search_rounded, color: _mutedGray, size: 15.r),
+                    SizedBox(width: 6.w),
                     Expanded(
                       child: TextField(
                         controller: _searchController,
@@ -372,14 +372,14 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: _darkText,
-                          fontSize: 13.sp,
+                          fontSize: 11.sp,
                         ),
                         decoration: InputDecoration(
                           hintText: 'Search room title, host, or ID',
                           hintStyle: TextStyle(
                             fontFamily: 'SF Pro Rounded',
                             color: const Color(0xFFA7AEBC),
-                            fontSize: 12.5.sp,
+                            fontSize: 11.sp,
                           ),
                           isDense: true,
                           border: InputBorder.none,
@@ -396,7 +396,7 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                         child: Icon(
                           Icons.cancel_rounded,
                           color: const Color(0xFFC3C9D4),
-                          size: 16.r,
+                          size: 14.r,
                         ),
                       ),
                   ],
@@ -408,13 +408,13 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
               behavior: HitTestBehavior.opaque,
               onTap: () => _toggleSearch(false),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 6.h),
+                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 5.h),
                 child: Text(
                   'Cancel',
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: _cyanDeep,
-                    fontSize: 13.sp,
+                    fontSize: 11.sp,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -426,9 +426,9 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
     }
 
     return SizedBox(
-      height: 48.h,
+      height: 40.h,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(6.w, 4.h, 14.w, 4.h),
+        padding: EdgeInsets.fromLTRB(6.w, 2.h, 14.w, 2.h),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -437,11 +437,11 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
               behavior: HitTestBehavior.opaque,
               onTap: () => Navigator.of(context).pop(),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 8.h),
+                padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 6.h),
                 child: Icon(
                   Icons.arrow_back_ios_new_rounded,
                   color: _darkText,
-                  size: 17.r,
+                  size: 15.5.r,
                 ),
               ),
             ),
@@ -453,9 +453,9 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                   ListView.separated(
                     scrollDirection: Axis.horizontal,
                     physics: const BouncingScrollPhysics(),
-                    padding: EdgeInsets.only(left: 2.w, right: 20.w),
+                    padding: EdgeInsets.only(left: 2.w, right: 18.w),
                     itemCount: _categories.length,
-                    separatorBuilder: (_, __) => SizedBox(width: 16.w),
+                    separatorBuilder: (_, __) => SizedBox(width: 13.w),
                     itemBuilder: (context, index) {
                       final cat = _categories[index];
                       final isSelected = cat == _selectedCategory;
@@ -472,10 +472,10 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                             style: TextStyle(
                               fontFamily: 'SF Pro Rounded',
                               color: isSelected ? _darkText : _mutedGray,
-                              fontSize: isSelected ? 20.sp : 14.5.sp,
+                              fontSize: isSelected ? 15.5.sp : 11.5.sp,
                               fontWeight:
                                   isSelected ? FontWeight.w800 : FontWeight.w600,
-                              letterSpacing: isSelected ? -0.4 : -0.1,
+                              letterSpacing: isSelected ? -0.3 : -0.1,
                               height: 1.1,
                             ),
                             child: Text(cat),
@@ -489,7 +489,7 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                     right: 0,
                     top: 0,
                     bottom: 0,
-                    width: 22.w,
+                    width: 20.w,
                     child: IgnorePointer(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -516,23 +516,23 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
               behavior: HitTestBehavior.opaque,
               onTap: () => _toggleSearch(true),
               child: Padding(
-                padding: EdgeInsets.all(6.r),
+                padding: EdgeInsets.all(5.r),
                 child: Icon(
                   Icons.search_rounded,
                   color: _darkText,
-                  size: 22.r,
+                  size: 18.r,
                 ),
               ),
             ),
 
-            SizedBox(width: 6.w),
+            SizedBox(width: 5.w),
 
-            // Cyan Circular '+' Create Room Button
+            // Compact Cyan Circular '+' Create Room Button
             GestureDetector(
               onTap: _navigateToCreateRoom,
               child: Container(
-                width: 28.r,
-                height: 28.r,
+                width: 23.r,
+                height: 23.r,
                 decoration: const BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: LinearGradient(
@@ -543,8 +543,8 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                   boxShadow: [
                     BoxShadow(
                       color: Color(0x401DBBFF),
-                      blurRadius: 6,
-                      offset: Offset(0, 2),
+                      blurRadius: 5,
+                      offset: Offset(0, 1.5),
                     ),
                   ],
                 ),
@@ -552,7 +552,7 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                 child: Icon(
                   Icons.add_rounded,
                   color: Colors.white,
-                  size: 20.r,
+                  size: 16.r,
                 ),
               ),
             ),
@@ -562,16 +562,16 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
     );
   }
 
-  /// Airy sky-blue KatsKlub promo / ad banner between Top Header and Sticky Subheader.
+  /// Compact airy sky-blue KatsKlub promo / ad banner between Top Header and Sticky Subheader.
   /// Scrolls away smoothly when swiping down.
   Widget _buildPromoBanner() {
     return GestureDetector(
       onTap: _navigateToCreateRoom,
       child: Container(
-        height: 98.h,
+        height: 78.h,
         width: double.infinity,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16.r),
+          borderRadius: BorderRadius.circular(13.r),
           gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -583,9 +583,9 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF1DBBFF).withValues(alpha: 0.16),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+              color: const Color(0xFF1DBBFF).withValues(alpha: 0.14),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
             ),
           ],
         ),
@@ -593,11 +593,11 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
           children: [
             // Soft decorative cloud bubbles
             Positioned(
-              right: -18.w,
-              top: -22.h,
+              right: -14.w,
+              top: -18.h,
               child: Container(
-                width: 96.r,
-                height: 96.r,
+                width: 76.r,
+                height: 76.r,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: Colors.white.withValues(alpha: 0.25),
@@ -605,11 +605,11 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
               ),
             ),
             Positioned(
-              left: -14.w,
-              bottom: -26.h,
+              left: -12.w,
+              bottom: -22.h,
               child: Container(
-                width: 78.r,
-                height: 78.r,
+                width: 64.r,
+                height: 64.r,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: Colors.white.withValues(alpha: 0.22),
@@ -617,11 +617,11 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
               ),
             ),
             Positioned(
-              right: 14.w,
-              bottom: 12.h,
+              right: 12.w,
+              bottom: 10.h,
               child: Container(
-                width: 52.r,
-                height: 52.r,
+                width: 40.r,
+                height: 40.r,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: LinearGradient(
@@ -634,9 +634,9 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xFFFF7A45).withValues(alpha: 0.35),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
+                      color: const Color(0xFFFF7A45).withValues(alpha: 0.30),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2.5),
                     ),
                   ],
                 ),
@@ -644,22 +644,22 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                 child: Icon(
                   Icons.headphones_rounded,
                   color: Colors.white,
-                  size: 26.r,
+                  size: 20.r,
                 ),
               ),
             ),
 
             // Banner Copy
             Padding(
-              padding: EdgeInsets.fromLTRB(16.w, 12.h, 76.w, 12.h),
+              padding: EdgeInsets.fromLTRB(14.w, 9.h, 64.w, 9.h),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Container(
                     padding: EdgeInsets.symmetric(
-                      horizontal: 8.w,
-                      vertical: 2.5.h,
+                      horizontal: 6.5.w,
+                      vertical: 2.h,
                     ),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
@@ -672,13 +672,13 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                       style: TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         color: Colors.white,
-                        fontSize: 9.sp,
+                        fontSize: 7.5.sp,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 0.4,
+                        letterSpacing: 0.3,
                       ),
                     ),
                   ),
-                  SizedBox(height: 5.h),
+                  SizedBox(height: 4.h),
                   Text(
                     'Host Your Voice Room',
                     maxLines: 1,
@@ -686,13 +686,13 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: const Color(0xFF0B3B5B),
-                      fontSize: 16.sp,
+                      fontSize: 12.5.sp,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
+                      letterSpacing: -0.2,
                       height: 1.15,
                     ),
                   ),
-                  SizedBox(height: 3.h),
+                  SizedBox(height: 2.h),
                   Text(
                     'HD Stereo Music · Gifts · Hangout with Friends',
                     maxLines: 1,
@@ -700,7 +700,7 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: const Color(0xFF1F5D82),
-                      fontSize: 10.5.sp,
+                      fontSize: 9.sp,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -729,13 +729,13 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
 
     return Center(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 32.w, vertical: 36.h),
+        padding: EdgeInsets.symmetric(horizontal: 28.w, vertical: 28.h),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 60.r,
-              height: 60.r,
+              width: 48.r,
+              height: 48.r,
               decoration: const BoxDecoration(
                 color: _iceCyan,
                 shape: BoxShape.circle,
@@ -743,40 +743,40 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
               alignment: Alignment.center,
               child: Icon(
                 Icons.mic_none_rounded,
-                size: 30.r,
+                size: 24.r,
                 color: _cyan,
               ),
             ),
-            SizedBox(height: 12.h),
+            SizedBox(height: 10.h),
             Text(
               title,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: _darkText,
-                fontSize: 14.sp,
+                fontSize: 11.5.sp,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            SizedBox(height: 4.h),
+            SizedBox(height: 3.h),
             Text(
               subtitle,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: _mutedGray,
-                fontSize: 12.sp,
+                fontSize: 10.sp,
               ),
             ),
             if (_selectedSubTab == _LobbySubTab.myRoom ||
                 _searchQuery.trim().isEmpty) ...[
-              SizedBox(height: 14.h),
+              SizedBox(height: 12.h),
               GestureDetector(
                 onTap: _navigateToCreateRoom,
                 child: Container(
                   padding: EdgeInsets.symmetric(
-                    horizontal: 18.w,
-                    vertical: 9.h,
+                    horizontal: 14.w,
+                    vertical: 6.5.h,
                   ),
                   decoration: BoxDecoration(
                     color: _iceCyan,
@@ -787,7 +787,7 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: _cyanDeep,
-                      fontSize: 12.5.sp,
+                      fontSize: 10.5.sp,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -858,7 +858,7 @@ class _StickySubHeaderDelegate extends SliverPersistentHeaderDelegate {
       onTap: () => onSelect(tab),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.h),
+        padding: EdgeInsets.symmetric(horizontal: 11.w, vertical: 4.5.h),
         decoration: BoxDecoration(
           color: isSelected ? const Color(0xFFE9F9FF) : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
@@ -870,7 +870,7 @@ class _StickySubHeaderDelegate extends SliverPersistentHeaderDelegate {
             color: isSelected
                 ? const Color(0xFF12B5F0)
                 : const Color(0xFF7D8594),
-            fontSize: 13.sp,
+            fontSize: 10.5.sp,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
             height: 1.1,
           ),

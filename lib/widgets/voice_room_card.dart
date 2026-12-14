@@ -10,10 +10,10 @@ import '../models/voice_room.dart';
 /// never pays a full-row saveLayer. Images are downscaled on decode, placeholders
 /// are static, and each row is wrapped in a [RepaintBoundary].
 class VoiceRoomCard extends StatelessWidget {
-  static const double _coverRadius = 14;
+  static const double _coverRadius = 11;
 
-  /// Cover square is ~68dp, so 220px covers 3x screens crisply.
-  static const int _coverCacheSize = 220;
+  /// Cover square is ~54dp, so 180px covers 3x screens crisply.
+  static const int _coverCacheSize = 180;
 
   const VoiceRoomCard({
     super.key,
@@ -89,25 +89,25 @@ class VoiceRoomCard extends StatelessWidget {
           splashColor: const Color(0xFF1DBBFF).withValues(alpha: 0.08),
           highlightColor: const Color(0xFFF4F8FA),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 9.h),
+            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 6.5.h),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // 1. Rounded-square room cover (no ClipRRect saveLayer)
+                // 1. Compact rounded-square room cover (no ClipRRect saveLayer)
                 SizedBox(
-                  width: 68.r,
-                  height: 68.r,
+                  width: 54.r,
+                  height: 54.r,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
                       _buildCover(),
                       if (room.isLocked)
                         Positioned(
-                          right: 4.r,
-                          bottom: 4.r,
+                          right: 3.r,
+                          bottom: 3.r,
                           child: Container(
-                            width: 18.r,
-                            height: 18.r,
+                            width: 15.r,
+                            height: 15.r,
                             decoration: BoxDecoration(
                               color: Colors.black.withValues(alpha: 0.62),
                               shape: BoxShape.circle,
@@ -116,7 +116,7 @@ class VoiceRoomCard extends StatelessWidget {
                             child: Icon(
                               Icons.lock_rounded,
                               color: Colors.white,
-                              size: 10.5.r,
+                              size: 9.r,
                             ),
                           ),
                         ),
@@ -124,7 +124,7 @@ class VoiceRoomCard extends StatelessWidget {
                   ),
                 ),
 
-                SizedBox(width: 12.w),
+                SizedBox(width: 10.w),
 
                 // 2. Right column: [Category Pill + Title] & [Signal Count + Vibe Tag]
                 Expanded(
@@ -138,39 +138,39 @@ class VoiceRoomCard extends StatelessWidget {
                         children: [
                           Container(
                             padding: EdgeInsets.symmetric(
-                              horizontal: 6.5.w,
-                              vertical: 2.5.h,
+                              horizontal: 5.5.w,
+                              vertical: 2.h,
                             ),
                             decoration: BoxDecoration(
                               color: badge.bg,
-                              borderRadius: BorderRadius.circular(6.r),
+                              borderRadius: BorderRadius.circular(5.r),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 if (badge.hasShield) ...[
                                   Container(
-                                    width: 12.r,
-                                    height: 12.r,
+                                    width: 10.r,
+                                    height: 10.r,
                                     decoration: BoxDecoration(
                                       color: badge.fg,
-                                      borderRadius: BorderRadius.circular(3.5.r),
+                                      borderRadius: BorderRadius.circular(3.r),
                                     ),
                                     alignment: Alignment.center,
                                     child: Icon(
                                       Icons.star_rounded,
                                       color: Colors.white,
-                                      size: 8.5.r,
+                                      size: 7.r,
                                     ),
                                   ),
-                                  SizedBox(width: 3.5.w),
+                                  SizedBox(width: 3.w),
                                 ],
                                 Text(
                                   categoryLabel,
                                   style: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     color: badge.fg,
-                                    fontSize: 10.5.sp,
+                                    fontSize: 9.sp,
                                     fontWeight: FontWeight.w700,
                                     height: 1.05,
                                   ),
@@ -178,7 +178,7 @@ class VoiceRoomCard extends StatelessWidget {
                               ],
                             ),
                           ),
-                          SizedBox(width: 7.w),
+                          SizedBox(width: 6.w),
                           Expanded(
                             child: Text(
                               room.title,
@@ -187,9 +187,9 @@ class VoiceRoomCard extends StatelessWidget {
                               style: TextStyle(
                                 fontFamily: 'SF Pro Rounded',
                                 color: const Color(0xFF1A1D24),
-                                fontSize: 14.5.sp,
+                                fontSize: 11.5.sp,
                                 fontWeight: FontWeight.w600,
-                                letterSpacing: -0.15,
+                                letterSpacing: -0.1,
                                 height: 1.2,
                               ),
                             ),
@@ -197,43 +197,43 @@ class VoiceRoomCard extends StatelessWidget {
                         ],
                       ),
 
-                      SizedBox(height: 9.h),
+                      SizedBox(height: 6.5.h),
 
                       // Line 2: 3-bar signal icon + active count + cyan vibe tag + host
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           const _MiniSignalBars(),
-                          SizedBox(width: 5.w),
+                          SizedBox(width: 4.w),
                           Text(
                             '$_activeCount',
                             style: TextStyle(
                               fontFamily: 'SF Pro Rounded',
                               color: const Color(0xFF8C93A0),
-                              fontSize: 12.sp,
+                              fontSize: 10.sp,
                               fontWeight: FontWeight.w500,
                               height: 1.0,
                             ),
                           ),
-                          SizedBox(width: 10.w),
+                          SizedBox(width: 8.w),
                           Icon(
                             Icons.local_offer_rounded,
                             color: const Color(0xFF1DBBFF),
-                            size: 11.5.r,
+                            size: 10.r,
                           ),
-                          SizedBox(width: 3.5.w),
+                          SizedBox(width: 3.w),
                           Text(
                             vibeText,
                             style: TextStyle(
                               fontFamily: 'SF Pro Rounded',
                               color: const Color(0xFF19B5EC),
-                              fontSize: 11.5.sp,
+                              fontSize: 9.5.sp,
                               fontWeight: FontWeight.w500,
                               height: 1.0,
                             ),
                           ),
                           if (hostLabel.isNotEmpty) ...[
-                            SizedBox(width: 6.w),
+                            SizedBox(width: 5.w),
                             Expanded(
                               child: Text(
                                 '· $hostLabel',
@@ -242,7 +242,7 @@ class VoiceRoomCard extends StatelessWidget {
                                 style: TextStyle(
                                   fontFamily: 'SF Pro Rounded',
                                   color: const Color(0xFFA0A7B4),
-                                  fontSize: 11.sp,
+                                  fontSize: 9.5.sp,
                                   fontWeight: FontWeight.w400,
                                   height: 1.0,
                                 ),
@@ -315,7 +315,7 @@ class VoiceRoomCard extends StatelessWidget {
       child: Icon(
         Icons.mic_rounded,
         color: const Color(0xFF1DBBFF),
-        size: 26.r,
+        size: 21.r,
       ),
     );
   }
@@ -342,34 +342,34 @@ class _MiniSignalBars extends StatelessWidget {
   Widget build(BuildContext context) {
     const barColor = Color(0xFFC5CCD6);
     return SizedBox(
-      width: 11.w,
-      height: 10.h,
+      width: 9.w,
+      height: 8.h,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Container(
-            width: 2.2.w,
-            height: 4.5.h,
+            width: 1.8.w,
+            height: 3.8.h,
             decoration: BoxDecoration(
               color: barColor,
-              borderRadius: BorderRadius.circular(1.5),
+              borderRadius: BorderRadius.circular(1.2),
             ),
           ),
           Container(
-            width: 2.2.w,
-            height: 8.5.h,
+            width: 1.8.w,
+            height: 7.h,
             decoration: BoxDecoration(
               color: barColor,
-              borderRadius: BorderRadius.circular(1.5),
+              borderRadius: BorderRadius.circular(1.2),
             ),
           ),
           Container(
-            width: 2.2.w,
-            height: 6.2.h,
+            width: 1.8.w,
+            height: 5.h,
             decoration: BoxDecoration(
               color: barColor,
-              borderRadius: BorderRadius.circular(1.5),
+              borderRadius: BorderRadius.circular(1.2),
             ),
           ),
         ],
