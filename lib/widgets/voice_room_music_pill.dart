@@ -78,9 +78,15 @@ class _VoiceRoomMusicPillState extends State<VoiceRoomMusicPill>
     final musicTitle = controller.roomMusicTitle.isNotEmpty
         ? controller.roomMusicTitle
         : (effectiveTrack?.title ?? '');
-    final musicArtwork = controller.roomMusicArtwork.isNotEmpty
+    final rawArtwork = controller.roomMusicArtwork.isNotEmpty
         ? controller.roomMusicArtwork
         : (effectiveTrack?.artworkUrl ?? '');
+    // YouTube 4:3 hqdefault/sddefault thumbnails bake in black top/bottom bars,
+    // making a spinning circular disc look like a rotating square. Use borderless 16:9 mqdefault.
+    final musicArtwork = rawArtwork.replaceFirst(
+      RegExp(r'/(?:hqdefault|sddefault)\.jpg(?=$|\?)', caseSensitive: false),
+      '/mqdefault.jpg',
+    );
     final hasMusic = musicTitle.isNotEmpty;
     final isLoading = controller.isRoomMusicLoading;
 
@@ -111,12 +117,27 @@ class _VoiceRoomMusicPillState extends State<VoiceRoomMusicPill>
       ),
       padding: EdgeInsets.all(1.5.r),
       child: ClipOval(
+        clipBehavior: Clip.antiAlias,
         child: hasMusic && musicArtwork.isNotEmpty
             ? CachedNetworkImage(
                 imageUrl: musicArtwork,
                 width: discSize - 3.r,
                 height: discSize - 3.r,
+                memCacheWidth: 120,
+                memCacheHeight: 120,
                 fit: BoxFit.cover,
+                imageBuilder: (_, imageProvider) => Container(
+                  width: discSize - 3.r,
+                  height: discSize - 3.r,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    image: DecorationImage(
+                      image: imageProvider,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+                placeholder: (_, __) => _buildVinylFallback(discSize - 3.r),
                 errorWidget: (_, __, ___) => _buildVinylFallback(discSize - 3.r),
               )
             : _buildVinylFallback(discSize - 3.r),
