@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../models/user.dart';
 import '../../models/voice_room.dart';
-import '../../services/auth_service.dart';
 import '../../services/feed_service.dart';
 import '../../services/voice_room_controller.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
@@ -634,9 +633,9 @@ class _AddRoomAdminSheetState extends State<_AddRoomAdminSheet> {
   final TextEditingController _searchController = TextEditingController();
   final FeedService _feedService = FeedService();
 
-  int _selectedTab = 0; // 0: In Room, 1: Following
-  List<_AdminCandidate> _followingCandidates = [];
-  bool _loadingFollowing = true;
+  int _selectedTab = 0; // 0: Friends, 1: In Room
+  List<_AdminCandidate> _friendCandidates = [];
+  bool _loadingFriends = true;
 
   List<_AdminCandidate> _searchResults = [];
   bool _isSearching = false;
@@ -647,7 +646,7 @@ class _AddRoomAdminSheetState extends State<_AddRoomAdminSheet> {
   @override
   void initState() {
     super.initState();
-    _loadFollowing();
+    _loadFriends();
   }
 
   @override
@@ -711,35 +710,31 @@ class _AddRoomAdminSheetState extends State<_AddRoomAdminSheet> {
     );
   }
 
-  Future<void> _loadFollowing() async {
-    setState(() => _loadingFollowing = true);
+  Future<void> _loadFriends() async {
+    setState(() => _loadingFriends = true);
     try {
-      final me = await AuthService().getSavedUser();
-      final username = me?.username?.trim() ?? '';
-      if (username.isNotEmpty) {
-        final users = await _feedService.getUserFollowing(username);
-        final hostId = _liveRoom.host.id;
-        final mapped = <_AdminCandidate>[];
-        final seen = <int>{};
-        for (final u in users) {
-          final c = _fromUser(u, hostId);
-          if (c != null && seen.add(c.id)) {
-            mapped.add(c);
-          }
+      final users = await _feedService.loadFriends();
+      final hostId = _liveRoom.host.id;
+      final mapped = <_AdminCandidate>[];
+      final seen = <int>{};
+      for (final u in users) {
+        final c = _fromUser(u, hostId);
+        if (c != null && seen.add(c.id)) {
+          mapped.add(c);
         }
-        if (mounted) {
-          setState(() {
-            _followingCandidates = mapped;
-            _loadingFollowing = false;
-          });
-        }
-        return;
       }
+      if (mounted) {
+        setState(() {
+          _friendCandidates = mapped;
+          _loadingFriends = false;
+        });
+      }
+      return;
     } catch (e) {
-      debugPrint('[AddRoomAdminSheet] Error loading following: $e');
+      debugPrint('[AddRoomAdminSheet] Error loading friends: $e');
     }
     if (mounted) {
-      setState(() => _loadingFollowing = false);
+      setState(() => _loadingFriends = false);
     }
   }
 
@@ -1045,10 +1040,10 @@ class _AddRoomAdminSheetState extends State<_AddRoomAdminSheet> {
         final inRoomCandidates = _buildInRoomCandidates(liveRoom);
         final activeList = isSearchMode
             ? _searchResults
-            : (_selectedTab == 0 ? inRoomCandidates : _followingCandidates);
+            : (_selectedTab == 0 ? _friendCandidates : inRoomCandidates);
         final isLoading = isSearchMode
             ? _isSearching
-            : (_selectedTab == 1 && _loadingFollowing);
+            : (_selectedTab == 0 && _loadingFriends);
 
         return SafeArea(
           top: false,
@@ -1170,7 +1165,9 @@ class _AddRoomAdminSheetState extends State<_AddRoomAdminSheet> {
                       child: Row(
                         children: [
                           _buildTabPill(
-                            label: 'In Room (${inRoomCandidates.length})',
+                            label: _loadingFriends
+                                ? 'Friends'
+                                : 'Friends (${_friendCandidates.length})',
                             selected: _selectedTab == 0,
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -1179,7 +1176,7 @@ class _AddRoomAdminSheetState extends State<_AddRoomAdminSheet> {
                           ),
                           SizedBox(width: 8.w),
                           _buildTabPill(
-                            label: 'Following',
+                            label: 'In Room (${inRoomCandidates.length})',
                             selected: _selectedTab == 1,
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -1224,8 +1221,8 @@ class _AddRoomAdminSheetState extends State<_AddRoomAdminSheet> {
                                       isSearchMode
                                           ? 'No matching users found'
                                           : (_selectedTab == 0
-                                              ? 'No other users currently in this room'
-                                              : 'No followed users found'),
+                                              ? 'No friends found yet'
+                                              : 'No other users currently in this room'),
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: const Color(0xFF6B7280),
