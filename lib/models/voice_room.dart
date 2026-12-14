@@ -235,7 +235,7 @@ class VoiceRoom {
     required this.id,
     required this.roomCode,
     required this.title,
-    int level = 3,
+    int level = 1,
     this.roomExp = 0,
     required this.description,
     this.announcement = '',
@@ -451,7 +451,7 @@ class VoiceRoom {
 
     final parsedLevel = (json['level'] is int
             ? json['level'] as int
-            : int.tryParse(json['level']?.toString() ?? '') ?? 3)
+            : int.tryParse(json['level']?.toString() ?? '') ?? 1)
         .clamp(1, 10);
     final parsedRoomExp = json['roomExp'] is int
         ? json['roomExp'] as int
