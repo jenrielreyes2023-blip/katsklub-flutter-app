@@ -15,6 +15,7 @@ import 'zego_voice_service.dart';
 import 'global_audio_player_service.dart';
 import 'voice_room_foreground_service.dart';
 import 'voice_room_music_service.dart';
+import 'voice_room_video_player_service.dart';
 import 'youtube_service.dart';
 import '../models/voice_room_music_track.dart';
 import '../models/voice_room_video_state.dart';
@@ -66,7 +67,9 @@ Future<T> runMusicStage<T>(
 /// Global Singleton Controller for active Voice Room state, Socket.io signaling, and UI overlays.
 class VoiceRoomController extends ChangeNotifier {
   factory VoiceRoomController() => _instance;
-  VoiceRoomController._internal();
+  VoiceRoomController._internal() {
+    VoiceRoomVideoPlayerService().onRequestServerSync = requestRoomVideoSync;
+  }
   static final VoiceRoomController _instance = VoiceRoomController._internal();
 
   /// Optional hooks to silence other audio sources (profile music, media players, etc.)
@@ -231,6 +234,7 @@ class VoiceRoomController extends ChangeNotifier {
     } catch (e) {
       debugPrint('[VoiceRoomController] toggleSpeakerMute error: $e');
     }
+    VoiceRoomVideoPlayerService().applySpeakerMute(_isSpeakerMuted);
     notifyListeners();
   }
   bool get isOnMic => isHost || isSeated;
@@ -1757,6 +1761,9 @@ class VoiceRoomController extends ChangeNotifier {
         title: 'In a voiceroom. ID: ${room.id}',
         text: 'Tap to return',
       ));
+      if (!minimized) {
+        VoiceRoomVideoPlayerService().onRoomMaximized();
+      }
       notifyListeners();
       return true;
     }
@@ -1784,6 +1791,7 @@ class VoiceRoomController extends ChangeNotifier {
     unawaited(_persistActiveRoomSession(room.id, user.id.toString()));
     _mySeatIndex = null;
     _isSpeakerMuted = _preferredSpeakerMuted;
+    VoiceRoomVideoPlayerService().applySpeakerMute(_isSpeakerMuted);
     _isMuted = _preferredMicMuted;
     _isHostMuted = isUserHost ? _preferredMicMuted : false;
     _hostSoundLevel = 0.0;
@@ -2280,6 +2288,13 @@ class VoiceRoomController extends ChangeNotifier {
       }
       if (roomMode != null && roomMode.trim().toLowerCase() != 'video' && _videoState.isActive) {
         _videoState = VoiceRoomVideoState.empty;
+        VoiceRoomVideoPlayerService().reset();
+      } else if (roomMode != null && roomMode.trim().toLowerCase() == 'video' && _videoState.isActive) {
+        VoiceRoomVideoPlayerService().syncWithRoomState(
+          _videoState,
+          isVideoMode: true,
+          speakerMuted: _isSpeakerMuted,
+        );
       }
       notifyListeners();
     });
@@ -3338,6 +3353,7 @@ class VoiceRoomController extends ChangeNotifier {
   /// Maximize from mini player
   void maximize() {
     _isMinimized = false;
+    VoiceRoomVideoPlayerService().onRoomMaximized();
     notifyListeners();
   }
 
@@ -3525,6 +3541,7 @@ class VoiceRoomController extends ChangeNotifier {
     _activeGiftReceiver = null;
     _isMusicEnabled = false;
     _videoState = VoiceRoomVideoState.empty;
+    VoiceRoomVideoPlayerService().reset();
     _isMusicPillVisible = true;
     _musicBroadcasterId = null;
     _musicLoopMode = VoiceRoomMusicLoopMode.listLoop;
@@ -3549,7 +3566,23 @@ class VoiceRoomController extends ChangeNotifier {
     if (rawData is! Map || _currentRoom == null) return;
     final parsed = VoiceRoomVideoState.fromJson(Map<String, dynamic>.from(rawData));
     _videoState = parsed;
+    VoiceRoomVideoPlayerService().syncWithRoomState(
+      _videoState,
+      isVideoMode: isVideoMode,
+      speakerMuted: _isSpeakerMuted,
+    );
     notifyListeners();
+  }
+
+  /// Requests the latest authoritative video playback position from the server
+  /// (e.g. after returning from background or maximizing the floating pill).
+  void requestRoomVideoSync() {
+    if (_currentRoom == null || !isVideoMode) return;
+    final socket = FeedService.getSocket();
+    if (socket == null || !socket.connected) return;
+    socket.emit('voice_room:video_sync_request', {
+      'roomId': _currentRoom!.id,
+    });
   }
 
   /// Starts or switches the shared Video Mode stream (Owner & Room Admins only).

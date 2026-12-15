@@ -1,0 +1,399 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:video_player/video_player.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import '../models/voice_room_video_state.dart';
+import 'youtube_service.dart';
+
+/// Persistent Watch Party video player service for Voice Rooms.
+///
+/// Keeps the [VideoPlayerController] alive across in-app minimize/maximize
+/// cycles and Android background transitions (`allowBackgroundPlayback: true`),
+/// while continuously resyncing playback position to the room's live clock so
+/// users always stay caught up with everyone else in the room.
+class VoiceRoomVideoPlayerService extends ChangeNotifier
+    with WidgetsBindingObserver {
+  VoiceRoomVideoPlayerService._internal() {
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  static final VoiceRoomVideoPlayerService _instance =
+      VoiceRoomVideoPlayerService._internal();
+  factory VoiceRoomVideoPlayerService() => _instance;
+
+  VideoPlayerController? _player;
+  WebViewController? _ytWebFallback;
+  VoiceRoomVideoState _state = VoiceRoomVideoState.empty;
+
+  String? _loadedMediaKey;
+  int _loadGeneration = 0;
+  bool _isLoading = false;
+  String? _errorMessage;
+  bool _localMuted = false;
+  bool _speakerMuted = false;
+  bool _resolvedIsLive = false;
+  bool _isDraggingSeek = false;
+  bool _isSeeking = false;
+  Timer? _driftSyncTimer;
+  Timer? _resumeRecheckTimer;
+
+  /// Optional callback wired by [VoiceRoomController] to ask the server for
+  /// the latest authoritative video state on resume / maximize.
+  VoidCallback? onRequestServerSync;
+
+  VideoPlayerController? get player => _player;
+  WebViewController? get ytWebFallback => _ytWebFallback;
+  VoiceRoomVideoState get state => _state;
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+  bool get isLocalMuted => _localMuted;
+  bool get isSpeakerMuted => _speakerMuted;
+  bool get isEffectivelyMuted => _speakerMuted || _localMuted;
+  bool get isResolvedLive => _resolvedIsLive || _state.isLive;
+  bool get isInitialized => _player?.value.isInitialized == true;
+
+  /// Synchronizes the persistent player with the room's current [VoiceRoomVideoState].
+  void syncWithRoomState(
+    VoiceRoomVideoState state, {
+    required bool isVideoMode,
+    required bool speakerMuted,
+  }) {
+    _speakerMuted = speakerMuted;
+
+    if (!isVideoMode || !state.isActive) {
+      if (_player != null ||
+          _ytWebFallback != null ||
+          _isLoading ||
+          _errorMessage != null ||
+          _state.isActive) {
+        reset();
+      }
+      return;
+    }
+
+    _state = state;
+    _applyCurrentVolume();
+
+    // New video or channel -> initialize fresh player
+    if (_loadedMediaKey != state.mediaKey) {
+      unawaited(_loadMedia(state));
+      return;
+    }
+
+    // Same video -> sync play/pause state and position drift
+    _syncPlaybackToState(forceResync: false);
+    _ensureDriftSyncTimer();
+    notifyListeners();
+  }
+
+  /// Updates room-level speaker mute immediately (works even while minimized).
+  void applySpeakerMute(bool speakerMuted) {
+    if (_speakerMuted == speakerMuted) return;
+    _speakerMuted = speakerMuted;
+    _applyCurrentVolume();
+    notifyListeners();
+  }
+
+  void toggleLocalMute() {
+    _localMuted = !_localMuted;
+    _applyCurrentVolume();
+    notifyListeners();
+  }
+
+  void setDraggingSeek(bool dragging) {
+    _isDraggingSeek = dragging;
+  }
+
+  void retryLoad() {
+    if (!_state.isActive) return;
+    unawaited(_loadMedia(_state));
+  }
+
+  /// Called when the user maximizes the Voice Room from the floating pill
+  /// or when [VoiceRoomVideoStage] mounts.
+  void onRoomMaximized() {
+    if (!_state.isActive) return;
+    onRequestServerSync?.call();
+    _syncPlaybackToState(forceResync: true);
+    if (_ytWebFallback != null && _state.isYoutube) {
+      _reloadYouTubeWebFallbackAtLivePosition(_state);
+    }
+    notifyListeners();
+  }
+
+  /// Explicitly snaps playback to the room's live timestamp.
+  void resyncToLivePosition({bool force = true}) {
+    if (!_state.isActive) return;
+    _syncPlaybackToState(forceResync: force);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (!_state.isActive) return;
+
+    // Fetch authoritative server state (in case host paused/seeked/switched
+    // while app was backgrounded) and snap immediately to current room time.
+    onRequestServerSync?.call();
+    _syncPlaybackToState(forceResync: true);
+
+    if (_ytWebFallback != null && _state.isYoutube) {
+      _reloadYouTubeWebFallbackAtLivePosition(_state);
+    }
+
+    // Recheck briefly after OS decoder/surface finishes resuming.
+    _resumeRecheckTimer?.cancel();
+    _resumeRecheckTimer = Timer(const Duration(milliseconds: 450), () {
+      if (!_state.isActive) return;
+      _syncPlaybackToState(forceResync: true);
+    });
+  }
+
+  /// Stops and disposes the active player and clears all state (e.g. on leave room).
+  void reset() {
+    _loadGeneration++;
+    _driftSyncTimer?.cancel();
+    _driftSyncTimer = null;
+    _resumeRecheckTimer?.cancel();
+    _resumeRecheckTimer = null;
+    _disposePlayer();
+    _state = VoiceRoomVideoState.empty;
+    _isLoading = false;
+    _errorMessage = null;
+    _resolvedIsLive = false;
+    _isDraggingSeek = false;
+    _isSeeking = false;
+    _localMuted = false;
+    notifyListeners();
+  }
+
+  void _disposePlayer() {
+    final old = _player;
+    _player = null;
+    _ytWebFallback = null;
+    _loadedMediaKey = null;
+    if (old != null) {
+      old.removeListener(_onPlayerTick);
+      old.dispose();
+    }
+  }
+
+  void _applyCurrentVolume() {
+    final p = _player;
+    if (p == null || !p.value.isInitialized) return;
+    final effectiveVolume = isEffectivelyMuted ? 0.0 : 1.0;
+    if ((p.value.volume - effectiveVolume).abs() > 0.01) {
+      p.setVolume(effectiveVolume);
+    }
+  }
+
+  void _onPlayerTick() {
+    final p = _player;
+    if (p != null && p.value.hasError && _errorMessage == null) {
+      _errorMessage = 'Stream failed to load or is offline.';
+      _isLoading = false;
+      notifyListeners();
+      return;
+    }
+    if (hasListeners) {
+      notifyListeners();
+    }
+  }
+
+  void _ensureDriftSyncTimer() {
+    if (_driftSyncTimer != null && _driftSyncTimer!.isActive) return;
+    _driftSyncTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!_state.isActive || _player == null) {
+        _driftSyncTimer?.cancel();
+        _driftSyncTimer = null;
+        return;
+      }
+      _syncPlaybackToState(forceResync: false);
+    });
+  }
+
+  void _syncPlaybackToState({required bool forceResync}) {
+    final p = _player;
+    if (p == null || !p.value.isInitialized) return;
+
+    _applyCurrentVolume();
+
+    final totalMs = p.value.duration.inMilliseconds;
+    final effectiveIsLive = _state.isLive || _resolvedIsLive || totalMs <= 0;
+
+    if (!effectiveIsLive) {
+      int targetMs = _state.livePositionMs;
+      if (totalMs > 0 && targetMs > totalMs) {
+        targetMs = totalMs;
+      }
+      final currentMs = p.value.position.inMilliseconds;
+      final driftThresholdMs = forceResync ? 900 : 2200;
+      final isAtEnd = totalMs > 0 && targetMs >= totalMs - 400;
+
+      if (!_isDraggingSeek &&
+          !_isSeeking &&
+          (currentMs - targetMs).abs() > driftThresholdMs) {
+        _isSeeking = true;
+        p.seekTo(Duration(milliseconds: targetMs)).whenComplete(() {
+          _isSeeking = false;
+        });
+      }
+
+      if (_state.isPlaying) {
+        if (!isAtEnd && !p.value.isPlaying) {
+          p.play();
+        }
+      } else {
+        if (p.value.isPlaying) {
+          p.pause();
+        }
+      }
+    } else {
+      // Live stream (HLS / M3U / YouTube Live)
+      if (_state.isPlaying) {
+        if (forceResync && !_isSeeking && p.value.buffered.isNotEmpty) {
+          final liveEdge = p.value.buffered.last.end;
+          final behind = liveEdge - p.value.position;
+          if (behind > const Duration(seconds: 6)) {
+            final catchUp = liveEdge - const Duration(seconds: 1);
+            if (catchUp > Duration.zero) {
+              _isSeeking = true;
+              p.seekTo(catchUp).whenComplete(() {
+                _isSeeking = false;
+              });
+            }
+          }
+        }
+        if (!p.value.isPlaying) {
+          p.play();
+        }
+      } else {
+        if (p.value.isPlaying) {
+          p.pause();
+        }
+      }
+    }
+  }
+
+  Future<void> _loadMedia(VoiceRoomVideoState state) async {
+    final gen = ++_loadGeneration;
+    _driftSyncTimer?.cancel();
+    _driftSyncTimer = null;
+    _disposePlayer();
+    _loadedMediaKey = state.mediaKey;
+    _resolvedIsLive = state.isLive;
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      String playableUrl = state.url.trim();
+      bool resolvedLive = state.isLive;
+
+      if (state.isYoutube) {
+        final resolved =
+            await YouTubeService().getVideoStreamUrl(state.youtubeId);
+        if (gen != _loadGeneration) return;
+        if (resolved == null || resolved.url.isEmpty) {
+          _activateYouTubeWebFallback(state);
+          return;
+        }
+        playableUrl = resolved.url;
+        resolvedLive = resolved.isLive || state.isLive;
+      }
+
+      if (playableUrl.isEmpty) {
+        _isLoading = false;
+        _errorMessage = 'Invalid stream URL.';
+        notifyListeners();
+        return;
+      }
+
+      final uri = Uri.parse(playableUrl);
+      final player = VideoPlayerController.networkUrl(
+        uri,
+        httpHeaders: state.headers,
+        videoPlayerOptions: VideoPlayerOptions(
+          mixWithOthers: true,
+          allowBackgroundPlayback: true,
+        ),
+      );
+
+      await player.initialize();
+      if (gen != _loadGeneration) {
+        await player.dispose();
+        return;
+      }
+
+      _resolvedIsLive = resolvedLive;
+      final effectiveVolume = isEffectivelyMuted ? 0.0 : 1.0;
+      await player.setVolume(effectiveVolume);
+
+      if (!resolvedLive) {
+        final startMs = _state.livePositionMs;
+        final totalMs = player.value.duration.inMilliseconds;
+        if (startMs > 1000 && (totalMs <= 0 || startMs < totalMs - 500)) {
+          await player.seekTo(Duration(milliseconds: startMs));
+        } else if (totalMs > 0 && startMs >= totalMs - 500) {
+          await player.seekTo(Duration(milliseconds: totalMs));
+        }
+      }
+
+      if (_state.isPlaying) {
+        final totalMs = player.value.duration.inMilliseconds;
+        final isAtEnd = !resolvedLive &&
+            totalMs > 0 &&
+            _state.livePositionMs >= totalMs - 400;
+        if (!isAtEnd) {
+          await player.play();
+        }
+      }
+
+      player.addListener(_onPlayerTick);
+      _player = player;
+      _isLoading = false;
+      _errorMessage = null;
+      _ensureDriftSyncTimer();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[VoiceRoomVideoPlayerService] Load error: $e');
+      if (gen != _loadGeneration) return;
+      if (state.isYoutube) {
+        _activateYouTubeWebFallback(state);
+        return;
+      }
+      _isLoading = false;
+      _errorMessage = 'Unable to play this stream. Check if link is online.';
+      notifyListeners();
+    }
+  }
+
+  void _activateYouTubeWebFallback(VoiceRoomVideoState state) {
+    final startSec = state.isLive ? 0 : (state.livePositionMs ~/ 1000);
+    final embedUrl =
+        'https://www.youtube.com/embed/${state.youtubeId}?autoplay=1&playsinline=1&rel=0&modestbranding=1&start=$startSec';
+    final webCtrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.black)
+      ..loadRequest(
+        Uri.parse(embedUrl),
+        headers: const {'Referer': 'https://katsklub.co.uk/'},
+      );
+    _ytWebFallback = webCtrl;
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  void _reloadYouTubeWebFallbackAtLivePosition(VoiceRoomVideoState state) {
+    final webCtrl = _ytWebFallback;
+    if (webCtrl == null || !state.isYoutube) return;
+    final startSec = state.isLive ? 0 : (state.livePositionMs ~/ 1000);
+    final embedUrl =
+        'https://www.youtube.com/embed/${state.youtubeId}?autoplay=1&playsinline=1&rel=0&modestbranding=1&start=$startSec';
+    webCtrl.loadRequest(
+      Uri.parse(embedUrl),
+      headers: const {'Referer': 'https://katsklub.co.uk/'},
+    );
+  }
+}

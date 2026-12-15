@@ -147,16 +147,32 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     }
   }
 
+  int _parseDurationLabelToMs(String raw) {
+    final cleaned = raw.trim();
+    if (cleaned.isEmpty || cleaned.toLowerCase().contains('live')) return 0;
+    final parts = cleaned.split(':').map((e) => int.tryParse(e.trim())).toList();
+    if (parts.any((p) => p == null)) return 0;
+    if (parts.length == 2) {
+      return ((parts[0]! * 60) + parts[1]!) * 1000;
+    }
+    if (parts.length == 3) {
+      return ((parts[0]! * 3600) + (parts[1]! * 60) + parts[2]!) * 1000;
+    }
+    return 0;
+  }
+
   void _playYouTubeItem(YouTubeVideoItem item) {
     HapticFeedback.lightImpact();
     final isLive = item.duration.trim().isEmpty ||
         item.duration.toLowerCase().contains('live');
+    final durationMs = isLive ? 0 : _parseDurationLabelToMs(item.duration);
     widget.controller.playRoomVideo(
       sourceType: 'youtube',
       youtubeId: item.id,
       title: item.title,
       thumbnailUrl: item.thumbnail,
       isLive: isLive,
+      durationMs: durationMs,
     );
     if (mounted) Navigator.of(context).pop();
   }

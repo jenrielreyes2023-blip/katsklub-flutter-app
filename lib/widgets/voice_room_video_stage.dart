@@ -7,13 +7,14 @@ import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../models/voice_room_video_state.dart';
 import '../services/voice_room_controller.dart';
-import '../services/youtube_service.dart';
+import '../services/voice_room_video_player_service.dart';
 
 /// WePlay-style 16:9 Cinema / Watch Party video stage shown inside Voice Room
 /// when `room.roomMode == 'Video'`.
 ///
-/// Uses `VideoPlayerOptions(mixWithOthers: true)` so Zego voice chat audio
-/// stays uninterrupted while everyone watches together.
+/// Playback is owned by [VoiceRoomVideoPlayerService] so the video continues
+/// playing seamlessly across in-app minimize/maximize cycles and background
+/// transitions while staying synced to the room's live clock.
 class VoiceRoomVideoStage extends StatefulWidget {
   const VoiceRoomVideoStage({
     super.key,
@@ -29,13 +30,9 @@ class VoiceRoomVideoStage extends StatefulWidget {
 }
 
 class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
-  VideoPlayerController? _player;
-  WebViewController? _ytWebFallback;
-  String? _loadedMediaKey;
-  int _loadGeneration = 0;
-  bool _isLoading = false;
-  String? _errorMessage;
-  bool _localMuted = false;
+  final VoiceRoomVideoPlayerService _playerService =
+      VoiceRoomVideoPlayerService();
+
   bool _showControls = true;
   bool _isDraggingSeek = false;
   double _dragSeekMs = 0;
@@ -47,208 +44,43 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   @override
   void initState() {
     super.initState();
-    _syncWithRoomState();
+    _playerService.addListener(_onPlayerServiceChanged);
+    _playerService.syncWithRoomState(
+      widget.controller.videoState,
+      isVideoMode: widget.controller.isVideoMode,
+      speakerMuted: widget.controller.isSpeakerMuted,
+    );
+    if (widget.controller.videoState.isActive) {
+      _playerService.resyncToLivePosition(force: true);
+      if (_playerService.isInitialized && widget.controller.videoState.isPlaying) {
+        _scheduleHideControls();
+      }
+    }
   }
 
   @override
   void didUpdateWidget(covariant VoiceRoomVideoStage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncWithRoomState();
+    _playerService.syncWithRoomState(
+      widget.controller.videoState,
+      isVideoMode: widget.controller.isVideoMode,
+      speakerMuted: widget.controller.isSpeakerMuted,
+    );
   }
 
   @override
   void dispose() {
     _hideControlsTimer?.cancel();
-    _disposePlayer();
+    _playerService.setDraggingSeek(false);
+    _playerService.removeListener(_onPlayerServiceChanged);
+    // Intentionally do NOT dispose _playerService.player here so video
+    // playback continues smoothly when the Voice Room is minimized.
     super.dispose();
   }
 
-  void _disposePlayer() {
-    final old = _player;
-    _player = null;
-    _ytWebFallback = null;
-    _loadedMediaKey = null;
-    if (old != null) {
-      old.removeListener(_onPlayerTick);
-      old.dispose();
-    }
-  }
-
-  void _onPlayerTick() {
+  void _onPlayerServiceChanged() {
     if (!mounted) return;
-    final p = _player;
-    if (p != null && p.value.hasError && _errorMessage == null) {
-      setState(() {
-        _errorMessage = 'Stream failed to load or is offline.';
-        _isLoading = false;
-      });
-      return;
-    }
     setState(() {});
-  }
-
-  void _syncWithRoomState() {
-    final state = _videoState;
-
-    if (!state.isActive) {
-      if (_player != null || _ytWebFallback != null || _isLoading || _errorMessage != null) {
-        _loadGeneration++;
-        _disposePlayer();
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _errorMessage = null;
-          });
-        }
-      }
-      return;
-    }
-
-    // Apply room speaker mute or local mute to active player
-    final effectiveVolume =
-        (widget.controller.isSpeakerMuted || _localMuted) ? 0.0 : 1.0;
-    final currentPlayer = _player;
-    if (currentPlayer != null && currentPlayer.value.isInitialized) {
-      if ((currentPlayer.value.volume - effectiveVolume).abs() > 0.01) {
-        currentPlayer.setVolume(effectiveVolume);
-      }
-    }
-
-    // New video / channel -> initialize fresh player
-    if (_loadedMediaKey != state.mediaKey) {
-      _loadMedia(state);
-      return;
-    }
-
-    // Same video -> sync play/pause and position drift
-    if (currentPlayer != null && currentPlayer.value.isInitialized) {
-      if (state.isPlaying && !currentPlayer.value.isPlaying) {
-        currentPlayer.play();
-      } else if (!state.isPlaying && currentPlayer.value.isPlaying) {
-        currentPlayer.pause();
-      }
-
-      if (!state.isLive && !_isDraggingSeek) {
-        final targetMs = state.livePositionMs;
-        final currentMs = currentPlayer.value.position.inMilliseconds;
-        if ((currentMs - targetMs).abs() > 2600) {
-          currentPlayer.seekTo(Duration(milliseconds: targetMs));
-        }
-      }
-    }
-  }
-
-  Future<void> _loadMedia(VoiceRoomVideoState state) async {
-    final gen = ++_loadGeneration;
-    _disposePlayer();
-    _loadedMediaKey = state.mediaKey;
-
-    if (mounted) {
-      setState(() {
-        _isLoading = true;
-        _errorMessage = null;
-        _showControls = true;
-      });
-    }
-
-    try {
-      String playableUrl = state.url.trim();
-      bool resolvedLive = state.isLive;
-
-      if (state.isYoutube) {
-        final resolved =
-            await YouTubeService().getVideoStreamUrl(state.youtubeId);
-        if (gen != _loadGeneration || !mounted) return;
-        if (resolved == null || resolved.url.isEmpty) {
-          _activateYouTubeWebFallback(state);
-          return;
-        }
-        playableUrl = resolved.url;
-        resolvedLive = resolved.isLive || state.isLive;
-      }
-
-      if (playableUrl.isEmpty) {
-        if (mounted) {
-          setState(() {
-            _isLoading = false;
-            _errorMessage = 'Invalid stream URL.';
-          });
-        }
-        return;
-      }
-
-      final uri = Uri.parse(playableUrl);
-      final player = VideoPlayerController.networkUrl(
-        uri,
-        httpHeaders: state.headers,
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
-
-      await player.initialize();
-      if (gen != _loadGeneration || !mounted) {
-        await player.dispose();
-        return;
-      }
-
-      final effectiveVolume =
-          (widget.controller.isSpeakerMuted || _localMuted) ? 0.0 : 1.0;
-      await player.setVolume(effectiveVolume);
-
-      if (!resolvedLive) {
-        final startMs = _videoState.livePositionMs;
-        final totalMs = player.value.duration.inMilliseconds;
-        if (startMs > 1500 && (totalMs <= 0 || startMs < totalMs - 1000)) {
-          await player.seekTo(Duration(milliseconds: startMs));
-        }
-      }
-
-      if (_videoState.isPlaying) {
-        await player.play();
-      }
-
-      player.addListener(_onPlayerTick);
-      _player = player;
-
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = null;
-        });
-        _scheduleHideControls();
-      }
-    } catch (e) {
-      debugPrint('[VoiceRoomVideoStage] Load error: $e');
-      if (gen != _loadGeneration || !mounted) return;
-      if (state.isYoutube) {
-        _activateYouTubeWebFallback(state);
-        return;
-      }
-      setState(() {
-        _isLoading = false;
-        _errorMessage = 'Unable to play this stream. Check if link is online.';
-      });
-    }
-  }
-
-  void _activateYouTubeWebFallback(VoiceRoomVideoState state) {
-    final startSec = state.isLive ? 0 : (state.livePositionMs ~/ 1000);
-    final embedUrl =
-        'https://www.youtube.com/embed/${state.youtubeId}?autoplay=1&playsinline=1&rel=0&modestbranding=1&start=$startSec';
-    final webCtrl = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.black)
-      ..loadRequest(
-        Uri.parse(embedUrl),
-        headers: const {'Referer': 'https://katsklub.co.uk/'},
-      );
-    if (mounted) {
-      setState(() {
-        _ytWebFallback = webCtrl;
-        _isLoading = false;
-        _errorMessage = null;
-        _showControls = false;
-      });
-    }
   }
 
   void _scheduleHideControls() {
@@ -268,7 +100,9 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   void _togglePlayPause() {
     if (!_canControl) return;
     HapticFeedback.lightImpact();
-    final posMs = _player?.value.position.inMilliseconds ?? _videoState.livePositionMs;
+    final posMs =
+        _playerService.player?.value.position.inMilliseconds ??
+            _videoState.livePositionMs;
     if (_videoState.isPlaying) {
       widget.controller.pauseRoomVideo(posMs);
     } else {
@@ -279,29 +113,29 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
 
   void _toggleLocalMute() {
     HapticFeedback.selectionClick();
-    setState(() => _localMuted = !_localMuted);
-    final vol = (widget.controller.isSpeakerMuted || _localMuted) ? 0.0 : 1.0;
-    _player?.setVolume(vol);
+    _playerService.toggleLocalMute();
     _scheduleHideControls();
   }
 
   Future<void> _openFullscreen() async {
-    final player = _player;
+    final player = _playerService.player;
     if (player == null || !player.value.isInitialized) return;
     HapticFeedback.lightImpact();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _VoiceRoomVideoFullscreenPage(
-          player: player,
+          playerService: _playerService,
           controller: widget.controller,
-          isLocalMuted: _localMuted,
           onToggleLocalMute: _toggleLocalMute,
           onTogglePlayPause: _togglePlayPause,
           onOpenPicker: widget.onOpenPicker,
         ),
       ),
     );
-    if (mounted) setState(() {});
+    if (mounted) {
+      _playerService.resyncToLivePosition(force: true);
+      setState(() {});
+    }
   }
 
   String _formatDuration(Duration d) {
@@ -314,6 +148,9 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   @override
   Widget build(BuildContext context) {
     final state = _videoState;
+    final ytWebFallback = _playerService.ytWebFallback;
+    final isLoading = _playerService.isLoading;
+    final errorMessage = _playerService.errorMessage;
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 12.w),
@@ -338,7 +175,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
           clipBehavior: Clip.antiAlias,
           child: !state.isActive
               ? _buildEmptyStage()
-              : _ytWebFallback != null
+              : ytWebFallback != null
                   ? _buildVideoSurface(state)
                   : GestureDetector(
                       behavior: HitTestBehavior.opaque,
@@ -347,9 +184,9 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                         fit: StackFit.expand,
                         children: [
                           _buildVideoSurface(state),
-                          if (_isLoading) _buildLoadingOverlay(state),
-                          if (_errorMessage != null) _buildErrorOverlay(),
-                          if (_showControls || _errorMessage != null)
+                          if (isLoading) _buildLoadingOverlay(state),
+                          if (errorMessage != null) _buildErrorOverlay(errorMessage),
+                          if (_showControls || errorMessage != null)
                             _buildControlsOverlay(state),
                         ],
                       ),
@@ -448,7 +285,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   }
 
   Widget _buildVideoSurface(VoiceRoomVideoState state) {
-    final web = _ytWebFallback;
+    final web = _playerService.ytWebFallback;
     if (web != null) {
       return Stack(
         fit: StackFit.expand,
@@ -471,7 +308,11 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                       ),
                       child: Text(
                         'Change',
-                        style: TextStyle(color: Colors.white, fontSize: 9.sp, fontWeight: FontWeight.w700),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 9.sp,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -494,7 +335,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
         ],
       );
     }
-    final p = _player;
+    final p = _playerService.player;
     if (p != null && p.value.isInitialized) {
       return Center(
         child: AspectRatio(
@@ -546,7 +387,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
     );
   }
 
-  Widget _buildErrorOverlay() {
+  Widget _buildErrorOverlay(String errorMessage) {
     return Container(
       color: Colors.black.withValues(alpha: 0.72),
       alignment: Alignment.center,
@@ -557,7 +398,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
           Icon(Icons.error_outline_rounded, color: const Color(0xFFF87171), size: 26.r),
           SizedBox(height: 6.h),
           Text(
-            _errorMessage ?? 'Playback error',
+            errorMessage,
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white,
@@ -570,7 +411,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               GestureDetector(
-                onTap: () => _loadMedia(_videoState),
+                onTap: _playerService.retryLoad,
                 child: Container(
                   padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 5.h),
                   decoration: BoxDecoration(
@@ -579,7 +420,11 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                   ),
                   child: Text(
                     'Retry',
-                    style: TextStyle(color: Colors.white, fontSize: 10.sp, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -595,7 +440,11 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                     ),
                     child: Text(
                       'Switch Video',
-                      style: TextStyle(color: Colors.white, fontSize: 10.sp, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.sp,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
@@ -608,12 +457,14 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   }
 
   Widget _buildControlsOverlay(VoiceRoomVideoState state) {
-    final p = _player;
+    final p = _playerService.player;
     final initialized = p != null && p.value.isInitialized;
     final duration = initialized ? p.value.duration : Duration.zero;
     final position = initialized ? p.value.position : Duration.zero;
-    final isLive = state.isLive || duration.inMilliseconds <= 0;
-    final effectiveMuted = widget.controller.isSpeakerMuted || _localMuted;
+    final isLive = _playerService.isResolvedLive || duration.inMilliseconds <= 0;
+    final effectiveMuted = _playerService.isEffectivelyMuted;
+    final isLoading = _playerService.isLoading;
+    final errorMessage = _playerService.errorMessage;
 
     return Stack(
       children: [
@@ -685,7 +536,11 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                           SizedBox(width: 2.w),
                           Text(
                             'Change',
-                            style: TextStyle(color: Colors.white, fontSize: 9.sp, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.sp,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                       ),
@@ -714,7 +569,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
         ),
 
         // Center Play / Pause button (Host & Admin only)
-        if (_canControl && initialized && _errorMessage == null && !_isLoading)
+        if (_canControl && initialized && errorMessage == null && !isLoading)
           Center(
             child: GestureDetector(
               onTap: _togglePlayPause,
@@ -785,6 +640,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                         onChangeStart: _canControl
                             ? (v) {
                                 _hideControlsTimer?.cancel();
+                                _playerService.setDraggingSeek(true);
                                 setState(() {
                                   _isDraggingSeek = true;
                                   _dragSeekMs = v;
@@ -796,6 +652,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                             : null,
                         onChangeEnd: _canControl
                             ? (v) {
+                                _playerService.setDraggingSeek(false);
                                 setState(() => _isDraggingSeek = false);
                                 widget.controller.seekRoomVideo(v.round());
                                 _scheduleHideControls();
@@ -854,17 +711,15 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
 
 class _VoiceRoomVideoFullscreenPage extends StatefulWidget {
   const _VoiceRoomVideoFullscreenPage({
-    required this.player,
+    required this.playerService,
     required this.controller,
-    required this.isLocalMuted,
     required this.onToggleLocalMute,
     required this.onTogglePlayPause,
     required this.onOpenPicker,
   });
 
-  final VideoPlayerController player;
+  final VoiceRoomVideoPlayerService playerService;
   final VoiceRoomController controller;
-  final bool isLocalMuted;
   final VoidCallback onToggleLocalMute;
   final VoidCallback onTogglePlayPause;
   final VoidCallback onOpenPicker;
@@ -877,12 +732,10 @@ class _VoiceRoomVideoFullscreenPage extends StatefulWidget {
 class _VoiceRoomVideoFullscreenPageState
     extends State<_VoiceRoomVideoFullscreenPage> {
   bool _showOverlay = true;
-  late bool _muted;
 
   @override
   void initState() {
     super.initState();
-    _muted = widget.isLocalMuted;
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
@@ -907,74 +760,82 @@ class _VoiceRoomVideoFullscreenPageState
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _showOverlay = !_showOverlay),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
-              child: AspectRatio(
-                aspectRatio: widget.player.value.aspectRatio > 0
-                    ? widget.player.value.aspectRatio
-                    : (16 / 9),
-                child: VideoPlayer(widget.player),
-              ),
-            ),
-            if (_showOverlay)
-              Positioned(
-                top: 16,
-                left: 16,
-                right: 16,
-                child: Row(
-                  children: [
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
+        child: ListenableBuilder(
+          listenable: Listenable.merge([widget.playerService, widget.controller]),
+          builder: (_, __) {
+            final p = widget.playerService.player;
+            final isInitialized = p != null && p.value.isInitialized;
+            final muted = widget.playerService.isEffectivelyMuted;
+
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                if (isInitialized)
+                  Center(
+                    child: AspectRatio(
+                      aspectRatio: p.value.aspectRatio > 0
+                          ? p.value.aspectRatio
+                          : (16 / 9),
+                      child: VideoPlayer(p),
                     ),
-                    Expanded(
-                      child: Text(
-                        widget.controller.videoState.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                  )
+                else
+                  const Center(
+                    child: CircularProgressIndicator(color: Color(0xFF1DBBFF)),
+                  ),
+                if (_showOverlay)
+                  Positioned(
+                    top: 16,
+                    left: 16,
+                    right: 16,
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
                         ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () {
-                        widget.onToggleLocalMute();
-                        setState(() => _muted = !_muted);
-                      },
-                      icon: Icon(
-                        _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                        color: Colors.white,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white),
-                    ),
-                  ],
-                ),
-              ),
-            if (_showOverlay && widget.controller.isRoomAdminOrOwner)
-              Center(
-                child: ListenableBuilder(
-                  listenable: widget.controller,
-                  builder: (_, __) => IconButton(
-                    iconSize: 54,
-                    onPressed: widget.onTogglePlayPause,
-                    icon: Icon(
-                      widget.controller.videoState.isPlaying
-                          ? Icons.pause_circle_filled_rounded
-                          : Icons.play_circle_filled_rounded,
-                      color: Colors.white.withValues(alpha: 0.9),
+                        Expanded(
+                          child: Text(
+                            widget.controller.videoState.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: widget.onToggleLocalMute,
+                          icon: Icon(
+                            muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                            color: Colors.white,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: const Icon(Icons.fullscreen_exit_rounded, color: Colors.white),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              ),
-          ],
+                if (_showOverlay && widget.controller.isRoomAdminOrOwner)
+                  Center(
+                    child: IconButton(
+                      iconSize: 54,
+                      onPressed: widget.onTogglePlayPause,
+                      icon: Icon(
+                        widget.controller.videoState.isPlaying
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_filled_rounded,
+                        color: Colors.white.withValues(alpha: 0.9),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
