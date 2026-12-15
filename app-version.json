@@ -3,5 +3,5 @@
   "latestBuildNumber": 2065,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
   "releaseNotes": "New release v1.0.19: Full migration to katsklub.co.uk (including native notifications), accurate Voice Room lobby participant counts, and auto-hiding empty rooms.",
-  "forceUpdate": false
+  "forceUpdate": true
 }
