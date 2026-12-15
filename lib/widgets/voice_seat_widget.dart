@@ -74,14 +74,14 @@ class VoiceSeatWidget extends StatelessWidget {
     final shouldForceStopWave = effectiveAway ||
         (!isMusicDjPlaying && (seat.isMuted || isHostStreamingOtherDjAux));
 
-    final avatarSize = compact ? 40.w : (isHost ? 58.w : 46.w);
+    final avatarSize = compact ? 33.w : (isHost ? 58.w : 46.w);
     final rippleSize = compact
-        ? (hasFrame ? 62.w : 56.w)
+        ? (hasFrame ? 50.w : 46.w)
         : (isHost
             ? (hasFrame ? 92.w : 84.w)
             : (hasFrame ? 74.w : 68.w));
 
-    final seatWidth = compact ? 42.w : (isHost ? 84.w : 54.w);
+    final seatWidth = compact ? 36.w : (isHost ? 84.w : 54.w);
 
     return RepaintBoundary(
       child: SizedBox(
@@ -206,11 +206,11 @@ class VoiceSeatWidget extends StatelessWidget {
                       width: 1.0,
                     ),
                   ),
-                  child: const Center(
+                  child: Center(
                     child: Icon(
                       Icons.lock_rounded,
                       color: Colors.white30,
-                      size: 16,
+                      size: compact ? 13.r : 16,
                     ),
                   ),
                 )
@@ -230,7 +230,7 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: Icon(
                       Icons.add_rounded,
                       color: Colors.white,
-                      size: compact ? 17.r : 20.r,
+                      size: compact ? 15.r : 20.r,
                     ),
                   ),
                 ),
@@ -279,7 +279,7 @@ class VoiceSeatWidget extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 9.sp,
+                  fontSize: 8.5.sp,
                   fontWeight: FontWeight.w400,
                   fontFamily: 'SF Pro Rounded',
                   color: effectiveAway ? Colors.white38 : Colors.white,

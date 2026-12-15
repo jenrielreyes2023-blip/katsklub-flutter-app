@@ -526,20 +526,21 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   }
 
   Widget _buildVideoSeatPair(Widget leftSeat, Widget rightSeat) {
+    // Compact 33.w circles + generous 36.w center slot for heartbeat / future link animations (hearts, bro, etc.)
     return SizedBox(
-      width: 106.w,
+      width: 108.w,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           Positioned(
             top: 0,
-            left: 38.w,
-            right: 38.w,
-            height: 40.w,
+            left: 34.w,
+            right: 34.w,
+            height: 33.w,
             child: IgnorePointer(
               child: Center(
                 child: Container(
-                  height: 24.h,
+                  height: 20.h,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.centerLeft,
@@ -561,11 +562,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
             children: [
               leftSeat,
               SizedBox(
-                width: 22.w,
-                height: 40.w,
+                width: 36.w,
+                height: 33.w,
                 child: Center(
                   child: SizedBox(
-                    width: 20.w,
+                    width: 26.w,
                     height: 15.h,
                     child: CustomPaint(
                       painter: SoundWavePainter(

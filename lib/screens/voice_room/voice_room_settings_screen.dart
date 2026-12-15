@@ -11,6 +11,7 @@ import '../../config/voice_room_backgrounds.dart';
 import '../../models/voice_room.dart';
 import '../../services/auth_service.dart';
 import '../../services/voice_room_controller.dart';
+import '../../widgets/voice_room_options_sheets.dart';
 import 'voice_room_admins_screen.dart';
 import 'voice_room_block_list_screen.dart';
 import 'voice_room_partner_seat_screen.dart';
@@ -480,6 +481,12 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
     );
 
     if (saved == true) {
+      final modeChanged = selectedMode != _liveRoom.roomMode;
+      if (modeChanged && mounted) {
+        final confirmed =
+            await VoiceRoomOptionsSheets.showSwitchRoomModeConfirmDialog(context);
+        if (!confirmed) return;
+      }
       final ok = await widget.controller.updateRoomInfo(
         roomMode: selectedMode,
         category: selectedCategory,

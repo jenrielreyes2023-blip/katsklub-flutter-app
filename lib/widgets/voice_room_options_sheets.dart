@@ -412,6 +412,100 @@ class VoiceRoomOptionsSheets {
     );
   }
 
+  /// WePlay-style white modal confirmation dialog shown before switching Room Mode
+  /// (warns that all seated players on mic will stand up).
+  static Future<bool> showSwitchRoomModeConfirmDialog(BuildContext context) async {
+    const cyan = Color(0xFF19C6F7);
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (dlgCtx) {
+        return Dialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: EdgeInsets.symmetric(horizontal: 34.w),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18.r),
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(22.w, 26.h, 22.w, 20.h),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'By switching the mode all the players using the mic will stand up. Switch it anyway?',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    color: const Color(0xFF1F2329),
+                    fontSize: 14.sp,
+                    fontWeight: FontWeight.w500,
+                    height: 1.45,
+                  ),
+                ),
+                SizedBox(height: 22.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.of(dlgCtx).pop(false),
+                        child: Container(
+                          height: 40.h,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(22.r),
+                            border: Border.all(color: cyan, width: 1.2),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            'Cancel',
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: cyan,
+                              fontSize: 13.5.sp,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 12.w),
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => Navigator.of(dlgCtx).pop(true),
+                        child: Container(
+                          height: 40.h,
+                          decoration: BoxDecoration(
+                            color: cyan,
+                            borderRadius: BorderRadius.circular(22.r),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            'Confirm',
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: Colors.white,
+                              fontSize: 13.5.sp,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    return result == true;
+  }
+
   static void showRoomOptions(
     BuildContext context, {
     required VoiceRoom room,
@@ -501,11 +595,17 @@ class VoiceRoomOptionsSheets {
                         padding: EdgeInsets.only(right: 6.w),
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: () {
+                          onTap: () async {
                             HapticFeedback.selectionClick();
+                            if (currentMode == modeName) return;
+                            final confirmed =
+                                await showSwitchRoomModeConfirmDialog(sheetCtx);
+                            if (!confirmed) return;
                             currentMode = modeName;
                             onRoomModeChanged(modeName);
-                            setSheetState(() {});
+                            if (sheetCtx.mounted) {
+                              Navigator.of(sheetCtx).pop();
+                            }
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 160),
