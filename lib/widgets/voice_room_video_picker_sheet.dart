@@ -18,6 +18,7 @@ import 'smooth_bottom_sheet.dart';
 /// Supports:
 /// - Tab 1: YouTube Search & YouTube URL / Live link
 /// - Tab 2: Open M3U Playlist URL / Local .m3u file / Direct .m3u8 & .mp4 streams
+/// - Tab 3: Xtream Codes API Login (Server URL, Username, Password, Live TV / Movies)
 class VoiceRoomVideoPickerSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context,
@@ -49,6 +50,8 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   static const Color _cyan = Color(0xFF1DBBFF);
   static const String _recentM3uKey = 'voice_room_recent_m3u_urls_v1';
   static const String _savedM3uCacheKey = 'voice_room_saved_m3u_cache_v1';
+  static const String _xtreamCredsKey = 'voice_room_xtream_creds_v1';
+  static const String _xtreamSavedCacheKey = 'voice_room_xtream_cache_v1';
 
   // In-memory session cache so closing & reopening the sheet keeps the
   // loaded channel list, selected group, and active tab instantaneously.
@@ -58,6 +61,12 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   static String _memActiveUrl = '';
   static int _memSkippedDrmCount = 0;
   static int _memLastTabIndex = 0;
+
+  static List<M3uChannelItem> _memXtreamChannels = const [];
+  static List<String> _memXtreamGroups = const ['All'];
+  static String _memXtreamSelectedGroup = 'All';
+  static bool _memXtreamIsVod = false;
+  static String _memXtreamHostLabel = '';
 
   late final TabController _tabController;
 
@@ -80,13 +89,30 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   String? _m3uError;
   List<String> _recentM3uUrls = const [];
 
+  // Xtream Codes API tab state
+  final TextEditingController _xtreamServerController = TextEditingController();
+  final TextEditingController _xtreamUserController = TextEditingController();
+  final TextEditingController _xtreamPassController = TextEditingController();
+  final TextEditingController _xtreamCategoryController = TextEditingController();
+  final TextEditingController _xtreamSearchController = TextEditingController();
+  List<M3uChannelItem> _xtreamChannels = const [];
+  List<String> _xtreamGroups = const ['All'];
+  String _xtreamSelectedGroup = 'All';
+  String _xtreamQuery = '';
+  String _xtreamHostLabel = '';
+  bool _xtreamIsVod = false;
+  bool _xtreamObscurePass = true;
+  bool _xtreamShowForm = true;
+  bool _xtreamLoading = false;
+  String? _xtreamError;
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: _memLastTabIndex,
+      initialIndex: _memLastTabIndex.clamp(0, 2),
     );
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) {
@@ -106,7 +132,17 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
       }
     }
 
+    if (_memXtreamChannels.isNotEmpty) {
+      _xtreamChannels = _memXtreamChannels;
+      _xtreamGroups = _memXtreamGroups;
+      _xtreamSelectedGroup = _memXtreamSelectedGroup;
+      _xtreamIsVod = _memXtreamIsVod;
+      _xtreamHostLabel = _memXtreamHostLabel;
+      _xtreamShowForm = false;
+    }
+
     _loadRecentAndSavedM3u();
+    _loadSavedXtream();
     _searchYouTube('OPM live acoustic');
   }
 
@@ -116,6 +152,11 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     _ytInputController.dispose();
     _m3uUrlController.dispose();
     _channelSearchController.dispose();
+    _xtreamServerController.dispose();
+    _xtreamUserController.dispose();
+    _xtreamPassController.dispose();
+    _xtreamCategoryController.dispose();
+    _xtreamSearchController.dispose();
     super.dispose();
   }
 
@@ -459,6 +500,299 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     if (mounted) Navigator.of(context).pop();
   }
 
+  List<M3uChannelItem> get _filteredXtreamChannels {
+    Iterable<M3uChannelItem> list = _xtreamChannels;
+    if (_xtreamSelectedGroup != 'All') {
+      list = list.where((c) => c.group == _xtreamSelectedGroup);
+    }
+    final q = _xtreamQuery.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      list = list.where(
+        (c) =>
+            c.name.toLowerCase().contains(q) ||
+            c.group.toLowerCase().contains(q),
+      );
+    }
+    return list.toList();
+  }
+
+  Future<void> _loadSavedXtream() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawCreds = prefs.getString(_xtreamCredsKey);
+      if (rawCreds != null && rawCreds.isNotEmpty) {
+        final decoded = jsonDecode(rawCreds);
+        if (decoded is Map && mounted) {
+          final srv = (decoded['server'] ?? '').toString();
+          final usr = (decoded['username'] ?? '').toString();
+          final pwd = (decoded['password'] ?? '').toString();
+          final cat = (decoded['category'] ?? '').toString();
+          final isVod = decoded['isVod'] == true;
+          if (_xtreamServerController.text.isEmpty) _xtreamServerController.text = srv;
+          if (_xtreamUserController.text.isEmpty) _xtreamUserController.text = usr;
+          if (_xtreamPassController.text.isEmpty) _xtreamPassController.text = pwd;
+          if (_xtreamCategoryController.text.isEmpty) _xtreamCategoryController.text = cat;
+          if (_xtreamChannels.isEmpty) {
+            setState(() => _xtreamIsVod = isVod);
+          }
+        }
+      }
+
+      if (_xtreamChannels.isEmpty) {
+        final rawCache = prefs.getString(_xtreamSavedCacheKey);
+        if (rawCache != null && rawCache.isNotEmpty) {
+          final decoded = jsonDecode(rawCache);
+          if (decoded is Map) {
+            final rawCh = (decoded['channels'] as List?) ?? const [];
+            final parsedChannels = rawCh
+                .whereType<Map>()
+                .map((m) => M3uChannelItem.fromJson(Map<String, dynamic>.from(m)))
+                .where((c) => c.url.isNotEmpty)
+                .toList();
+            final parsedGroups = ((decoded['groups'] as List?) ?? const ['All'])
+                .map((g) => g.toString())
+                .toList();
+            final savedGroup = (decoded['selectedGroup'] ?? 'All').toString();
+            final savedHost = (decoded['hostLabel'] ?? '').toString();
+            final savedVod = decoded['isVod'] == true;
+
+            if (parsedChannels.isNotEmpty && mounted) {
+              final effectiveGroups =
+                  parsedGroups.isNotEmpty ? parsedGroups : const ['All'];
+              final effectiveGroup =
+                  effectiveGroups.contains(savedGroup) ? savedGroup : 'All';
+              _updateXtreamMemCache(
+                channels: parsedChannels,
+                groups: effectiveGroups,
+                selectedGroup: effectiveGroup,
+                isVod: savedVod,
+                hostLabel: savedHost,
+              );
+              setState(() {
+                _xtreamChannels = parsedChannels;
+                _xtreamGroups = effectiveGroups;
+                _xtreamSelectedGroup = effectiveGroup;
+                _xtreamIsVod = savedVod;
+                _xtreamHostLabel = savedHost;
+                _xtreamShowForm = false;
+              });
+
+              // Refresh relay tokens silently in the background if we have saved creds
+              if (_xtreamServerController.text.trim().isNotEmpty &&
+                  _xtreamUserController.text.trim().isNotEmpty &&
+                  _xtreamPassController.text.trim().isNotEmpty) {
+                _connectXtream(silentRefresh: true);
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _updateXtreamMemCache({
+    required List<M3uChannelItem> channels,
+    required List<String> groups,
+    required String selectedGroup,
+    required bool isVod,
+    required String hostLabel,
+  }) {
+    _memXtreamChannels = channels;
+    _memXtreamGroups = groups;
+    _memXtreamSelectedGroup = selectedGroup;
+    _memXtreamIsVod = isVod;
+    _memXtreamHostLabel = hostLabel;
+  }
+
+  /// Auto-splits if user pastes a full `player_api.php` or `get.php` URL
+  /// into the Server URL field.
+  void _handleXtreamServerInputChanged(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.contains('username=') || !trimmed.contains('password=')) return;
+    final candidate = RegExp(r'^https?://', caseSensitive: false).hasMatch(trimmed)
+        ? trimmed
+        : 'http://$trimmed';
+    final uri = Uri.tryParse(candidate);
+    if (uri == null || uri.host.isEmpty) return;
+    final u = (uri.queryParameters['username'] ?? '').trim();
+    final p = (uri.queryParameters['password'] ?? '').trim();
+    if (u.isEmpty || p.isEmpty) return;
+
+    final cleanOrigin =
+        '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}';
+    final cat = (uri.queryParameters['category'] ??
+            uri.queryParameters['cat'] ??
+            uri.queryParameters['q'] ??
+            '')
+        .trim();
+    final mode = (uri.queryParameters['mode'] ?? '').trim().toLowerCase();
+    final isVod =
+        mode == 'vod' || mode == 'movies' || uri.queryParameters['vod'] == '1';
+
+    _xtreamServerController.text = cleanOrigin;
+    _xtreamServerController.selection =
+        TextSelection.collapsed(offset: cleanOrigin.length);
+    _xtreamUserController.text = u;
+    _xtreamPassController.text = p;
+    if (cat.isNotEmpty) _xtreamCategoryController.text = cat;
+    setState(() => _xtreamIsVod = isVod);
+  }
+
+  Uri? _buildXtreamRequestUri({required bool isVod}) {
+    var server = _xtreamServerController.text.trim();
+    final username = _xtreamUserController.text.trim();
+    final password = _xtreamPassController.text.trim();
+    final category = _xtreamCategoryController.text.trim();
+
+    if (server.isEmpty || username.isEmpty || password.isEmpty) return null;
+    if (!RegExp(r'^https?://', caseSensitive: false).hasMatch(server)) {
+      server = 'http://$server';
+    }
+    final parsed = Uri.tryParse(server);
+    if (parsed == null || parsed.host.isEmpty) return null;
+
+    final queryParams = <String, String>{
+      'username': username,
+      'password': password,
+      if (isVod) 'mode': 'vod',
+      if (category.isNotEmpty) 'category': category,
+    };
+
+    return Uri(
+      scheme: parsed.scheme,
+      host: parsed.host,
+      port: parsed.hasPort ? parsed.port : null,
+      path: '/player_api.php',
+      queryParameters: queryParams,
+    );
+  }
+
+  Future<void> _connectXtream({
+    bool? overrideVod,
+    bool silentRefresh = false,
+  }) async {
+    final targetVod = overrideVod ?? _xtreamIsVod;
+    final requestUri = _buildXtreamRequestUri(isVod: targetVod);
+    if (requestUri == null) {
+      if (!silentRefresh) {
+        setState(() {
+          _xtreamError = 'Please enter Server URL, Username, and Password.';
+        });
+      }
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    if (!silentRefresh) {
+      HapticFeedback.lightImpact();
+      setState(() {
+        _xtreamIsVod = targetVod;
+        _xtreamLoading = true;
+        _xtreamError = null;
+      });
+    }
+
+    try {
+      final token = await AuthService().getToken();
+      final res = await http
+          .post(
+            ApiConfig.uri('/api/voice-rooms/video/parse-m3u'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'url': requestUri.toString()}),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      final data = jsonDecode(res.body);
+      if (!mounted) return;
+
+      if (res.statusCode != 200 || data['ok'] != true) {
+        if (!silentRefresh) {
+          setState(() {
+            _xtreamLoading = false;
+            _xtreamError =
+                (data['error'] ?? 'Could not connect to Xtream server.')
+                    .toString();
+          });
+        }
+        return;
+      }
+
+      final rawChannels = (data['channels'] as List?) ?? const [];
+      final parsedChannels = rawChannels
+          .whereType<Map>()
+          .map((m) => M3uChannelItem.fromJson(Map<String, dynamic>.from(m)))
+          .where((c) => c.url.isNotEmpty)
+          .toList();
+      final rawGroups = (data['groups'] as List?) ?? const ['All'];
+      final parsedGroups = rawGroups.map((g) => g.toString()).toList();
+      final effectiveGroups =
+          parsedGroups.isNotEmpty ? parsedGroups : const ['All'];
+      final nextSelectedGroup =
+          (silentRefresh && effectiveGroups.contains(_xtreamSelectedGroup))
+              ? _xtreamSelectedGroup
+              : 'All';
+      final hostLabel = requestUri.host;
+
+      _updateXtreamMemCache(
+        channels: parsedChannels,
+        groups: effectiveGroups,
+        selectedGroup: nextSelectedGroup,
+        isVod: targetVod,
+        hostLabel: hostLabel,
+      );
+
+      // Persist credentials + channel cache
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          _xtreamCredsKey,
+          jsonEncode({
+            'server': _xtreamServerController.text.trim(),
+            'username': _xtreamUserController.text.trim(),
+            'password': _xtreamPassController.text.trim(),
+            'category': _xtreamCategoryController.text.trim(),
+            'isVod': targetVod,
+          }),
+        );
+        await prefs.setString(
+          _xtreamSavedCacheKey,
+          jsonEncode({
+            'hostLabel': hostLabel,
+            'isVod': targetVod,
+            'channels': parsedChannels.map((c) => c.toJson()).toList(),
+            'groups': effectiveGroups,
+            'selectedGroup': nextSelectedGroup,
+            'savedAt': DateTime.now().millisecondsSinceEpoch,
+          }),
+        );
+      } catch (_) {}
+
+      setState(() {
+        _xtreamChannels = parsedChannels;
+        _xtreamGroups = effectiveGroups;
+        _xtreamSelectedGroup = nextSelectedGroup;
+        _xtreamIsVod = targetVod;
+        _xtreamHostLabel = hostLabel;
+        _xtreamShowForm = false;
+        _xtreamLoading = false;
+        _xtreamError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      if (!silentRefresh) {
+        setState(() {
+          _xtreamLoading = false;
+          _xtreamError =
+              'Connection failed or timed out. Check your Server URL & credentials.';
+        });
+      }
+    }
+  }
+
   List<M3uChannelItem> get _filteredChannels {
     Iterable<M3uChannelItem> list = _channels;
     if (_selectedGroup != 'All') {
@@ -546,10 +880,11 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
             indicatorWeight: 2.5,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white54,
-            labelStyle: TextStyle(fontSize: 12.sp, fontWeight: FontWeight.w700),
+            labelStyle: TextStyle(fontSize: 11.5.sp, fontWeight: FontWeight.w700),
             tabs: const [
               Tab(text: 'YouTube'),
-              Tab(text: 'M3U / HLS Stream'),
+              Tab(text: 'M3U / HLS'),
+              Tab(text: 'Xtream API'),
             ],
           ),
           Expanded(
@@ -558,6 +893,7 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
               children: [
                 _buildYouTubeTab(),
                 _buildM3uTab(),
+                _buildXtreamTab(),
               ],
             ),
           ),
@@ -971,72 +1307,556 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
                           padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 16.h),
                           itemCount: filtered.length,
                           separatorBuilder: (_, __) => SizedBox(height: 6.h),
-                          itemBuilder: (_, i) {
-                            final ch = filtered[i];
-                            return GestureDetector(
-                              onTap: () => _playM3uChannel(ch),
-                              child: Container(
-                                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
-                                decoration: BoxDecoration(
-                                  color: _card,
-                                  borderRadius: BorderRadius.circular(11.r),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 36.r,
-                                      height: 36.r,
-                                      decoration: BoxDecoration(
-                                        color: Colors.black26,
-                                        borderRadius: BorderRadius.circular(8.r),
-                                      ),
-                                      clipBehavior: Clip.antiAlias,
-                                      child: ch.logo.isNotEmpty
-                                          ? CachedNetworkImage(
-                                              imageUrl: ch.logo,
-                                              fit: BoxFit.contain,
-                                              errorWidget: (_, __, ___) => Icon(
-                                                Icons.tv_rounded,
-                                                color: Colors.white38,
-                                                size: 18.r,
-                                              ),
-                                            )
-                                          : Icon(Icons.tv_rounded, color: Colors.white38, size: 18.r),
-                                    ),
-                                    SizedBox(width: 10.w),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            ch.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 11.5.sp,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          SizedBox(height: 2.h),
-                                          Text(
-                                            ch.group,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(color: Colors.white54, fontSize: 9.5.sp),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Icon(Icons.play_arrow_rounded, color: _cyan, size: 22.r),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
+                          itemBuilder: (_, i) => _buildChannelTile(filtered[i]),
                         ),
         ),
       ],
+    );
+  }
+
+  Widget _buildXtreamTab() {
+    final filtered = _filteredXtreamChannels;
+    final showLoginForm = _xtreamShowForm || _xtreamChannels.isEmpty;
+
+    if (showLoginForm) {
+      return SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 18.h),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.dns_rounded, color: _cyan, size: 15.r),
+                SizedBox(width: 6.w),
+                Text(
+                  'Xtream Codes Login',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.sp,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                if (_xtreamChannels.isNotEmpty)
+                  GestureDetector(
+                    onTap: () => setState(() => _xtreamShowForm = false),
+                    child: Text(
+                      'Back to Channels',
+                      style: TextStyle(
+                        color: _cyan,
+                        fontSize: 10.5.sp,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            SizedBox(height: 10.h),
+            _buildXtreamInput(
+              controller: _xtreamServerController,
+              hint: 'Server URL (e.g. http://host:8080)',
+              icon: Icons.link_rounded,
+              keyboardType: TextInputType.url,
+              onChanged: _handleXtreamServerInputChanged,
+            ),
+            SizedBox(height: 8.h),
+            Row(
+              children: [
+                Expanded(
+                  child: _buildXtreamInput(
+                    controller: _xtreamUserController,
+                    hint: 'Username',
+                    icon: Icons.person_outline_rounded,
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                Expanded(
+                  child: _buildXtreamInput(
+                    controller: _xtreamPassController,
+                    hint: 'Password',
+                    icon: Icons.lock_outline_rounded,
+                    obscureText: _xtreamObscurePass,
+                    suffixIcon: GestureDetector(
+                      onTap: () => setState(
+                        () => _xtreamObscurePass = !_xtreamObscurePass,
+                      ),
+                      child: Icon(
+                        _xtreamObscurePass
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        color: Colors.white38,
+                        size: 16.r,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: 8.h),
+            _buildXtreamInput(
+              controller: _xtreamCategoryController,
+              hint: 'Category filter (optional, e.g. PH, NBA, HBO)',
+              icon: Icons.category_outlined,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _connectXtream(),
+            ),
+            SizedBox(height: 10.h),
+            // Live TV / Movies (VOD) mode toggle
+            Container(
+              padding: EdgeInsets.all(3.r),
+              decoration: BoxDecoration(
+                color: _card,
+                borderRadius: BorderRadius.circular(11.r),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _buildXtreamModePill(
+                      label: 'Live TV',
+                      icon: Icons.live_tv_rounded,
+                      selected: !_xtreamIsVod,
+                      onTap: () => setState(() => _xtreamIsVod = false),
+                    ),
+                  ),
+                  SizedBox(width: 4.w),
+                  Expanded(
+                    child: _buildXtreamModePill(
+                      label: 'Movies (VOD)',
+                      icon: Icons.movie_outlined,
+                      selected: _xtreamIsVod,
+                      onTap: () => setState(() => _xtreamIsVod = true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_xtreamError != null) ...[
+              SizedBox(height: 8.h),
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 7.h),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(9.r),
+                  border: Border.all(
+                    color: const Color(0xFFF87171).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  _xtreamError!,
+                  style: TextStyle(
+                    color: const Color(0xFFF87171),
+                    fontSize: 10.5.sp,
+                  ),
+                ),
+              ),
+            ],
+            SizedBox(height: 12.h),
+            GestureDetector(
+              onTap: _xtreamLoading ? null : () => _connectXtream(),
+              child: Container(
+                height: 40.h,
+                decoration: BoxDecoration(
+                  color: _xtreamLoading ? _cyan.withValues(alpha: 0.6) : _cyan,
+                  borderRadius: BorderRadius.circular(12.r),
+                ),
+                alignment: Alignment.center,
+                child: _xtreamLoading
+                    ? SizedBox(
+                        width: 18.r,
+                        height: 18.r,
+                        child: const CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(
+                        _xtreamIsVod
+                            ? 'Connect & Load Movies'
+                            : 'Connect & Load Live TV',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.sp,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+              ),
+            ),
+            SizedBox(height: 10.h),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.shield_outlined, color: Colors.white38, size: 13.r),
+                SizedBox(width: 6.w),
+                Expanded(
+                  child: Text(
+                    'Credentials stay private on KatsKlub\'s 1-to-many relay. 1 stream serves everyone in the room.',
+                    style: TextStyle(
+                      color: Colors.white38,
+                      fontSize: 9.5.sp,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Connected state: compact header + Live/VOD quick switch + search + groups + channels
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(14.w, 10.h, 14.w, 6.h),
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 7.h),
+            decoration: BoxDecoration(
+              color: _card,
+              borderRadius: BorderRadius.circular(11.r),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 7.r,
+                  height: 7.r,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF22C55E),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                SizedBox(width: 6.w),
+                Expanded(
+                  child: Text(
+                    _xtreamHostLabel.isNotEmpty ? _xtreamHostLabel : 'Xtream IPTV',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10.5.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                SizedBox(width: 6.w),
+                // Quick Live TV / VOD toggle pills
+                _buildCompactSwitchChip(
+                  label: 'Live',
+                  selected: !_xtreamIsVod,
+                  onTap: () {
+                    if (_xtreamIsVod && !_xtreamLoading) {
+                      _connectXtream(overrideVod: false);
+                    }
+                  },
+                ),
+                SizedBox(width: 4.w),
+                _buildCompactSwitchChip(
+                  label: 'Movies',
+                  selected: _xtreamIsVod,
+                  onTap: () {
+                    if (!_xtreamIsVod && !_xtreamLoading) {
+                      _connectXtream(overrideVod: true);
+                    }
+                  },
+                ),
+                SizedBox(width: 6.w),
+                GestureDetector(
+                  onTap: () => setState(() {
+                    _xtreamShowForm = true;
+                    _xtreamError = null;
+                  }),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 4.h),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(8.r),
+                    ),
+                    child: Text(
+                      'Edit',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 9.5.sp,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(14.w, 2.h, 14.w, 6.h),
+          child: TextField(
+            controller: _xtreamSearchController,
+            onChanged: (v) => setState(() => _xtreamQuery = v),
+            style: TextStyle(color: Colors.white, fontSize: 11.5.sp),
+            decoration: InputDecoration(
+              hintText:
+                  'Filter ${_xtreamChannels.length} ${_xtreamIsVod ? 'movies' : 'channels'}...',
+              hintStyle: TextStyle(color: Colors.white38, fontSize: 11.sp),
+              filled: true,
+              fillColor: _card,
+              isDense: true,
+              prefixIcon: Icon(
+                Icons.filter_list_rounded,
+                color: Colors.white54,
+                size: 16.r,
+              ),
+              contentPadding:
+                  EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10.r),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+        ),
+        if (_xtreamGroups.length > 1)
+          SizedBox(
+            height: 28.h,
+            child: ListView.separated(
+              padding: EdgeInsets.symmetric(horizontal: 14.w),
+              scrollDirection: Axis.horizontal,
+              itemCount: _xtreamGroups.length,
+              separatorBuilder: (_, __) => SizedBox(width: 6.w),
+              itemBuilder: (_, idx) {
+                final g = _xtreamGroups[idx];
+                final selected = g == _xtreamSelectedGroup;
+                return GestureDetector(
+                  onTap: () {
+                    _memXtreamSelectedGroup = g;
+                    setState(() => _xtreamSelectedGroup = g);
+                  },
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                    decoration: BoxDecoration(
+                      color: selected ? _cyan.withValues(alpha: 0.22) : _card,
+                      borderRadius: BorderRadius.circular(14.r),
+                      border: Border.all(
+                        color: selected ? _cyan : Colors.white12,
+                      ),
+                    ),
+                    child: Text(
+                      g,
+                      style: TextStyle(
+                        color: selected ? _cyan : Colors.white70,
+                        fontSize: 10.sp,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        SizedBox(height: 6.h),
+        Expanded(
+          child: _xtreamLoading
+              ? const Center(child: CircularProgressIndicator(color: _cyan))
+              : _xtreamError != null
+                  ? Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 24.w),
+                        child: Text(
+                          _xtreamError!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: const Color(0xFFF87171),
+                            fontSize: 11.5.sp,
+                          ),
+                        ),
+                      ),
+                    )
+                  : filtered.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No matching ${_xtreamIsVod ? 'movies' : 'channels'} found.',
+                            style: TextStyle(
+                              color: Colors.white54,
+                              fontSize: 11.sp,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 16.h),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) => SizedBox(height: 6.h),
+                          itemBuilder: (_, i) => _buildChannelTile(filtered[i]),
+                        ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildXtreamInput({
+    required TextEditingController controller,
+    required String hint,
+    required IconData icon,
+    bool obscureText = false,
+    TextInputType? keyboardType,
+    TextInputAction textInputAction = TextInputAction.next,
+    ValueChanged<String>? onChanged,
+    ValueChanged<String>? onSubmitted,
+    Widget? suffixIcon,
+  }) {
+    return TextField(
+      controller: controller,
+      obscureText: obscureText,
+      keyboardType: keyboardType,
+      textInputAction: textInputAction,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: TextStyle(color: Colors.white, fontSize: 11.5.sp),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(color: Colors.white38, fontSize: 10.5.sp),
+        filled: true,
+        fillColor: _card,
+        isDense: true,
+        prefixIcon: Icon(icon, color: Colors.white54, size: 16.r),
+        suffixIcon: suffixIcon != null
+            ? Padding(
+                padding: EdgeInsets.only(right: 10.w),
+                child: suffixIcon,
+              )
+            : null,
+        suffixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+        contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11.r),
+          borderSide: BorderSide.none,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildXtreamModePill({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(vertical: 7.h),
+        decoration: BoxDecoration(
+          color: selected ? _cyan.withValues(alpha: 0.22) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8.r),
+          border: Border.all(
+            color: selected ? _cyan : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: selected ? _cyan : Colors.white54, size: 14.r),
+            SizedBox(width: 5.w),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? _cyan : Colors.white70,
+                fontSize: 11.sp,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactSwitchChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+        decoration: BoxDecoration(
+          color: selected ? _cyan.withValues(alpha: 0.22) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8.r),
+          border: Border.all(
+            color: selected ? _cyan : Colors.white12,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? _cyan : Colors.white60,
+            fontSize: 9.5.sp,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChannelTile(M3uChannelItem ch) {
+    return GestureDetector(
+      onTap: () => _playM3uChannel(ch),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: _card,
+          borderRadius: BorderRadius.circular(11.r),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36.r,
+              height: 36.r,
+              decoration: BoxDecoration(
+                color: Colors.black26,
+                borderRadius: BorderRadius.circular(8.r),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ch.logo.isNotEmpty
+                  ? CachedNetworkImage(
+                      imageUrl: ch.logo,
+                      fit: BoxFit.contain,
+                      errorWidget: (_, __, ___) => Icon(
+                        Icons.tv_rounded,
+                        color: Colors.white38,
+                        size: 18.r,
+                      ),
+                    )
+                  : Icon(Icons.tv_rounded, color: Colors.white38, size: 18.r),
+            ),
+            SizedBox(width: 10.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    ch.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 2.h),
+                  Text(
+                    ch.group,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.white54, fontSize: 9.5.sp),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.play_arrow_rounded, color: _cyan, size: 22.r),
+          ],
+        ),
+      ),
     );
   }
 }
