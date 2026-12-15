@@ -1,5 +1,6 @@
 package com.katsklub.app
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,9 +8,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.core.content.ContextCompat
 
 class VoiceRoomService : Service() {
 
@@ -122,11 +125,28 @@ class VoiceRoomService : Service() {
         val notification = builder.build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
+            val hasMicPermission = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+
+            val serviceTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMicPermission) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
+            }
+
+            try {
+                startForeground(NOTIFICATION_ID, notification, serviceTypes)
+            } catch (_: SecurityException) {
+                // Fallback to mediaPlayback only if Android 14+ blocks microphone FGS upgrade from background
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }

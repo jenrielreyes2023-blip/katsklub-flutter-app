@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
+import 'voice_room_foreground_service.dart';
 
 /// Global Singleton Service managing ZegoCloud RTC Engine for KatsKlub Voice Rooms.
 class ZegoVoiceService {
@@ -275,6 +276,11 @@ class ZegoVoiceService {
     // Check microphone permission
     final status = await Permission.microphone.request();
     final micGranted = status.isGranted;
+    if (micGranted) {
+      // Upgrade running Android foreground service to include MICROPHONE type
+      // so voice capture keeps working even when the user turns off the screen.
+      unawaited(VoiceRoomForegroundService.refresh());
+    }
 
     try {
       // Re-assert High-Fidelity 192kbps Stereo encoding before stream publishing begins
