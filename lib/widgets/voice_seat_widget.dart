@@ -74,14 +74,14 @@ class VoiceSeatWidget extends StatelessWidget {
     final shouldForceStopWave = effectiveAway ||
         (!isMusicDjPlaying && (seat.isMuted || isHostStreamingOtherDjAux));
 
-    final avatarSize = compact ? 33.w : (isHost ? 58.w : 46.w);
+    final avatarSize = compact ? 29.w : (isHost ? 58.w : 46.w);
     final rippleSize = compact
-        ? (hasFrame ? 50.w : 46.w)
+        ? (hasFrame ? 43.w : 39.w)
         : (isHost
             ? (hasFrame ? 92.w : 84.w)
             : (hasFrame ? 74.w : 68.w));
 
-    final seatWidth = compact ? 36.w : (isHost ? 84.w : 54.w);
+    final seatWidth = compact ? 34.w : (isHost ? 84.w : 54.w);
 
     return RepaintBoundary(
       child: SizedBox(
@@ -162,9 +162,9 @@ class VoiceSeatWidget extends StatelessWidget {
                           style: TextStyle(
                             fontFamily: 'SF Pro Rounded',
                             color: Colors.white.withValues(alpha: 0.95),
-                            fontSize: 11.sp,
+                            fontSize: compact ? 8.5.sp : 11.sp,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: 1.2,
+                            letterSpacing: compact ? 0.6 : 1.2,
                             shadows: const [
                               Shadow(
                                 color: Colors.black,
@@ -210,7 +210,7 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: Icon(
                       Icons.lock_rounded,
                       color: Colors.white30,
-                      size: compact ? 13.r : 16,
+                      size: compact ? 11.5.r : 16,
                     ),
                   ),
                 )
@@ -230,7 +230,7 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: Icon(
                       Icons.add_rounded,
                       color: Colors.white,
-                      size: compact ? 15.r : 20.r,
+                      size: compact ? 13.5.r : 20.r,
                     ),
                   ),
                 ),
@@ -242,11 +242,14 @@ class VoiceSeatWidget extends StatelessWidget {
                   bottom: -1,
                   right: -1,
                   child: Container(
-                    padding: EdgeInsets.all(isHost ? 3.5 : 2.5),
+                    padding: EdgeInsets.all(compact ? 2.0 : (isHost ? 3.5 : 2.5)),
                     decoration: BoxDecoration(
                       color: const Color(0xFFEF4444),
                       shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFF0F1015), width: 1.8),
+                      border: Border.all(
+                        color: const Color(0xFF0F1015),
+                        width: compact ? 1.4 : 1.8,
+                      ),
                       boxShadow: [
                         BoxShadow(
                           color: const Color(0xFFEF4444).withValues(alpha: 0.55),
@@ -258,7 +261,7 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: Icon(
                       Icons.mic_off_rounded,
                       color: Colors.white,
-                      size: isHost ? 12.r : 10.r,
+                      size: compact ? 8.5.r : (isHost ? 12.r : 10.r),
                     ),
                   ),
                 ),
