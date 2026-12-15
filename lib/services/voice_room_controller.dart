@@ -3468,9 +3468,11 @@ class VoiceRoomController extends ChangeNotifier {
       }
       _hostSoundLevel = 0.0;
       soundLevelTick.value++;
-      // Clear _currentRoom and invalidate any in-flight music load up front
+      // Clear _currentRoom and stop any active Watch Party video up front
       // so async downloads or socket events cannot restart playback after exit.
       _currentRoom = null;
+      _videoState = VoiceRoomVideoState.empty;
+      VoiceRoomVideoPlayerService().reset();
       _musicLoadGeneration++;
       _localPlaybackActive = false;
       _currentPlayingTrackId = null;
