@@ -13,7 +13,7 @@ Map<String, dynamic> _discussionJson({
     'isDiscussion': true,
     titleKey: 'Bagyo Update sa Manila',
     aboutKey: 'Short news-style summary about the storm.',
-    coverKey: 'https://media.katsklub.top/attachments/cover.webp',
+    coverKey: 'https://media.katsklub.co.uk/attachments/cover.webp',
     sourceKey: 'Photo: KatsKlub Weather Team',
     'authorFullName': 'Test Persona',
     'authorUsername': 'test.persona',
@@ -30,7 +30,7 @@ void main() {
       expect(post.discussionTitle, 'Bagyo Update sa Manila');
       expect(post.discussionAbout, 'Short news-style summary about the storm.');
       expect(post.discussionCoverUrl,
-          'https://media.katsklub.top/attachments/cover.webp');
+          'https://media.katsklub.co.uk/attachments/cover.webp');
       expect(post.discussionCoverSource, 'Photo: KatsKlub Weather Team');
       expect(post.displayTitle, 'Bagyo Update sa Manila');
     });

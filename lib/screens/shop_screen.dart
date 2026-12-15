@@ -33,7 +33,7 @@ const List<ThemeProductData> themeProducts = [
         'The Starlight Whales postcard theme is now active on your account! Your posts now feature the animated starlight whales.',
     previewLabel: 'you',
     previewInitial: '🐋',
-    assetPath: 'https://media.katsklub.top/postcard/starlight-whales.webp',
+    assetPath: 'https://media.katsklub.co.uk/postcard/starlight-whales.webp',
     previewGradient: [
       Color(0xFF0F172A),
       Color(0xFF1E293B),
@@ -2741,7 +2741,7 @@ class _ShopScreenState extends State<ShopScreen> {
         return e['loopUrl']?.toString() ?? e['introUrl']?.toString() ?? '';
       }
     }
-    return 'https://media.katsklub.top/effects/$key/loop_v2.webp';
+    return 'https://media.katsklub.co.uk/effects/$key/loop_v2.webp';
   }
 
   Widget _buildOwnedCosmeticCard(Map<String, dynamic> item) {

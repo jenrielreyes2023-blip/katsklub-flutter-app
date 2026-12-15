@@ -10672,7 +10672,7 @@ class StandaloneVoiceTestScreen extends StatefulWidget {
 
 class _StandaloneVoiceTestScreenState extends State<StandaloneVoiceTestScreen> {
   static const String _testUrl =
-      'https://media.katsklub.top/messages/message-97f4cc4c-4635-4f56-a18d-b0cc9112ab65.m4a';
+      'https://media.katsklub.co.uk/messages/message-97f4cc4c-4635-4f56-a18d-b0cc9112ab65.m4a';
 
   final AudioPlayer _player = AudioPlayer();
   bool _isPlaying = false;

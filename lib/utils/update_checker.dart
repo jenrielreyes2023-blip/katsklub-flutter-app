@@ -6,7 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 class UpdateChecker {
   static final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
-  static const String _versionUrl = 'https://katsklub.top/app-version.json';
+  static const String _versionUrl = 'https://katsklub.co.uk/app-version.json';
 
   static Future<void> checkForUpdates() async {
     try {
@@ -17,7 +17,7 @@ class UpdateChecker {
       final data = json.decode(response.body);
       final String latestVersion = data['latestVersion'] ?? '1.0.0';
       final int latestBuildNumber = data['latestBuildNumber'] ?? 1;
-      final String downloadUrl = data['downloadUrl'] ?? 'https://katsklub.top/katsklub-latest.apk';
+      final String downloadUrl = data['downloadUrl'] ?? 'https://katsklub.co.uk/katsklub-latest.apk';
       final String releaseNotes = data['releaseNotes'] ?? 'A new version of KatsKlub is available.';
       final bool forceUpdate = data['forceUpdate'] ?? false;
 

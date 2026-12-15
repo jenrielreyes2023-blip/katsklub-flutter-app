@@ -1445,7 +1445,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   Future<void> _handleCopyProfileLink() async {
     final username = _profileUser.username?.trim() ?? '';
     final path = username.isEmpty ? 'profile' : 'profile/$username';
-    await Clipboard.setData(ClipboardData(text: 'https://katsklub.top/$path'));
+    await Clipboard.setData(ClipboardData(text: 'https://katsklub.co.uk/$path'));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Profile link copied.')),
@@ -3909,7 +3909,7 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
     try {
       Uint8List? bytes;
       final fileName = widget.svgaPath.split('/').last;
-      final cdnUrl = 'https://media.katsklub.top/badges/$fileName?v=4';
+      final cdnUrl = 'https://media.katsklub.co.uk/badges/$fileName?v=4';
       try {
         final file = await DefaultCacheManager().getSingleFile(cdnUrl);
         bytes = await file.readAsBytes();
@@ -4510,7 +4510,7 @@ enum _ProfileAchievementTheme {
       iconSvg: '',
       iconWidth: 0,
       iconHeight: 0,
-      assetPillPath: 'https://media.katsklub.top/badges/risingpaw.webp',
+      assetPillPath: 'https://media.katsklub.co.uk/badges/risingpaw.webp',
     ),
   ),
   top50(
@@ -4603,7 +4603,7 @@ enum _ProfileAchievementTheme {
       iconSvg: '',
       iconWidth: 0,
       iconHeight: 0,
-      assetPillPath: 'https://media.katsklub.top/badges/soulful.webp',
+      assetPillPath: 'https://media.katsklub.co.uk/badges/soulful.webp',
     ),
   ),
   samuraiBadge(
@@ -4617,7 +4617,7 @@ enum _ProfileAchievementTheme {
       iconSvg: '',
       iconWidth: 0,
       iconHeight: 0,
-      assetPillPath: 'https://media.katsklub.top/badges/samurai.webp',
+      assetPillPath: 'https://media.katsklub.co.uk/badges/samurai.webp',
     ),
   );
 

@@ -15,7 +15,7 @@ class ZegoVoiceService {
   static const String appSign =
       '6ece666f0702e903e95f2053af71b99963078e56795cbb6cad9da800c93ce6ec';
 
-  static const String _configUrl = 'https://katsklub.top/zego-config.json';
+  static const String _configUrl = 'https://katsklub.co.uk/zego-config.json';
 
   // Katsklub Inc
   /// Fetches the current Zego credentials from the server so a credential

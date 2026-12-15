@@ -622,14 +622,14 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
           // fallback gracefully to CDN URL
           final fileName = targetPath.split('/').last;
           try {
-            final cdnUrl = 'https://media.katsklub.top/frames/$fileName';
+            final cdnUrl = 'https://media.katsklub.co.uk/frames/$fileName';
             final file = await DefaultCacheManager().getSingleFile(cdnUrl);
             bytes = await file.readAsBytes();
           } catch (_) {
             try {
               final res = await http
                   .get(Uri.parse(
-                      'https://media.katsklub.top/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'))
+                      'https://media.katsklub.co.uk/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'))
                   .timeout(const Duration(seconds: 10));
               if (res.statusCode == 200) bytes = res.bodyBytes;
             } catch (_) {}
@@ -673,7 +673,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
           final fileName = targetPath.split('/').last;
           final freshRes = await http
               .get(Uri.parse(
-                  'https://media.katsklub.top/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'))
+                  'https://media.katsklub.co.uk/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'))
               .timeout(const Duration(seconds: 10));
           if (freshRes.statusCode != 200 || freshRes.bodyBytes.isEmpty) {
             throw Exception('HTTP ${freshRes.statusCode}');

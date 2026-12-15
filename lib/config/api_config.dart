@@ -1,7 +1,7 @@
 class ApiConfig {
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://katsklub.top',
+    defaultValue: 'https://katsklub.co.uk',
   );
 
   static String get baseUrl => apiBaseUrl;
@@ -51,8 +51,18 @@ class ApiConfig {
     return Uri.parse('$apiBaseUrl$path');
   }
 
+  static String _migrateLegacyHost(String url) {
+    if (!url.contains('katsklub.top')) return url;
+    return url
+        .replaceAll('media.katsklub.top', 'media.katsklub.co.uk')
+        .replaceAll('cdn.katsklub.top/effects/', 'media.katsklub.co.uk/effects/')
+        .replaceAll('cdn.katsklub.top', 'cdn.katsklub.co.uk')
+        .replaceAll('https://katsklub.top', 'https://katsklub.co.uk')
+        .replaceAll('http://katsklub.top', 'https://katsklub.co.uk');
+  }
+
   static String assetUrl(String value) {
-    final url = value.trim();
+    final url = _migrateLegacyHost(value.trim());
     if (url.isEmpty || url.startsWith('data:')) {
       return url;
     }
@@ -67,8 +77,8 @@ class ApiConfig {
       // Fast Direct CDN access: Cloudflare R2 and Bunny CDN have global caching
       // and do not need to be proxied through the Node.js backend.
       final host = assetUri.host.toLowerCase();
-      if (host.contains('media.katsklub.top') ||
-          host.contains('cdn.katsklub.top') ||
+      if (host.contains('media.katsklub.co.uk') ||
+          host.contains('cdn.katsklub.co.uk') ||
           host.contains('bunnycdn.com') ||
           host.contains('.r2.dev') ||
           host.contains('r2.cloudflarestorage.com')) {
@@ -109,15 +119,15 @@ class ApiConfig {
 
   /// Resolves an avatar frame to a Cloudflare R2 CDN URL or local asset path.
   static String frameUrl(String value) {
-    final url = value.trim();
+    final url = _migrateLegacyHost(value.trim());
     if (url.isEmpty || url == 'none') return '';
     if (url.startsWith('assets/')) return url;
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return Uri.encodeFull(url);
     }
     if (url.startsWith('/')) {
-      return 'https://media.katsklub.top${Uri.encodeFull(url)}';
+      return 'https://media.katsklub.co.uk${Uri.encodeFull(url)}';
     }
-    return 'https://media.katsklub.top/frames/${Uri.encodeComponent(url)}';
+    return 'https://media.katsklub.co.uk/frames/${Uri.encodeComponent(url)}';
   }
 }

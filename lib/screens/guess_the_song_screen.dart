@@ -28,39 +28,39 @@ class GuessTheSongScreen extends StatefulWidget {
 
 class _GuessTheSongScreenState extends State<GuessTheSongScreen> {
   static const String _gameUrl =
-      'https://cdn.katsklub.top/games/guess-the-song/index.html?v=10';
+      'https://cdn.katsklub.co.uk/games/guess-the-song/index.html?v=10';
 
   // Active KatsKlub community personas for simulated 1v1 duel matchmaking
   static final List<Map<String, String>> _communityPersonas = [
     {
       'name': 'Yume Aiko',
       'avatarUrl':
-          'https://media.katsklub.top/avatars/avatar-45ececd7-d586-4a19-9436-5a0f4db30304-1787957853822.webp',
+          'https://media.katsklub.co.uk/avatars/avatar-45ececd7-d586-4a19-9436-5a0f4db30304-1787957853822.webp',
     },
     {
       'name': 'Eri Natsuki',
       'avatarUrl':
-          'https://media.katsklub.top/avatars/avatar-f38a6bf2-ec7a-4b53-8ae7-4597fdad6cc7-1787958330398.webp',
+          'https://media.katsklub.co.uk/avatars/avatar-f38a6bf2-ec7a-4b53-8ae7-4597fdad6cc7-1787958330398.webp',
     },
     {
       'name': 'Katrina Velasco',
       'avatarUrl':
-          'https://media.katsklub.top/avatars/avatar-d1785d88-4ebe-45da-aed6-e458d6785c78-1786531234431.webp',
+          'https://media.katsklub.co.uk/avatars/avatar-d1785d88-4ebe-45da-aed6-e458d6785c78-1786531234431.webp',
     },
     {
       'name': 'Yuna Shiho',
       'avatarUrl':
-          'https://media.katsklub.top/avatars/avatar-7a5f1ebc-f3f9-4dce-96ee-128c682dc81a-1787958323418.webp',
+          'https://media.katsklub.co.uk/avatars/avatar-7a5f1ebc-f3f9-4dce-96ee-128c682dc81a-1787958323418.webp',
     },
     {
       'name': 'Aiko Rin',
       'avatarUrl':
-          'https://media.katsklub.top/avatars/avatar-4397b2e6-e3ca-4d61-837c-4827227bd10f-1787958325624.webp',
+          'https://media.katsklub.co.uk/avatars/avatar-4397b2e6-e3ca-4d61-837c-4827227bd10f-1787958325624.webp',
     },
     {
       'name': 'Mikaela Santos',
       'avatarUrl':
-          'https://media.katsklub.top/avatars/avatar-0209d6ab-69bb-47b7-beba-3cc0ff79c6c1-1786531809416.webp',
+          'https://media.katsklub.co.uk/avatars/avatar-0209d6ab-69bb-47b7-beba-3cc0ff79c6c1-1786531809416.webp',
     },
   ];
 

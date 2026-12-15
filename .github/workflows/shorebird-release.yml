@@ -97,7 +97,7 @@ jobs:
           name: katsklub-shorebird-release-apk
           path: ${{ steps.apk.outputs.path }}
 
-      - name: Deploy Shorebird APK to https://katsklub.top/katsklub-latest.apk
+      - name: Deploy Shorebird APK to https://katsklub.co.uk/katsklub-latest.apk
         run: |
           echo "Deploying Shorebird APK to server..."
           VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: *//;s/ *$//')
@@ -107,8 +107,8 @@ jobs:
           FORCE_UPDATE=$(python3 -c "import json; print(str(json.load(open('app-version.json')).get('forceUpdate', False)).lower())")
           echo "Deploying version $APP_VERSION build $BUILD_NUMBER (forceUpdate=$FORCE_UPDATE)"
           curl --fail --retry 3 --retry-delay 5 \
-            --resolve katsklub.top:443:43.134.234.140 \
-            -X POST https://katsklub.top/api/admin/deploy-apk \
+            --resolve katsklub.co.uk:443:43.134.234.140 \
+            -X POST https://katsklub.co.uk/api/admin/deploy-apk \
             -H "x-deploy-token: ${{ secrets.APK_DEPLOY_TOKEN }}" \
             -F "apk=@${{ steps.apk.outputs.path }}" \
             -F "version=$APP_VERSION" \
