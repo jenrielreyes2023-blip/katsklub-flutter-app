@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -14,6 +15,9 @@ class VoiceRoomCard extends StatelessWidget {
 
   /// Cover square is ~54dp, so 180px covers 3x screens crisply.
   static const int _coverCacheSize = 180;
+
+  /// Tiny host profile avatar is ~14dp, so 48px covers 3x screens crisply.
+  static const int _hostAvatarCacheSize = 48;
 
   const VoiceRoomCard({
     super.key,
@@ -84,9 +88,6 @@ class VoiceRoomCard extends StatelessWidget {
     final categoryLabel = room.isVideoMode
         ? 'Video'
         : (room.category.trim().isNotEmpty ? room.category.trim() : 'Chill');
-    final hostLabel = room.host.fullName.trim().isNotEmpty
-        ? room.host.fullName.trim()
-        : room.host.username.trim();
     final vibeText = badge.vibeLabel;
 
     final isOwner = room.viewerRole == 'owner' ||
@@ -220,11 +221,11 @@ class VoiceRoomCard extends StatelessWidget {
 
                       SizedBox(height: 6.5.h),
 
-                      // Line 2: 3-bar signal icon + active count + active video title OR vibe tag
+                      // Line 2: Animated green equalizer + active count + mini host avatar + active video title OR vibe tag
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          const _MiniSignalBars(),
+                          _AnimatedGreenEqualizer(phaseSeed: room.id),
                           SizedBox(width: 4.w),
                           Text(
                             '$_activeCount',
@@ -236,7 +237,9 @@ class VoiceRoomCard extends StatelessWidget {
                               height: 1.0,
                             ),
                           ),
-                          SizedBox(width: 8.w),
+                          SizedBox(width: 5.w),
+                          _buildHostMiniAvatar(),
+                          SizedBox(width: 7.w),
                           if (room.isVideoMode && room.hasActiveVideo) ...[
                             _buildVideoSourceIcon(),
                             SizedBox(width: 4.w),
@@ -265,35 +268,22 @@ class VoiceRoomCard extends StatelessWidget {
                               size: 10.r,
                             ),
                             SizedBox(width: 3.w),
-                            Text(
-                              vibeText,
-                              style: TextStyle(
-                                fontFamily: 'SF Pro Rounded',
-                                color: room.isVideoMode
-                                    ? const Color(0xFFFF6B2C)
-                                    : const Color(0xFF19B5EC),
-                                fontSize: 9.5.sp,
-                                fontWeight: FontWeight.w500,
-                                height: 1.0,
-                              ),
-                            ),
-                            if (hostLabel.isNotEmpty) ...[
-                              SizedBox(width: 5.w),
-                              Expanded(
-                                child: Text(
-                                  '· $hostLabel',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontFamily: 'SF Pro Rounded',
-                                    color: const Color(0xFFA0A7B4),
-                                    fontSize: 9.5.sp,
-                                    fontWeight: FontWeight.w400,
-                                    height: 1.0,
-                                  ),
+                            Expanded(
+                              child: Text(
+                                vibeText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: room.isVideoMode
+                                      ? const Color(0xFFFF6B2C)
+                                      : const Color(0xFF19B5EC),
+                                  fontSize: 9.5.sp,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.0,
                                 ),
                               ),
-                            ],
+                            ),
                           ],
                         ],
                       ),
@@ -402,6 +392,67 @@ class VoiceRoomCard extends StatelessWidget {
     );
   }
 
+  Widget _buildHostMiniAvatar() {
+    final avatarUrl = room.host.avatarUrl.trim();
+    if (avatarUrl.isEmpty) {
+      return _buildFallbackHostAvatar();
+    }
+
+    return SizedBox(
+      width: 14.r,
+      height: 14.r,
+      child: CachedNetworkImage(
+        imageUrl: avatarUrl,
+        fit: BoxFit.cover,
+        memCacheWidth: _hostAvatarCacheSize,
+        memCacheHeight: _hostAvatarCacheSize,
+        fadeInDuration: Duration.zero,
+        fadeOutDuration: Duration.zero,
+        imageBuilder: (context, imageProvider) => DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: const Color(0xFFE2E8F0),
+              width: 0.7,
+            ),
+            image: DecorationImage(
+              image: imageProvider,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        placeholder: (_, __) => const DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color(0xFFF1F5F9),
+            shape: BoxShape.circle,
+          ),
+        ),
+        errorWidget: (_, __, ___) => _buildFallbackHostAvatar(),
+      ),
+    );
+  }
+
+  Widget _buildFallbackHostAvatar() {
+    return Container(
+      width: 14.r,
+      height: 14.r,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE6F8FF),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: const Color(0xFFD0F0FF),
+          width: 0.7,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.person_rounded,
+        color: const Color(0xFF1DBBFF),
+        size: 9.r,
+      ),
+    );
+  }
+
   Widget _buildFallbackCover() {
     return Container(
       decoration: BoxDecoration(
@@ -436,45 +487,109 @@ class _CategoryBadgeStyle {
   });
 }
 
-class _MiniSignalBars extends StatelessWidget {
-  const _MiniSignalBars();
+/// Lightweight animated 3-bar green live equalizer painted directly onto canvas
+/// inside its own [RepaintBoundary] so lobby scrolling stays butter-smooth.
+class _AnimatedGreenEqualizer extends StatefulWidget {
+  const _AnimatedGreenEqualizer({required this.phaseSeed});
+
+  final int phaseSeed;
+
+  @override
+  State<_AnimatedGreenEqualizer> createState() => _AnimatedGreenEqualizerState();
+}
+
+class _AnimatedGreenEqualizerState extends State<_AnimatedGreenEqualizer>
+    with SingleTickerProviderStateMixin {
+  static const Color _liveGreen = Color(0xFF22C55E);
+
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    const barColor = Color(0xFFC5CCD6);
-    return SizedBox(
-      width: 9.w,
-      height: 8.h,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Container(
-            width: 1.8.w,
-            height: 3.8.h,
-            decoration: BoxDecoration(
-              color: barColor,
-              borderRadius: BorderRadius.circular(1.2),
-            ),
+    final phaseOffset = (widget.phaseSeed % 7) * 0.85;
+    return RepaintBoundary(
+      child: SizedBox(
+        width: 10.w,
+        height: 9.h,
+        child: CustomPaint(
+          painter: _GreenEqualizerPainter(
+            animation: _controller,
+            color: _liveGreen,
+            phaseOffset: phaseOffset,
           ),
-          Container(
-            width: 1.8.w,
-            height: 7.h,
-            decoration: BoxDecoration(
-              color: barColor,
-              borderRadius: BorderRadius.circular(1.2),
-            ),
-          ),
-          Container(
-            width: 1.8.w,
-            height: 5.h,
-            decoration: BoxDecoration(
-              color: barColor,
-              borderRadius: BorderRadius.circular(1.2),
-            ),
-          ),
-        ],
+        ),
       ),
     );
+  }
+}
+
+class _GreenEqualizerPainter extends CustomPainter {
+  _GreenEqualizerPainter({
+    required this.animation,
+    required this.color,
+    required this.phaseOffset,
+  }) : super(repaint: animation);
+
+  final Animation<double> animation;
+  final Color color;
+  final double phaseOffset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    final t = animation.value * 2 * math.pi + phaseOffset;
+    final f1 = 0.5 + 0.5 * math.sin(t);
+    final f2 = 0.5 + 0.5 * math.sin(t * 2 + 1.3);
+    final f3 = 0.5 + 0.5 * math.sin(t + 2.4);
+
+    final heights = [
+      size.height * (0.28 + 0.67 * f1),
+      size.height * (0.32 + 0.68 * f2),
+      size.height * (0.25 + 0.65 * f3),
+    ];
+
+    final barWidth = (size.width * 0.22).clamp(1.6, 2.4).toDouble();
+    final radius = Radius.circular(barWidth * 0.5);
+    final xs = [
+      0.0,
+      (size.width - barWidth) * 0.5,
+      size.width - barWidth,
+    ];
+
+    for (int i = 0; i < 3; i++) {
+      final h = heights[i];
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(xs[i], size.height - h, barWidth, h),
+          radius,
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GreenEqualizerPainter oldDelegate) {
+    return oldDelegate.color != color ||
+        oldDelegate.phaseOffset != phaseOffset ||
+        oldDelegate.animation != animation;
   }
 }
