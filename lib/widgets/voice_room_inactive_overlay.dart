@@ -94,9 +94,7 @@ class _RecommendedRoomTile extends StatelessWidget {
     final avatarUrl = room.coverUrl.trim().isNotEmpty
         ? room.coverUrl.trim()
         : room.host.avatarUrl.trim();
-    final onlineCount = room.audienceCount > 0
-        ? room.audienceCount
-        : (room.occupiedSeatsCount + (room.isHostInRoom ? 1 : 0));
+    final onlineCount = room.activeMemberCount;
     final displayOnline = onlineCount > 0 ? onlineCount : 1;
     final initial = room.title.trim().isNotEmpty
         ? room.title.trim().characters.first.toUpperCase()

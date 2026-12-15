@@ -1000,16 +1000,11 @@ class VoiceRoomController extends ChangeNotifier {
       final parsed = (data['rooms'] as List)
           .whereType<Map>()
           .map((m) => VoiceRoom.fromJson(Map<String, dynamic>.from(m)))
-          .where((r) => r.id != currentId && !r.isLocked && !r.hasPin)
+          .where((r) => r.id != currentId && !r.isLocked && !r.hasPin && r.activeMemberCount > 0)
           .toList();
 
       parsed.sort((a, b) {
-        final aActive = (a.isHostInRoom || a.occupiedSeatsCount > 0 || a.audienceCount > 0) ? 1 : 0;
-        final bActive = (b.isHostInRoom || b.occupiedSeatsCount > 0 || b.audienceCount > 0) ? 1 : 0;
-        if (bActive != aActive) return bActive.compareTo(aActive);
-        final aCount = a.audienceCount > 0 ? a.audienceCount : a.occupiedSeatsCount;
-        final bCount = b.audienceCount > 0 ? b.audienceCount : b.occupiedSeatsCount;
-        return bCount.compareTo(aCount);
+        return b.activeMemberCount.compareTo(a.activeMemberCount);
       });
 
       return parsed.take(limit).toList();

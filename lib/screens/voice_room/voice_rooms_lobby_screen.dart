@@ -115,8 +115,15 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
       setState(() => _isLoading = true);
     }
     try {
+      final token = await AuthService().getToken();
       final res = await http
-          .get(ApiConfig.uri('/api/voice-rooms'))
+          .get(
+            ApiConfig.uri('/api/voice-rooms'),
+            headers: {
+              'Accept': 'application/json',
+              if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+            },
+          )
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
@@ -183,10 +190,13 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
     }
 
     // 2. Sticky sub-tab filter
+    // Rooms with 0 active people are hidden from public lobby tabs (Popular/Follow)
+    // and only remain accessible to their host under My Room so they can re-enter.
     switch (_selectedSubTab) {
       case _LobbySubTab.follow:
         final myId = _currentUser?.id;
         list = list.where((r) {
+          if (r.activeMemberCount <= 0) return false;
           if (myId != null && r.host.id.toString() == myId.toString()) {
             return true;
           }
@@ -202,6 +212,7 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
         }
         break;
       case _LobbySubTab.popular:
+        list = list.where((r) => r.activeMemberCount > 0);
         break;
     }
 
@@ -219,10 +230,10 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
     }
 
     final result = list.toList();
-    // Sort by activity (audience + occupied seats) descending, then room level
+    // Sort by active people count descending, then permanent status and room level
     result.sort((a, b) {
-      final scoreA = (a.audienceCount > 0 ? a.audienceCount : a.occupiedSeatsCount);
-      final scoreB = (b.audienceCount > 0 ? b.audienceCount : b.occupiedSeatsCount);
+      final scoreA = a.activeMemberCount;
+      final scoreB = b.activeMemberCount;
       if (scoreB != scoreA) return scoreB.compareTo(scoreA);
       if (b.isPermanent != a.isPermanent) return b.isPermanent ? 1 : -1;
       return b.level.compareTo(a.level);

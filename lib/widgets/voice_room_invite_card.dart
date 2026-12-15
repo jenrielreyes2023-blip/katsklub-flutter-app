@@ -101,7 +101,7 @@ class _VoiceRoomInviteCardState extends State<VoiceRoomInviteCard> {
     if (targetCode.isNotEmpty) {
       try {
         final res = await http
-            .get(ApiConfig.uri('/api/voice-rooms'), headers: headers)
+            .get(ApiConfig.uri('/api/voice-rooms?includeEmpty=true'), headers: headers)
             .timeout(const Duration(seconds: 8));
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);

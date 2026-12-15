@@ -229,6 +229,7 @@ class VoiceRoom {
   final int fansCount;
   final bool isRoomFan;
   final List<VoiceSeat> seats;
+  final bool hasSeatsSnapshot;
   int audienceCount;
 
   VoiceRoom({
@@ -264,6 +265,7 @@ class VoiceRoom {
     this.fansCount = 0,
     this.isRoomFan = false,
     required this.seats,
+    this.hasSeatsSnapshot = false,
     this.audienceCount = 0,
   })  : level = level.clamp(1, 10),
         _isHostInRoom = isHostInRoom ?? true,
@@ -278,17 +280,22 @@ class VoiceRoom {
   bool get isPermanent => roomType.toLowerCase() == 'permanent';
   bool get isExpired => expiresAt != null && expiresAt!.isBefore(DateTime.now());
 
+  /// Total active people currently in the room (works for both lobby summary
+  /// cards where `seats` isn't populated and full room payloads).
+  /// Returns `0` when nobody (neither host, seated speaker, nor listener) is in the room.
+  int get activeMemberCount {
+    final effectiveSeats = hasSeatsSnapshot
+        ? seats.where((s) => s.user != null && s.user!.id != host.id).length
+        : occupiedSeatsCount;
+    final knownCount = (isHostInRoom ? 1 : 0) + effectiveSeats;
+    return audienceCount > knownCount ? audienceCount : knownCount;
+  }
+
   /// Total participants in the voice room (Host + Seated Speakers + Audience).
   /// Guarantees that an open, active room never shows 0 participants.
   int get participantCount {
-    int knownCount = isHostInRoom ? 1 : 0;
-    final occupiedGuestSeats = seats.where((s) => s.user != null && s.user!.id != host.id).length;
-    knownCount += occupiedGuestSeats;
-
-    if (audienceCount > knownCount) {
-      return audienceCount;
-    }
-    return knownCount > 0 ? knownCount : 1;
+    final count = activeMemberCount;
+    return count > 0 ? count : 1;
   }
 
   bool isUserAdmin(int? userId) {
@@ -348,6 +355,7 @@ class VoiceRoom {
     int? fansCount,
     bool? isRoomFan,
     List<VoiceSeat>? seats,
+    bool? hasSeatsSnapshot,
     int? audienceCount,
   }) {
     return VoiceRoom(
@@ -383,13 +391,15 @@ class VoiceRoom {
       fansCount: fansCount ?? this.fansCount,
       isRoomFan: isRoomFan ?? this.isRoomFan,
       seats: seats ?? this.seats,
+      hasSeatsSnapshot: hasSeatsSnapshot ?? (seats != null ? true : this.hasSeatsSnapshot),
       audienceCount: audienceCount ?? this.audienceCount,
     );
   }
 
   factory VoiceRoom.fromJson(Map<String, dynamic> json) {
+    final hasDetailedSeats = json['seats'] is List;
     List<VoiceSeat> parsedSeats = [];
-    if (json['seats'] is List) {
+    if (hasDetailedSeats) {
       parsedSeats = (json['seats'] as List)
           .map((s) => VoiceSeat.fromJson(Map<String, dynamic>.from(s)))
           .toList();
@@ -503,6 +513,7 @@ class VoiceRoom {
           : int.tryParse((json['fansCount'] ?? json['fans_count'] ?? '0').toString()) ?? 0,
       isRoomFan: json['isRoomFan'] == true || json['is_room_fan'] == true,
       seats: parsedSeats,
+      hasSeatsSnapshot: hasDetailedSeats,
       audienceCount: json['audienceCount'] is int ? json['audienceCount'] : 0,
     );
   }

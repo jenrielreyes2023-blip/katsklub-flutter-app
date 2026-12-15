@@ -24,10 +24,7 @@ class VoiceRoomCard extends StatelessWidget {
   final VoiceRoom room;
   final VoidCallback onTap;
 
-  int get _activeCount {
-    if (room.audienceCount > 0) return room.audienceCount;
-    return room.occupiedSeatsCount > 0 ? room.occupiedSeatsCount : 1;
-  }
+  int get _activeCount => room.activeMemberCount;
 
   _CategoryBadgeStyle _badgeStyle() {
     final cat = room.category.trim().toLowerCase();
