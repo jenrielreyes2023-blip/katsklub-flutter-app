@@ -36,6 +36,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   bool _isSeeking = false;
   Timer? _driftSyncTimer;
   Timer? _resumeRecheckTimer;
+  Timer? _postInitResyncTimer;
 
   /// Optional callback wired by [VoiceRoomController] to ask the server for
   /// the latest authoritative video state on resume / maximize.
@@ -156,6 +157,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _driftSyncTimer = null;
     _resumeRecheckTimer?.cancel();
     _resumeRecheckTimer = null;
+    _postInitResyncTimer?.cancel();
+    _postInitResyncTimer = null;
     _disposePlayer();
     _state = VoiceRoomVideoState.empty;
     _isLoading = false;
@@ -218,7 +221,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
 
     _applyCurrentVolume();
 
-    final totalMs = p.value.duration.inMilliseconds;
+    final playerDurMs = p.value.duration.inMilliseconds;
+    final totalMs = playerDurMs > 0 ? playerDurMs : _state.durationMs;
     final effectiveIsLive = _state.isLive || _resolvedIsLive || totalMs <= 0;
 
     if (!effectiveIsLive) {
@@ -321,7 +325,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
 
       if (!resolvedLive) {
         final startMs = _state.livePositionMs;
-        final totalMs = player.value.duration.inMilliseconds;
+        final playerDurMs = player.value.duration.inMilliseconds;
+        final totalMs = playerDurMs > 0 ? playerDurMs : _state.durationMs;
         if (startMs > 1000 && (totalMs <= 0 || startMs < totalMs - 500)) {
           await player.seekTo(Duration(milliseconds: startMs));
         } else if (totalMs > 0 && startMs >= totalMs - 500) {
@@ -330,7 +335,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       }
 
       if (_state.isPlaying) {
-        final totalMs = player.value.duration.inMilliseconds;
+        final playerDurMs = player.value.duration.inMilliseconds;
+        final totalMs = playerDurMs > 0 ? playerDurMs : _state.durationMs;
         final isAtEnd = !resolvedLive &&
             totalMs > 0 &&
             _state.livePositionMs >= totalMs - 400;
@@ -345,6 +351,16 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       _errorMessage = null;
       _ensureDriftSyncTimer();
       notifyListeners();
+
+      // ExoPlayer HLS VOD streams occasionally reset to 0:00 once the first
+      // media segment decodes; recheck shortly after start and snap to live time.
+      if (!resolvedLive) {
+        _postInitResyncTimer?.cancel();
+        _postInitResyncTimer = Timer(const Duration(milliseconds: 700), () {
+          if (gen != _loadGeneration || !_state.isActive) return;
+          _syncPlaybackToState(forceResync: true);
+        });
+      }
     } catch (e) {
       debugPrint('[VoiceRoomVideoPlayerService] Load error: $e');
       if (gen != _loadGeneration) return;
