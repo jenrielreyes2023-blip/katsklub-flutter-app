@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_svga/flutter_svga.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'voice_room_level_screen.dart';
 import '../user_profile_screen.dart';
 import '../../config/api_config.dart';
@@ -70,7 +71,7 @@ class VoiceRoomScreen extends StatefulWidget {
 }
 
 class _VoiceRoomScreenState extends State<VoiceRoomScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final TextEditingController _chatTextController = TextEditingController();
   SVGAAnimationController? _svgaController;
   int _lastHandledGiftToken = -1;
@@ -94,13 +95,22 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     VoiceRoomScreen.isScreenOpen = true;
+    WakelockPlus.enable().catchError((_) {});
     _svgaController = SVGAAnimationController(vsync: this);
     final controller = VoiceRoomController();
     _lastHandledChatErrorToken = controller.chatErrorToken;
     controller.addListener(_handleControllerUpdate);
     _startFollowToastTimer();
     _maybeLoadRecommendedRooms(controller);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      WakelockPlus.enable().catchError((_) {});
+    }
   }
 
   Future<void> _maybeLoadRecommendedRooms(VoiceRoomController controller) async {
@@ -148,6 +158,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    WakelockPlus.disable().catchError((_) {});
     _followToastTimer?.cancel();
     VoiceRoomScreen.isScreenOpen = false;
     VoiceRoomController().removeListener(_handleControllerUpdate);
