@@ -334,6 +334,9 @@ class _VoiceRoomsLobbyScreenState extends State<VoiceRoomsLobbyScreen> {
                             final room = filteredRooms[index];
                             return VoiceRoomCard(
                               room: room,
+                              currentUserId: int.tryParse(
+                                _currentUser?.id?.toString() ?? '',
+                              ),
                               onTap: () {
                                 if (_currentUser != null) {
                                   VoiceRoomPinScreen.tryOpen(

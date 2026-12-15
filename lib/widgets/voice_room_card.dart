@@ -19,14 +19,24 @@ class VoiceRoomCard extends StatelessWidget {
     super.key,
     required this.room,
     required this.onTap,
+    this.currentUserId,
   });
 
   final VoiceRoom room;
   final VoidCallback onTap;
+  final int? currentUserId;
 
   int get _activeCount => room.activeMemberCount;
 
   _CategoryBadgeStyle _badgeStyle() {
+    if (room.isVideoMode) {
+      return const _CategoryBadgeStyle(
+        bg: Color(0xFFFFF3E8),
+        fg: Color(0xFFFF6B2C),
+        hasShield: false,
+        vibeLabel: 'Watch Party',
+      );
+    }
     final cat = room.category.trim().toLowerCase();
     if (room.isPermanent) {
       return const _CategoryBadgeStyle(
@@ -71,12 +81,20 @@ class VoiceRoomCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final badge = _badgeStyle();
-    final categoryLabel =
-        room.category.trim().isNotEmpty ? room.category.trim() : 'Chill';
+    final categoryLabel = room.isVideoMode
+        ? 'Video'
+        : (room.category.trim().isNotEmpty ? room.category.trim() : 'Chill');
     final hostLabel = room.host.fullName.trim().isNotEmpty
         ? room.host.fullName.trim()
         : room.host.username.trim();
     final vibeText = badge.vibeLabel;
+
+    final isOwner = room.viewerRole == 'owner' ||
+        (currentUserId != null && room.host.id == currentUserId);
+    final isAdmin = !isOwner &&
+        (room.viewerRole == 'admin' ||
+            (currentUserId != null && room.isUserAdmin(currentUserId)));
+    final showLockBadge = room.isLocked || room.hasPin;
 
     return RepaintBoundary(
       child: Material(
@@ -98,22 +116,26 @@ class VoiceRoomCard extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       _buildCover(),
-                      if (room.isLocked)
+                      if (showLockBadge)
                         Positioned(
-                          right: 3.r,
-                          bottom: 3.r,
+                          right: 2.r,
+                          bottom: 2.r,
                           child: Container(
-                            width: 15.r,
-                            height: 15.r,
+                            width: 17.r,
+                            height: 17.r,
                             decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.62),
+                              color: const Color(0xFFE8ECF3),
                               shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.5,
+                              ),
                             ),
                             alignment: Alignment.center,
                             child: Icon(
                               Icons.lock_rounded,
-                              color: Colors.white,
-                              size: 9.r,
+                              color: const Color(0xFF8B93A7),
+                              size: 9.5.r,
                             ),
                           ),
                         ),
@@ -123,24 +145,26 @@ class VoiceRoomCard extends StatelessWidget {
 
                 SizedBox(width: 10.w),
 
-                // 2. Right column: [Category Pill + Title] & [Signal Count + Vibe Tag]
+                // 2. Middle column: [Category/Video Pill + Title] & [Signal Count + Now Playing / Vibe]
                 Expanded(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Line 1: Pastel Category Pill + Room Title
+                      // Line 1: Pastel Category/Video Pill + Room Title
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           Container(
                             padding: EdgeInsets.symmetric(
-                              horizontal: 5.5.w,
+                              horizontal: 6.w,
                               vertical: 2.h,
                             ),
                             decoration: BoxDecoration(
                               color: badge.bg,
-                              borderRadius: BorderRadius.circular(5.r),
+                              borderRadius: BorderRadius.circular(
+                                room.isVideoMode ? 8.r : 5.r,
+                              ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -196,7 +220,7 @@ class VoiceRoomCard extends StatelessWidget {
 
                       SizedBox(height: 6.5.h),
 
-                      // Line 2: 3-bar signal icon + active count + cyan vibe tag + host
+                      // Line 2: 3-bar signal icon + active count + active video title OR vibe tag
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -213,47 +237,127 @@ class VoiceRoomCard extends StatelessWidget {
                             ),
                           ),
                           SizedBox(width: 8.w),
-                          Icon(
-                            Icons.local_offer_rounded,
-                            color: const Color(0xFF1DBBFF),
-                            size: 10.r,
-                          ),
-                          SizedBox(width: 3.w),
-                          Text(
-                            vibeText,
-                            style: TextStyle(
-                              fontFamily: 'SF Pro Rounded',
-                              color: const Color(0xFF19B5EC),
-                              fontSize: 9.5.sp,
-                              fontWeight: FontWeight.w500,
-                              height: 1.0,
-                            ),
-                          ),
-                          if (hostLabel.isNotEmpty) ...[
-                            SizedBox(width: 5.w),
+                          if (room.isVideoMode && room.hasActiveVideo) ...[
+                            _buildVideoSourceIcon(),
+                            SizedBox(width: 4.w),
                             Expanded(
                               child: Text(
-                                '· $hostLabel',
+                                room.activeVideoTitle!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontFamily: 'SF Pro Rounded',
-                                  color: const Color(0xFFA0A7B4),
+                                  color: const Color(0xFF8B93A7),
                                   fontSize: 9.5.sp,
-                                  fontWeight: FontWeight.w400,
-                                  height: 1.0,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.05,
                                 ),
                               ),
                             ),
+                          ] else ...[
+                            Icon(
+                              room.isVideoMode
+                                  ? Icons.ondemand_video_rounded
+                                  : Icons.local_offer_rounded,
+                              color: room.isVideoMode
+                                  ? const Color(0xFFFF6B2C)
+                                  : const Color(0xFF1DBBFF),
+                              size: 10.r,
+                            ),
+                            SizedBox(width: 3.w),
+                            Text(
+                              vibeText,
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                color: room.isVideoMode
+                                    ? const Color(0xFFFF6B2C)
+                                    : const Color(0xFF19B5EC),
+                                fontSize: 9.5.sp,
+                                fontWeight: FontWeight.w500,
+                                height: 1.0,
+                              ),
+                            ),
+                            if (hostLabel.isNotEmpty) ...[
+                              SizedBox(width: 5.w),
+                              Expanded(
+                                child: Text(
+                                  '· $hostLabel',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: const Color(0xFFA0A7B4),
+                                    fontSize: 9.5.sp,
+                                    fontWeight: FontWeight.w400,
+                                    height: 1.0,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ],
                       ),
                     ],
                   ),
                 ),
+
+                // 3. Right role badge ("My Room" for owner, "Admin" for room admins)
+                if (isOwner || isAdmin) ...[
+                  SizedBox(width: 8.w),
+                  _buildRoleTag(isOwner: isOwner),
+                ],
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVideoSourceIcon() {
+    final src = room.activeVideoSourceType ?? 'hls';
+    if (room.activeVideoIsPrivate || src == 'private') {
+      return Icon(
+        Icons.lock_rounded,
+        color: const Color(0xFFB4BAC6),
+        size: 11.r,
+      );
+    }
+    if (src == 'youtube') {
+      return Icon(
+        Icons.smart_display_rounded,
+        color: const Color(0xFFC0C6D2),
+        size: 13.r,
+      );
+    }
+    return Icon(
+      Icons.live_tv_rounded,
+      color: const Color(0xFF19B5EC),
+      size: 11.5.r,
+    );
+  }
+
+  Widget _buildRoleTag({required bool isOwner}) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.5.w, vertical: 4.5.h),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isOwner
+              ? const [Color(0xFFFF8844), Color(0xFFFF5A2C)]
+              : const [Color(0xFF38BDF8), Color(0xFF2563EB)],
+        ),
+        borderRadius: BorderRadius.circular(6.5.r),
+      ),
+      child: Text(
+        isOwner ? 'My Room' : 'Admin',
+        style: TextStyle(
+          fontFamily: 'SF Pro Rounded',
+          color: Colors.white,
+          fontSize: 9.5.sp,
+          fontWeight: FontWeight.w700,
+          height: 1.0,
         ),
       ),
     );

@@ -218,6 +218,10 @@ class VoiceRoom {
   final int occupiedSeatsCount;
   final bool isLocked;
   final bool hasPin;
+  final String? viewerRole;
+  final String? activeVideoTitle;
+  final String? activeVideoSourceType;
+  final bool activeVideoIsPrivate;
   final bool isActive;
   final bool? _isHostInRoom;
   bool get isHostInRoom => _isHostInRoom ?? true;
@@ -255,6 +259,10 @@ class VoiceRoom {
     this.costPaid = 0.0,
     this.isLocked = false,
     this.hasPin = false,
+    this.viewerRole,
+    this.activeVideoTitle,
+    this.activeVideoSourceType,
+    this.activeVideoIsPrivate = false,
     required this.maxSeats,
     required this.occupiedSeatsCount,
     this.isActive = true,
@@ -278,6 +286,8 @@ class VoiceRoom {
   }
 
   bool get isPermanent => roomType.toLowerCase() == 'permanent';
+  bool get isVideoMode => roomMode.trim().toLowerCase() == 'video';
+  bool get hasActiveVideo => (activeVideoTitle ?? '').trim().isNotEmpty;
   bool get isExpired => expiresAt != null && expiresAt!.isBefore(DateTime.now());
 
   /// Total active people currently in the room (works for both lobby summary
@@ -345,6 +355,10 @@ class VoiceRoom {
     double? costPaid,
     bool? isLocked,
     bool? hasPin,
+    String? viewerRole,
+    String? activeVideoTitle,
+    String? activeVideoSourceType,
+    bool? activeVideoIsPrivate,
     int? maxSeats,
     int? occupiedSeatsCount,
     bool? isActive,
@@ -381,6 +395,10 @@ class VoiceRoom {
       costPaid: costPaid ?? this.costPaid,
       isLocked: isLocked ?? this.isLocked,
       hasPin: hasPin ?? this.hasPin,
+      viewerRole: viewerRole ?? this.viewerRole,
+      activeVideoTitle: activeVideoTitle ?? this.activeVideoTitle,
+      activeVideoSourceType: activeVideoSourceType ?? this.activeVideoSourceType,
+      activeVideoIsPrivate: activeVideoIsPrivate ?? this.activeVideoIsPrivate,
       maxSeats: maxSeats ?? this.maxSeats,
       occupiedSeatsCount: occupiedSeatsCount ?? this.occupiedSeatsCount,
       isActive: isActive ?? this.isActive,
@@ -467,6 +485,28 @@ class VoiceRoom {
         ? json['roomExp'] as int
         : int.tryParse((json['roomExp'] ?? json['room_exp'] ?? '0').toString()) ?? 0;
 
+    final rawActiveVideo = json['activeVideo'] ?? json['active_video'];
+    String? parsedActiveVideoTitle;
+    String? parsedActiveVideoSourceType;
+    bool parsedActiveVideoIsPrivate = false;
+    if (rawActiveVideo is Map && rawActiveVideo['isActive'] == true) {
+      final t = (rawActiveVideo['title'] ?? '').toString().trim();
+      if (t.isNotEmpty) {
+        parsedActiveVideoTitle = t;
+        parsedActiveVideoSourceType =
+            (rawActiveVideo['sourceType'] ?? rawActiveVideo['source_type'] ?? 'hls')
+                .toString()
+                .trim()
+                .toLowerCase();
+        parsedActiveVideoIsPrivate = rawActiveVideo['isPrivate'] == true;
+      }
+    }
+
+    final rawViewerRole = (json['viewerRole'] ?? json['viewer_role'])?.toString().trim().toLowerCase();
+    final parsedViewerRole = (rawViewerRole == 'owner' || rawViewerRole == 'admin')
+        ? rawViewerRole
+        : null;
+
     return VoiceRoom(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id']?.toString() ?? '') ?? 0,
       roomCode: json['roomCode']?.toString() ?? json['room_code']?.toString() ?? '',
@@ -501,6 +541,10 @@ class VoiceRoom {
       costPaid: parsedCost,
       isLocked: parsedIsLocked,
       hasPin: parsedHasPin,
+      viewerRole: parsedViewerRole,
+      activeVideoTitle: parsedActiveVideoTitle,
+      activeVideoSourceType: parsedActiveVideoSourceType,
+      activeVideoIsPrivate: parsedActiveVideoIsPrivate,
       maxSeats: json['maxSeats'] is int ? json['maxSeats'] : 8,
       occupiedSeatsCount: json['occupiedSeatsCount'] is int ? json['occupiedSeatsCount'] : 0,
       isActive: parsedIsActive,
