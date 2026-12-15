@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.18",
-  "latestBuildNumber": 2064,
+  "latestVersion": "1.0.19",
+  "latestBuildNumber": 2065,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New release v1.0.18: Sleek slim profile cover header with side-by-side identity & right avatar, persistent Voice Room mic/speaker preferences, silent speaker mute, and automatic music cleanup on VR exit.",
+  "releaseNotes": "New release v1.0.19: Full migration to katsklub.co.uk (including native notifications), accurate Voice Room lobby participant counts, and auto-hiding empty rooms.",
   "forceUpdate": false
 }
