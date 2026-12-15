@@ -34,6 +34,8 @@ import '../../widgets/voice_room_music_pill.dart';
 import '../../widgets/voice_room_music_sheet.dart';
 import '../../widgets/voice_room_profile_card.dart';
 import '../../widgets/voice_room_tools_sheet.dart';
+import '../../widgets/voice_room_video_picker_sheet.dart';
+import '../../widgets/voice_room_video_stage.dart';
 import '../../widgets/voice_seat_widget.dart';
 
 /// Full-Screen WePlay-Style Interactive Voice Room Screen
@@ -645,10 +647,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       context,
       room: room,
       controller: controller,
-      selectedRoomMode: _selectedRoomMode,
+      selectedRoomMode: room.roomMode.isNotEmpty ? room.roomMode : _selectedRoomMode,
       selectedRoomTag: _selectedRoomTag,
       giftSoundsEnabled: _giftSoundsEnabled,
-      onRoomModeChanged: (mode) => setState(() => _selectedRoomMode = mode),
+      onRoomModeChanged: (mode) {
+        setState(() => _selectedRoomMode = mode);
+        controller.updateRoomInfo(roomMode: mode);
+      },
       onRoomTagChanged: (tag) => setState(() => _selectedRoomTag = tag),
       onGiftSoundsChanged: (enabled) => setState(() => _giftSoundsEnabled = enabled),
       onExitRoom: () => _handleExit(context, room, controller),
@@ -733,9 +738,22 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   children: [
                     IgnorePointer(
                       ignoring: isInactiveForNormalUser,
-                      child: ValueListenableBuilder<int>(
-                        valueListenable: controller.soundLevelTick,
-                        builder: (_, __, ___) {
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (controller.isVideoMode) ...[
+                            VoiceRoomVideoStage(
+                              controller: controller,
+                              onOpenPicker: () => VoiceRoomVideoPickerSheet.show(
+                                context,
+                                controller,
+                              ),
+                            ),
+                            SizedBox(height: 10.h),
+                          ],
+                          ValueListenableBuilder<int>(
+                            valueListenable: controller.soundLevelTick,
+                            builder: (_, __, ___) {
                     final liveHostSeat = VoiceSeat(
                       seatIndex: 99,
                       user: room.host,
@@ -794,6 +812,30 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                         );
                       },
                     );
+                    if (controller.isVideoMode) {
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: EdgeInsets.symmetric(horizontal: 12.w),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            hostSeatWidget,
+                            SizedBox(width: 12.w),
+                            for (int i = 0; i < 8; i++) ...[
+                              VoiceSeatWidget(
+                                key: ValueKey('video_voice_seat_$i'),
+                                seat: i < seats.length ? seats[i] : VoiceSeat(seatIndex: i),
+                                isHost: false,
+                                onTap: () => _handleSeatTap(
+                                  i < seats.length ? seats[i] : VoiceSeat(seatIndex: i),
+                                ),
+                              ),
+                              if (i < 7) SizedBox(width: 10.w),
+                            ],
+                          ],
+                        ),
+                      );
+                    }
                     return Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -926,6 +968,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     );
                   },
                 ),
+                        ],
+                      ),
                     ),
                     if (isInactiveForNormalUser)
                       Positioned.fill(
@@ -996,7 +1040,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
           ),
 
           // WePlay-Style Edge-Docked "Now Playing / No Songs" Pill (Right edge, owner-seat level)
-          if (controller.isMusicPillVisible)
+          if (controller.isMusicPillVisible && !controller.isVideoMode)
             Positioned(
               top: MediaQuery.of(context).padding.top + 66.h,
               right: 0,

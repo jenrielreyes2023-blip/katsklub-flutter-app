@@ -17,6 +17,7 @@ import 'voice_room_foreground_service.dart';
 import 'voice_room_music_service.dart';
 import 'youtube_service.dart';
 import '../models/voice_room_music_track.dart';
+import '../models/voice_room_video_state.dart';
 import '../widgets/voice_room_gift_sheet.dart';
 import 'wallet_service.dart';
 
@@ -169,8 +170,12 @@ class VoiceRoomController extends ChangeNotifier {
   DateTime? _syncedMusicReceivedAt;
   Timer? _hostMusicSyncTimer;
   VoiceRoomMusicLoopMode _musicLoopMode = VoiceRoomMusicLoopMode.listLoop;
+  VoiceRoomVideoState _videoState = VoiceRoomVideoState.empty;
 
   VoiceRoom? get currentRoom => _currentRoom;
+  VoiceRoomVideoState get videoState => _videoState;
+  bool get isVideoMode =>
+      (_currentRoom?.roomMode ?? '').trim().toLowerCase() == 'video';
   String? get lastChatErrorMessage => _lastChatErrorMessage;
   int get chatErrorToken => _chatErrorToken;
   bool get isChatSendLocked =>
@@ -1713,6 +1718,9 @@ class VoiceRoomController extends ChangeNotifier {
           if (data['room'] is Map && data['room']['musicState'] != null) {
             _handleRoomMusicUpdated(data['room']['musicState']);
           }
+          if (data['room'] is Map && data['room']['videoState'] != null) {
+            _handleRoomVideoUpdated(data['room']['videoState']);
+          }
           // Keep the initial join Notice bubble in sync with the latest announcement
           final freshNotice = refreshedRoom.announcement.trim().isNotEmpty
               ? refreshedRoom.announcement.trim()
@@ -2066,6 +2074,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:user_blocked');
     socket.off('voice_room:admins_updated');
     socket.off('voice_room:music_updated');
+    socket.off('voice_room:video_updated');
     socket.off('voice_room:music_volume');
     socket.off('voice_room:music_mode');
     socket.off('voice_room:music_sync');
@@ -2198,9 +2207,12 @@ class VoiceRoomController extends ChangeNotifier {
         notifyListeners();
       }
 
-      // Sync room music state snapshot
+      // Sync room music & video state snapshots
       if (data['musicState'] != null) {
         _handleRoomMusicUpdated(data['musicState']);
+      }
+      if (data['videoState'] != null) {
+        _handleRoomVideoUpdated(data['videoState']);
       }
     });
 
@@ -2265,6 +2277,9 @@ class VoiceRoomController extends ChangeNotifier {
       );
       if (highQualityMode != null) {
         unawaited(ZegoVoiceService().setHighQualityMode(highQualityMode));
+      }
+      if (roomMode != null && roomMode.trim().toLowerCase() != 'video' && _videoState.isActive) {
+        _videoState = VoiceRoomVideoState.empty;
       }
       notifyListeners();
     });
@@ -2340,6 +2355,14 @@ class VoiceRoomController extends ChangeNotifier {
       final roomId = data['roomId'];
       if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
       _handleRoomMusicUpdated(data);
+    });
+
+    // Real-time shared Video Mode (Watch Party) updates
+    socket.on('voice_room:video_updated', (data) {
+      if (data is! Map || _currentRoom == null) return;
+      final roomId = data['roomId'];
+      if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
+      _handleRoomVideoUpdated(data);
     });
 
     // Room DJ/Host ownership transfer
@@ -3501,6 +3524,7 @@ class VoiceRoomController extends ChangeNotifier {
     _activeGiftSender = null;
     _activeGiftReceiver = null;
     _isMusicEnabled = false;
+    _videoState = VoiceRoomVideoState.empty;
     _isMusicPillVisible = true;
     _musicBroadcasterId = null;
     _musicLoopMode = VoiceRoomMusicLoopMode.listLoop;
@@ -3518,6 +3542,72 @@ class VoiceRoomController extends ChangeNotifier {
     } finally {
       _isLeaving = false;
     }
+  }
+
+  /// Handles incoming shared Video Mode (Watch Party) state updates from Socket.IO.
+  void _handleRoomVideoUpdated(dynamic rawData) {
+    if (rawData is! Map || _currentRoom == null) return;
+    final parsed = VoiceRoomVideoState.fromJson(Map<String, dynamic>.from(rawData));
+    _videoState = parsed;
+    notifyListeners();
+  }
+
+  /// Starts or switches the shared Video Mode stream (Owner & Room Admins only).
+  void playRoomVideo({
+    required String sourceType,
+    String url = '',
+    required String title,
+    String thumbnailUrl = '',
+    String youtubeId = '',
+    bool isLive = false,
+    int durationMs = 0,
+    Map<String, String> headers = const {},
+  }) {
+    if (!isRoomAdminOrOwner || _currentRoom == null) return;
+    final socket = FeedService().socket;
+    if (socket == null || !socket.connected) return;
+    socket.emit('voice_room:video_play', {
+      'roomId': _currentRoom!.id,
+      'sourceType': sourceType,
+      'url': url,
+      'title': title,
+      'thumbnailUrl': thumbnailUrl,
+      'youtubeId': youtubeId,
+      'isLive': isLive,
+      'durationMs': durationMs,
+      'headers': headers,
+    });
+  }
+
+  void pauseRoomVideo(int positionMs) {
+    if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive) return;
+    FeedService().socket?.emit('voice_room:video_pause', {
+      'roomId': _currentRoom!.id,
+      'positionMs': positionMs,
+    });
+  }
+
+  void resumeRoomVideo(int positionMs) {
+    if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive) return;
+    FeedService().socket?.emit('voice_room:video_resume', {
+      'roomId': _currentRoom!.id,
+      'positionMs': positionMs,
+    });
+  }
+
+  void seekRoomVideo(int positionMs) {
+    if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive || _videoState.isLive) return;
+    FeedService().socket?.emit('voice_room:video_seek', {
+      'roomId': _currentRoom!.id,
+      'positionMs': positionMs,
+    });
+  }
+
+  void stopRoomVideo() {
+    if (!isRoomAdminOrOwner || _currentRoom == null) return;
+    FeedService().socket?.emit('voice_room:video_stop', {
+      'roomId': _currentRoom!.id,
+    });
   }
 
   /// Handles incoming shared room music state updates from Socket.io

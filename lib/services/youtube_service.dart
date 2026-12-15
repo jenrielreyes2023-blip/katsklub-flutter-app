@@ -812,4 +812,93 @@ class YouTubeService {
     // 4. Last resort: direct device-side streaming URL
     return getAudioStreamUrl(cleanId);
   }
+
+  /// Extracts an 11-character YouTube video ID from any standard YouTube URL
+  /// (watch?v=, youtu.be/, live/, shorts/, embed/) or raw 11-char ID.
+  static String? extractVideoId(String input) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return null;
+    if (RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(trimmed)) {
+      return trimmed;
+    }
+    final patterns = <RegExp>[
+      RegExp(r'(?:youtube\.com\/watch\?(?:.*&)?v=)([A-Za-z0-9_-]{11})'),
+      RegExp(r'(?:youtu\.be\/)([A-Za-z0-9_-]{11})'),
+      RegExp(r'(?:youtube\.com\/live\/)([A-Za-z0-9_-]{11})'),
+      RegExp(r'(?:youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})'),
+      RegExp(r'(?:youtube\.com\/embed\/)([A-Za-z0-9_-]{11})'),
+    ];
+    for (final re in patterns) {
+      final m = re.firstMatch(trimmed);
+      if (m != null && m.group(1) != null) return m.group(1);
+    }
+    return null;
+  }
+
+  /// Resolves a playable YouTube video+audio stream URL (HLS for YouTube Live,
+  /// muxed MP4 for VOD) directly on-device via `youtube_explode_dart` in an isolate,
+  /// with backend `/api/youtube/stream/:id` as fallback.
+  Future<({String url, bool isLive})?> getVideoStreamUrl(String videoId) async {
+    final cleanId = videoId.trim();
+    if (cleanId.isEmpty) return null;
+
+    try {
+      final resolved = await Isolate.run(() async {
+        final yt = yte.YoutubeExplode();
+        try {
+          // 1. Check live HLS stream first (handles YouTube Live broadcasts cleanly)
+          try {
+            final video = await yt.videos.get(cleanId);
+            if (video.isLive) {
+              final hlsUrl =
+                  await yt.videos.streamsClient.getHttpLiveStreamUrl(yte.VideoId(cleanId));
+              if (hlsUrl.isNotEmpty) {
+                return <String, dynamic>{'url': hlsUrl, 'isLive': true};
+              }
+            }
+          } catch (_) {}
+
+          // 2. VOD muxed MP4 stream (contains both video + audio for ExoPlayer)
+          try {
+            final manifest = await yt.videos.streamsClient.getManifest(
+              cleanId,
+              ytClients: [
+                yte.YoutubeApiClient.androidVr,
+                yte.YoutubeApiClient.ios,
+                yte.YoutubeApiClient.tv,
+              ],
+            );
+            final muxed = manifest.muxed.toList()
+              ..sort((a, b) => b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond));
+            if (muxed.isNotEmpty) {
+              return <String, dynamic>{
+                'url': muxed.first.url.toString(),
+                'isLive': false,
+              };
+            }
+          } catch (_) {}
+
+          return null;
+        } finally {
+          yt.close();
+        }
+      });
+
+      if (resolved != null && resolved['url'] is String && (resolved['url'] as String).isNotEmpty) {
+        return (
+          url: resolved['url'] as String,
+          isLive: resolved['isLive'] == true,
+        );
+      }
+    } catch (e) {
+      developer.log('On-device getVideoStreamUrl error: $e', name: 'YouTubeService');
+    }
+
+    // Fallback to backend /api/youtube/stream/:id
+    final backendUrl = await getStreamUrl(cleanId);
+    if (backendUrl != null && backendUrl.isNotEmpty) {
+      return (url: backendUrl, isLive: backendUrl.toLowerCase().contains('.m3u8'));
+    }
+    return null;
+  }
 }
