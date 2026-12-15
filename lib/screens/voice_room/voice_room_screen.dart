@@ -525,6 +525,64 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     );
   }
 
+  Widget _buildVideoSeatPair(Widget leftSeat, Widget rightSeat) {
+    return SizedBox(
+      width: 106.w,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            top: 0,
+            left: 38.w,
+            right: 38.w,
+            height: 40.w,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  height: 24.h,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.0),
+                        Colors.black.withValues(alpha: 0.16),
+                        Colors.black.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              leftSeat,
+              SizedBox(
+                width: 22.w,
+                height: 40.w,
+                child: Center(
+                  child: SizedBox(
+                    width: 20.w,
+                    height: 15.h,
+                    child: CustomPaint(
+                      painter: SoundWavePainter(
+                        color: Colors.white.withValues(alpha: 0.38),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              rightSeat,
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSeatCluster(
     VoiceSeat seatA,
     VoiceSeat seatB, {
@@ -769,6 +827,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       seat: liveHostSeat,
                       isHost: true,
                       isAway: controller.isHostInRoom != true,
+                      compact: controller.isVideoMode,
                       onTap: () {
                         // When the owner is out/away, tapping their seat opens their full profile directly
                         if (controller.isHostInRoom != true) {
@@ -813,26 +872,49 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       },
                     );
                     if (controller.isVideoMode) {
-                      return SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: EdgeInsets.symmetric(horizontal: 12.w),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            hostSeatWidget,
-                            SizedBox(width: 12.w),
-                            for (int i = 0; i < 8; i++) ...[
-                              VoiceSeatWidget(
-                                key: ValueKey('video_voice_seat_$i'),
-                                seat: i < seats.length ? seats[i] : VoiceSeat(seatIndex: i),
-                                isHost: false,
-                                onTap: () => _handleSeatTap(
-                                  i < seats.length ? seats[i] : VoiceSeat(seatIndex: i),
-                                ),
+                      VoiceSeat seatAt(int idx) => seats.firstWhere(
+                            (s) => s.seatIndex == idx,
+                            orElse: () => VoiceSeat(seatIndex: idx),
+                          );
+                      Widget guestSeat(int idx) {
+                        final s = seatAt(idx);
+                        return VoiceSeatWidget(
+                          key: ValueKey('video_voice_seat_$idx'),
+                          seat: s,
+                          isHost: false,
+                          compact: true,
+                          onTap: () => _handleSeatTap(s),
+                        );
+                      }
+
+                      // WePlay Video Mode 12-seat layout: 2 rows x 3 pairs (6 equal circles per row)
+                      return RepaintBoundary(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 10.w),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Row 1: [Host - Seat 0]  [Seat 1 - Seat 2]  [Seat 3 - Seat 4]
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  _buildVideoSeatPair(hostSeatWidget, guestSeat(0)),
+                                  _buildVideoSeatPair(guestSeat(1), guestSeat(2)),
+                                  _buildVideoSeatPair(guestSeat(3), guestSeat(4)),
+                                ],
                               ),
-                              if (i < 7) SizedBox(width: 10.w),
+                              SizedBox(height: 6.h),
+                              // Row 2: [Seat 5 - Seat 6]  [Seat 7 - Seat 8]  [Seat 9 - Seat 10]
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  _buildVideoSeatPair(guestSeat(5), guestSeat(6)),
+                                  _buildVideoSeatPair(guestSeat(7), guestSeat(8)),
+                                  _buildVideoSeatPair(guestSeat(9), guestSeat(10)),
+                                ],
+                              ),
                             ],
-                          ],
+                          ),
                         ),
                       );
                     }

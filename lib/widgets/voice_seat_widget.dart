@@ -18,12 +18,14 @@ class VoiceSeatWidget extends StatelessWidget {
     required this.seat,
     this.isHost = false,
     this.isAway = false,
+    this.compact = false,
     this.onTap,
   });
 
   final VoiceSeat seat;
   final bool isHost;
   final bool isAway;
+  final bool compact;
   final VoidCallback? onTap;
 
   @override
@@ -72,12 +74,14 @@ class VoiceSeatWidget extends StatelessWidget {
     final shouldForceStopWave = effectiveAway ||
         (!isMusicDjPlaying && (seat.isMuted || isHostStreamingOtherDjAux));
 
-    final avatarSize = isHost ? 58.w : 46.w;
-    final rippleSize = isHost
-        ? (hasFrame ? 92.w : 84.w)
-        : (hasFrame ? 74.w : 68.w);
+    final avatarSize = compact ? 40.w : (isHost ? 58.w : 46.w);
+    final rippleSize = compact
+        ? (hasFrame ? 62.w : 56.w)
+        : (isHost
+            ? (hasFrame ? 92.w : 84.w)
+            : (hasFrame ? 74.w : 68.w));
 
-    final seatWidth = isHost ? 84.w : 54.w;
+    final seatWidth = compact ? 42.w : (isHost ? 84.w : 54.w);
 
     return RepaintBoundary(
       child: SizedBox(
@@ -226,7 +230,7 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: Icon(
                       Icons.add_rounded,
                       color: Colors.white,
-                      size: 20.r,
+                      size: compact ? 17.r : 20.r,
                     ),
                   ),
                 ),
@@ -263,7 +267,44 @@ class VoiceSeatWidget extends StatelessWidget {
         ),
 
         // User Name or Seat Status (WePlay style)
-        if (isHost) ...[
+        if (compact) ...[
+          if (user != null) ...[
+            SizedBox(height: 3.h),
+            SizedBox(
+              width: seatWidth,
+              height: 13.h,
+              child: Text(
+                user.fullName.isNotEmpty ? user.fullName : user.username,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 9.sp,
+                  fontWeight: FontWeight.w400,
+                  fontFamily: 'SF Pro Rounded',
+                  color: effectiveAway ? Colors.white38 : Colors.white,
+                ),
+              ),
+            ),
+          ] else if (seat.isLocked) ...[
+            SizedBox(height: 3.h),
+            SizedBox(
+              width: seatWidth,
+              height: 13.h,
+              child: Text(
+                'Locked',
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 8.5.sp,
+                  color: Colors.white30,
+                ),
+              ),
+            ),
+          ] else ...[
+            SizedBox(width: seatWidth, height: 16.h),
+          ],
+        ] else if (isHost) ...[
           if (user != null) ...[
             SizedBox(height: 4.h),
             SizedBox(

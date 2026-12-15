@@ -113,7 +113,7 @@ class VoiceRoomHeader extends StatelessWidget {
                                 ),
                               ),
                               Text(
-                                '${room.category.isNotEmpty ? room.category : "Music"} P${10000 + room.id} Rooms',
+                                '${room.roomMode.trim().toLowerCase() == "video" ? "Video" : (room.category.isNotEmpty ? room.category : "Music")} P${10000 + room.id} Rooms',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

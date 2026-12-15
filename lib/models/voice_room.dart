@@ -404,8 +404,8 @@ class VoiceRoom {
           .map((s) => VoiceSeat.fromJson(Map<String, dynamic>.from(s)))
           .toList();
     } else {
-      // default 9 empty seats (0..7 guest seats + 8 owner's partner seat)
-      parsedSeats = List.generate(9, (i) => VoiceSeat(seatIndex: i));
+      // default 11 empty guest seats (0..7 normal, 8 owner's partner seat, 9..10 video mode)
+      parsedSeats = List.generate(11, (i) => VoiceSeat(seatIndex: i));
     }
 
     List<VoiceRoomUser> parsedAdmins = [];
