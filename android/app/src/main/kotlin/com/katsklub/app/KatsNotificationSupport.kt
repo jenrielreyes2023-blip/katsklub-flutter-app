@@ -32,7 +32,7 @@ internal const val KATS_CALL_CHANNEL_ID = "katsklub_incoming_calls_channel_v2"
 internal const val KATS_REPLY_TEXT_KEY = "katsklub_reply_text"
 internal const val KATS_EXTRA_THREAD_ID = "thread_id"
 internal const val KATS_EXTRA_NOTIFICATION_ID = "notification_id"
-internal const val KATS_API_BASE_URL = "https://katsklub.co.uk"
+internal const val KATS_API_BASE_URL = "https://katsklub.top"
 private const val KATS_NOTIFICATION_AVATAR_SIZE = 256
 
 internal data class KatsIncomingCall(
