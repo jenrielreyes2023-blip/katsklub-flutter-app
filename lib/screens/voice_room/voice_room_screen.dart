@@ -603,20 +603,20 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     bool showHeartbeat = false,
   }) {
     return SizedBox(
-      width: 146.w,
+      width: 126.w,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
           if (showHeartbeat)
             Positioned(
               top: 0,
-              left: 44.w,
-              right: 44.w,
-              height: 46.w,
+              left: 40.w,
+              right: 40.w,
+              height: 42.w,
               child: IgnorePointer(
                 child: Center(
                   child: Container(
-                    height: 30.h,
+                    height: 28.h,
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.centerLeft,
@@ -643,13 +643,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 onTap: () => _handleSeatTap(seatA),
               ),
               SizedBox(
-                width: 38.w,
-                height: 46.w,
+                width: 26.w,
+                height: 42.w,
                 child: showHeartbeat
                     ? Center(
                         child: SizedBox(
-                          width: 28.w,
-                          height: 18.h,
+                          width: 24.w,
+                          height: 16.h,
                           child: CustomPaint(
                             painter: SoundWavePainter(
                               color: Colors.white.withValues(alpha: 0.35),
@@ -939,20 +939,20 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                         Center(
                           child: room.partnerSeatForOwner
                               ? SizedBox(
-                                  width: 202.w,
+                                  width: 174.w,
                                   child: Stack(
                                     clipBehavior: Clip.none,
                                     children: [
                                       if (room.normalPartnerSeat)
                                         Positioned(
                                           top: 0,
-                                          left: 42.w,
-                                          right: 42.w,
-                                          height: 58.w,
+                                          left: 48.w,
+                                          right: 48.w,
+                                          height: 52.w,
                                           child: IgnorePointer(
                                             child: Center(
                                               child: Container(
-                                                height: 38.h,
+                                                height: 34.h,
                                                 decoration: BoxDecoration(
                                                   gradient: LinearGradient(
                                                     begin: Alignment.centerLeft,
@@ -978,13 +978,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                         children: [
                                           hostSeatWidget,
                                           SizedBox(
-                                            width: 34.w,
-                                            height: 58.w,
+                                            width: 26.w,
+                                            height: 52.w,
                                             child: room.normalPartnerSeat
                                                 ? Center(
                                                     child: SizedBox(
-                                                      width: 28.w,
-                                                      height: 18.h,
+                                                      width: 24.w,
+                                                      height: 16.h,
                                                       child: CustomPaint(
                                                         painter:
                                                             SoundWavePainter(

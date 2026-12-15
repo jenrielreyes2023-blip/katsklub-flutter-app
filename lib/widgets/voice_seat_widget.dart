@@ -74,14 +74,14 @@ class VoiceSeatWidget extends StatelessWidget {
     final shouldForceStopWave = effectiveAway ||
         (!isMusicDjPlaying && (seat.isMuted || isHostStreamingOtherDjAux));
 
-    final avatarSize = compact ? 29.w : (isHost ? 58.w : 46.w);
+    final avatarSize = compact ? 29.w : (isHost ? 52.w : 42.w);
     final rippleSize = compact
         ? (hasFrame ? 43.w : 39.w)
         : (isHost
-            ? (hasFrame ? 92.w : 84.w)
-            : (hasFrame ? 74.w : 68.w));
+            ? (hasFrame ? 84.w : 76.w)
+            : (hasFrame ? 68.w : 62.w));
 
-    final seatWidth = compact ? 34.w : (isHost ? 84.w : 54.w);
+    final seatWidth = compact ? 34.w : (isHost ? 74.w : 50.w);
 
     return RepaintBoundary(
       child: SizedBox(
@@ -210,7 +210,7 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: Icon(
                       Icons.lock_rounded,
                       color: Colors.white30,
-                      size: compact ? 11.5.r : 16,
+                      size: compact ? 11.5.r : (isHost ? 16.r : 14.5.r),
                     ),
                   ),
                 )
@@ -230,7 +230,7 @@ class VoiceSeatWidget extends StatelessWidget {
                     child: Icon(
                       Icons.add_rounded,
                       color: Colors.white,
-                      size: compact ? 13.5.r : 20.r,
+                      size: compact ? 13.5.r : (isHost ? 19.r : 17.5.r),
                     ),
                   ),
                 ),
@@ -332,7 +332,7 @@ class VoiceSeatWidget extends StatelessWidget {
         ] else if (user != null) ...[
           SizedBox(height: 4.h),
           SizedBox(
-            width: 54.w,
+            width: seatWidth,
             height: 15.h,
             child: Text(
               user.fullName.isNotEmpty ? user.fullName : user.username,
@@ -349,7 +349,7 @@ class VoiceSeatWidget extends StatelessWidget {
         ] else if (seat.isLocked) ...[
           SizedBox(height: 4.h),
           SizedBox(
-            width: 54.w,
+            width: seatWidth,
             height: 15.h,
             child: Text(
               'Locked',
@@ -363,7 +363,7 @@ class VoiceSeatWidget extends StatelessWidget {
           ),
         ] else ...[
           // Empty seats in WePlay style do not have text underneath to keep UI pristine (Fixed footprint prevents layout shift)
-          SizedBox(width: 54.w, height: 19.h),
+          SizedBox(width: seatWidth, height: 19.h),
         ],
         ],
       ),
