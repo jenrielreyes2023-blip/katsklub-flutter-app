@@ -122,4 +122,14 @@ class M3uChannelItem {
       headers: parsedHeaders,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'url': url,
+        'logo': logo,
+        'group': group,
+        'sourceType': sourceType,
+        'isLive': isLive,
+        'headers': headers,
+      };
 }

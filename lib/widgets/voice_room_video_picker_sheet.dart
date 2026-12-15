@@ -48,6 +48,16 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   static const Color _card = Color(0xFF1E2029);
   static const Color _cyan = Color(0xFF1DBBFF);
   static const String _recentM3uKey = 'voice_room_recent_m3u_urls_v1';
+  static const String _savedM3uCacheKey = 'voice_room_saved_m3u_cache_v1';
+
+  // In-memory session cache so closing & reopening the sheet keeps the
+  // loaded channel list, selected group, and active tab instantaneously.
+  static List<M3uChannelItem> _memChannels = const [];
+  static List<String> _memGroups = const ['All'];
+  static String _memSelectedGroup = 'All';
+  static String _memActiveUrl = '';
+  static int _memSkippedDrmCount = 0;
+  static int _memLastTabIndex = 0;
 
   late final TabController _tabController;
 
@@ -63,6 +73,7 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   List<M3uChannelItem> _channels = const [];
   List<String> _groups = const ['All'];
   String _selectedGroup = 'All';
+  String _activeM3uUrl = '';
   String _channelQuery = '';
   int _skippedDrmCount = 0;
   bool _m3uLoading = false;
@@ -72,8 +83,30 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-    _loadRecentM3uUrls();
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: _memLastTabIndex,
+    );
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging) {
+        _memLastTabIndex = _tabController.index;
+      }
+    });
+
+    // Restore in-memory channel list immediately (0ms) when reopening the sheet
+    if (_memChannels.isNotEmpty) {
+      _channels = _memChannels;
+      _groups = _memGroups;
+      _selectedGroup = _memSelectedGroup;
+      _activeM3uUrl = _memActiveUrl;
+      _skippedDrmCount = _memSkippedDrmCount;
+      if (_memActiveUrl.isNotEmpty) {
+        _m3uUrlController.text = _memActiveUrl;
+      }
+    }
+
+    _loadRecentAndSavedM3u();
     _searchYouTube('OPM live acoustic');
   }
 
@@ -86,11 +119,96 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     super.dispose();
   }
 
-  Future<void> _loadRecentM3uUrls() async {
+  Future<void> _loadRecentAndSavedM3u() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getStringList(_recentM3uKey) ?? const [];
-      if (mounted) setState(() => _recentM3uUrls = saved);
+      final savedRecent = prefs.getStringList(_recentM3uKey) ?? const [];
+      if (mounted) setState(() => _recentM3uUrls = savedRecent);
+
+      // If in-memory cache is empty (e.g. cold app restart), restore last saved playlist
+      if (_channels.isEmpty) {
+        final rawCache = prefs.getString(_savedM3uCacheKey);
+        if (rawCache != null && rawCache.isNotEmpty) {
+          final decoded = jsonDecode(rawCache);
+          if (decoded is Map) {
+            final savedUrl = (decoded['url'] ?? '').toString();
+            final rawCh = (decoded['channels'] as List?) ?? const [];
+            final parsedChannels = rawCh
+                .whereType<Map>()
+                .map((m) => M3uChannelItem.fromJson(Map<String, dynamic>.from(m)))
+                .where((c) => c.url.isNotEmpty)
+                .toList();
+            final parsedGroups = ((decoded['groups'] as List?) ?? const ['All'])
+                .map((g) => g.toString())
+                .toList();
+            final savedGroup = (decoded['selectedGroup'] ?? 'All').toString();
+            final savedSkipped = (decoded['skippedDrmCount'] as num?)?.toInt() ?? 0;
+            final savedAt = (decoded['savedAt'] as num?)?.toInt() ?? 0;
+
+            if (parsedChannels.isNotEmpty && mounted) {
+              final effectiveGroups = parsedGroups.isNotEmpty ? parsedGroups : const ['All'];
+              final effectiveGroup = effectiveGroups.contains(savedGroup) ? savedGroup : 'All';
+              _updateMemCache(
+                channels: parsedChannels,
+                groups: effectiveGroups,
+                selectedGroup: effectiveGroup,
+                activeUrl: savedUrl,
+                skippedDrmCount: savedSkipped,
+              );
+              setState(() {
+                _channels = parsedChannels;
+                _groups = effectiveGroups;
+                _selectedGroup = effectiveGroup;
+                _activeM3uUrl = savedUrl;
+                _skippedDrmCount = savedSkipped;
+                if (savedUrl.isNotEmpty) _m3uUrlController.text = savedUrl;
+              });
+
+              // Silently refresh relayed playlist URLs if cache is older than 2 hours
+              final isStale = DateTime.now().millisecondsSinceEpoch - savedAt > 2 * 60 * 60 * 1000;
+              final usesRelay = parsedChannels.first.url.contains('/video/relay/');
+              if (savedUrl.isNotEmpty && (isStale || usesRelay)) {
+                _loadM3u(url: savedUrl, silentRefresh: true);
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _updateMemCache({
+    required List<M3uChannelItem> channels,
+    required List<String> groups,
+    required String selectedGroup,
+    required String activeUrl,
+    required int skippedDrmCount,
+  }) {
+    _memChannels = channels;
+    _memGroups = groups;
+    _memSelectedGroup = selectedGroup;
+    _memActiveUrl = activeUrl;
+    _memSkippedDrmCount = skippedDrmCount;
+  }
+
+  Future<void> _persistSavedM3uCache({
+    required String url,
+    required List<M3uChannelItem> channels,
+    required List<String> groups,
+    required String selectedGroup,
+    required int skippedDrmCount,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = jsonEncode({
+        'url': url,
+        'channels': channels.map((c) => c.toJson()).toList(),
+        'groups': groups,
+        'selectedGroup': selectedGroup,
+        'skippedDrmCount': skippedDrmCount,
+        'savedAt': DateTime.now().millisecondsSinceEpoch,
+      });
+      await prefs.setString(_savedM3uCacheKey, payload);
     } catch (_) {}
   }
 
@@ -100,10 +218,36 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
       final list = List<String>.from(_recentM3uUrls)
         ..removeWhere((u) => u == url)
         ..insert(0, url);
-      final trimmed = list.take(5).toList();
+      final trimmed = list.take(8).toList();
       await prefs.setStringList(_recentM3uKey, trimmed);
       if (mounted) setState(() => _recentM3uUrls = trimmed);
     } catch (_) {}
+  }
+
+  String _formatPlaylistChipLabel(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) return rawUrl;
+    String host = uri.host;
+    if (host.startsWith('line.')) host = host.substring(5);
+    if (host.startsWith('www.')) host = host.substring(4);
+    final hostShort = host.split('.').first;
+    final mode = (uri.queryParameters['mode'] ?? '').trim().toLowerCase();
+    final isVod = mode == 'vod' || mode == 'movies' || uri.queryParameters['vod'] == '1';
+    final cat = (uri.queryParameters['category'] ??
+            uri.queryParameters['cat'] ??
+            uri.queryParameters['q'] ??
+            '')
+        .trim();
+
+    final parts = <String>[hostShort.isNotEmpty ? hostShort : host];
+    if (isVod) parts.add('VOD');
+    if (cat.isNotEmpty) {
+      parts.add(cat.toUpperCase());
+    } else if (uri.path.toLowerCase().endsWith('/get.php') ||
+        uri.path.toLowerCase().endsWith('/player_api.php')) {
+      parts.add('Default');
+    }
+    return parts.join(' • ');
   }
 
   Future<void> _searchYouTube(String rawInput) async {
@@ -177,12 +321,18 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     if (mounted) Navigator.of(context).pop();
   }
 
-  Future<void> _loadM3u({String? url, String? content}) async {
-    setState(() {
-      _m3uLoading = true;
-      _m3uError = null;
-      _skippedDrmCount = 0;
-    });
+  Future<void> _loadM3u({
+    String? url,
+    String? content,
+    bool silentRefresh = false,
+  }) async {
+    if (!silentRefresh) {
+      setState(() {
+        _m3uLoading = true;
+        _m3uError = null;
+        _skippedDrmCount = 0;
+      });
+    }
 
     try {
       final token = await AuthService().getToken();
@@ -205,10 +355,12 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
       if (!mounted) return;
 
       if (res.statusCode != 200 || data['ok'] != true) {
-        setState(() {
-          _m3uLoading = false;
-          _m3uError = (data['error'] ?? 'Could not load playlist').toString();
-        });
+        if (!silentRefresh) {
+          setState(() {
+            _m3uLoading = false;
+            _m3uError = (data['error'] ?? 'Could not load playlist').toString();
+          });
+        }
         return;
       }
 
@@ -228,24 +380,51 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
       }
 
       // If it was a single direct .m3u8 / .mp4 stream, play it right away!
-      if (data['isDirectStream'] == true && parsedChannels.length == 1) {
+      if (!silentRefresh && data['isDirectStream'] == true && parsedChannels.length == 1) {
         _playM3uChannel(parsedChannels.first);
         return;
       }
 
+      final effectiveGroups = parsedGroups.isNotEmpty ? parsedGroups : const ['All'];
+      final nextSelectedGroup =
+          (silentRefresh && effectiveGroups.contains(_selectedGroup))
+              ? _selectedGroup
+              : 'All';
+      final nextActiveUrl = (url != null && url.isNotEmpty)
+          ? url
+          : (content != null ? '' : _activeM3uUrl);
+
+      _updateMemCache(
+        channels: parsedChannels,
+        groups: effectiveGroups,
+        selectedGroup: nextSelectedGroup,
+        activeUrl: nextActiveUrl,
+        skippedDrmCount: skipped,
+      );
+      _persistSavedM3uCache(
+        url: nextActiveUrl,
+        channels: parsedChannels,
+        groups: effectiveGroups,
+        selectedGroup: nextSelectedGroup,
+        skippedDrmCount: skipped,
+      );
+
       setState(() {
         _channels = parsedChannels;
-        _groups = parsedGroups.isNotEmpty ? parsedGroups : const ['All'];
-        _selectedGroup = 'All';
+        _groups = effectiveGroups;
+        _selectedGroup = nextSelectedGroup;
+        _activeM3uUrl = nextActiveUrl;
         _skippedDrmCount = skipped;
         _m3uLoading = false;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _m3uLoading = false;
-        _m3uError = 'Failed to fetch stream/playlist. Check the URL.';
-      });
+      if (!silentRefresh) {
+        setState(() {
+          _m3uLoading = false;
+          _m3uError = 'Failed to fetch stream/playlist. Check the URL.';
+        });
+      }
     }
   }
 
@@ -637,40 +816,57 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
           ),
         ),
 
-        if (_recentM3uUrls.isNotEmpty && _channels.isEmpty)
-          SizedBox(
-            height: 28.h,
-            child: ListView.separated(
-              padding: EdgeInsets.symmetric(horizontal: 14.w),
-              scrollDirection: Axis.horizontal,
-              itemCount: _recentM3uUrls.length,
-              separatorBuilder: (_, __) => SizedBox(width: 6.w),
-              itemBuilder: (_, idx) {
-                final u = _recentM3uUrls[idx];
-                final label = Uri.tryParse(u)?.host ?? u;
-                return GestureDetector(
-                  onTap: () {
-                    _m3uUrlController.text = u;
-                    _loadM3u(url: u);
-                  },
-                  child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
-                    decoration: BoxDecoration(
-                      color: _card,
-                      borderRadius: BorderRadius.circular(14.r),
-                      border: Border.all(color: Colors.white12),
+        if (_recentM3uUrls.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(bottom: 4.h),
+            child: SizedBox(
+              height: 28.h,
+              child: ListView.separated(
+                padding: EdgeInsets.symmetric(horizontal: 14.w),
+                scrollDirection: Axis.horizontal,
+                itemCount: _recentM3uUrls.length,
+                separatorBuilder: (_, __) => SizedBox(width: 6.w),
+                itemBuilder: (_, idx) {
+                  final u = _recentM3uUrls[idx];
+                  final label = _formatPlaylistChipLabel(u);
+                  final isCurrent = _activeM3uUrl == u && _channels.isNotEmpty;
+                  return GestureDetector(
+                    onTap: () {
+                      _m3uUrlController.text = u;
+                      _loadM3u(url: u);
+                    },
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                      decoration: BoxDecoration(
+                        color: isCurrent ? _cyan.withValues(alpha: 0.22) : _card,
+                        borderRadius: BorderRadius.circular(14.r),
+                        border: Border.all(
+                          color: isCurrent ? _cyan : Colors.white12,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            isCurrent ? Icons.check_circle_rounded : Icons.history_rounded,
+                            color: _cyan,
+                            size: 12.r,
+                          ),
+                          SizedBox(width: 4.w),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              color: isCurrent ? _cyan : Colors.white70,
+                              fontSize: 10.sp,
+                              fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.history_rounded, color: _cyan, size: 12.r),
-                        SizedBox(width: 4.w),
-                        Text(label, style: TextStyle(color: Colors.white70, fontSize: 10.sp)),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
 
@@ -717,7 +913,10 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
                   final g = _groups[idx];
                   final selected = g == _selectedGroup;
                   return GestureDetector(
-                    onTap: () => setState(() => _selectedGroup = g),
+                    onTap: () {
+                      _memSelectedGroup = g;
+                      setState(() => _selectedGroup = g);
+                    },
                     child: Container(
                       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
                       decoration: BoxDecoration(
