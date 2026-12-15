@@ -488,19 +488,25 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
             child: Row(
               children: [
                 if (isLive)
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 2.h),
-                    margin: EdgeInsets.only(right: 6.w),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEF4444),
-                      borderRadius: BorderRadius.circular(4.r),
-                    ),
-                    child: Text(
-                      'LIVE',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 8.sp,
-                        fontWeight: FontWeight.w800,
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      _playerService.resyncToLivePosition(force: true);
+                    },
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 2.h),
+                      margin: EdgeInsets.only(right: 6.w),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444),
+                        borderRadius: BorderRadius.circular(4.r),
+                      ),
+                      child: Text(
+                        'LIVE',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 8.sp,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),

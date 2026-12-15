@@ -34,6 +34,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   bool _resolvedIsLive = false;
   bool _isDraggingSeek = false;
   bool _isSeeking = false;
+  DateTime? _lastLiveCatchupAt;
   Timer? _driftSyncTimer;
   Timer? _resumeRecheckTimer;
   Timer? _postInitResyncTimer;
@@ -169,6 +170,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _resolvedIsLive = false;
     _isDraggingSeek = false;
     _isSeeking = false;
+    _lastLiveCatchupAt = null;
     _localMuted = false;
     notifyListeners();
   }
@@ -234,7 +236,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         targetMs = totalMs;
       }
       final currentMs = p.value.position.inMilliseconds;
-      final driftThresholdMs = forceResync ? 1800 : 2800;
+      final driftThresholdMs = forceResync ? 1200 : 2000;
       final isAtEnd = totalMs > 0 && targetMs >= totalMs - 400;
 
       if (!_isDraggingSeek &&
@@ -257,12 +259,40 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       }
     } else {
       // Live stream (HLS / M3U / YouTube Live):
-      // Never seek to `p.value.buffered.last.end` — ExoPlayer pre-buffers
-      // 30-60s ahead on HLS/VOD streams, so seeking to buffered.end jumps
-      // forward on every minimize/maximize! Simply ensure playback stays active.
       if (_state.isPlaying) {
         if (!p.value.isPlaying) {
           p.play();
+        }
+        // Smart live-edge catch-up ONLY for true live streams (never misclassified finite VODs).
+        // If Host or any viewer stalled/buffered and drifted >15s behind the live edge
+        // (or >9s on explicit resync), smoothly snap to ~4s behind the live buffer end
+        // so Host and newly joined viewers stay tightly in sync.
+        final isTrueLiveStream = _state.isLive &&
+            (totalMs <= 0 ||
+                _state.sourceType == 'm3u_channel' ||
+                _state.sourceType == 'hls');
+        if (isTrueLiveStream &&
+            !_isSeeking &&
+            !_isDraggingSeek &&
+            p.value.buffered.isNotEmpty) {
+          final bufferedEndMs = p.value.buffered.last.end.inMilliseconds;
+          final currentMs = p.value.position.inMilliseconds;
+          final lagBehindLiveMs = bufferedEndMs - currentMs;
+          final thresholdMs = forceResync ? 9000 : 15000;
+          final now = DateTime.now();
+          final cooldownElapsed = _lastLiveCatchupAt == null ||
+              now.difference(_lastLiveCatchupAt!).inSeconds >= 12;
+
+          if (lagBehindLiveMs > thresholdMs && (forceResync || cooldownElapsed)) {
+            final targetMs = (bufferedEndMs - 4000).clamp(0, bufferedEndMs);
+            if (targetMs > currentMs + 2500) {
+              _lastLiveCatchupAt = now;
+              _isSeeking = true;
+              p.seekTo(Duration(milliseconds: targetMs)).whenComplete(() {
+                _isSeeking = false;
+              });
+            }
+          }
         }
       } else {
         if (p.value.isPlaying) {
@@ -279,6 +309,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _disposePlayer();
     _loadedMediaKey = state.mediaKey;
     _resolvedIsLive = state.isLive;
+    _lastLiveCatchupAt = null;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
