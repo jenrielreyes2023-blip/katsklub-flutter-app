@@ -852,12 +852,11 @@ class YouTubeService {
       if (best != null && best.isNotEmpty) {
         final lower = best.toLowerCase();
         final isHls = lower.contains('.m3u8') || lower.contains('hls_playlist');
-        // Note: Do NOT check `lower.contains('live')` because normal YouTube
-        // VOD HLS URLs include `/keepalive/yes/`, which falsely matches 'live'!
+        // Note: Do NOT match `live` (matches `/keepalive/yes/`) or `playlist_type/dvr`
+        // (YouTube VisionOS VOD / premiere HLS manifests can include `playlist_type/DVR`).
         final isLiveHls = isHls &&
             (lower.contains('yt_live_broadcast') ||
                 lower.contains('/source/yt_live') ||
-                lower.contains('playlist_type/dvr') ||
                 lower.contains('live=1'));
         return (url: best, isLive: isLiveHls);
       }

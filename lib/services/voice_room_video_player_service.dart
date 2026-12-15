@@ -37,6 +37,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   Timer? _driftSyncTimer;
   Timer? _resumeRecheckTimer;
   Timer? _postInitResyncTimer;
+  Timer? _postInitResyncTimer2;
 
   /// Optional callback wired by [VoiceRoomController] to ask the server for
   /// the latest authoritative video state on resume / maximize.
@@ -159,6 +160,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _resumeRecheckTimer = null;
     _postInitResyncTimer?.cancel();
     _postInitResyncTimer = null;
+    _postInitResyncTimer2?.cancel();
+    _postInitResyncTimer2 = null;
     _disposePlayer();
     _state = VoiceRoomVideoState.empty;
     _isLoading = false;
@@ -289,11 +292,11 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
             await YouTubeService().getVideoStreamUrl(state.youtubeId);
         if (gen != _loadGeneration) return;
         if (resolved == null || resolved.url.isEmpty) {
-          _activateYouTubeWebFallback(state);
+          _activateYouTubeWebFallback(_state.isActive ? _state : state);
           return;
         }
         playableUrl = resolved.url;
-        resolvedLive = resolved.isLive || state.isLive;
+        resolvedLive = resolved.isLive || _state.isLive;
       }
 
       if (playableUrl.isEmpty) {
@@ -319,14 +322,17 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         return;
       }
 
-      _resolvedIsLive = resolvedLive;
+      final playerDurMs = player.value.duration.inMilliseconds;
+      final totalMs = playerDurMs > 0 ? playerDurMs : _state.durationMs;
+      // Never misclassify a finite-duration VOD as live when room state says isLive=false.
+      final effectiveResolvedLive =
+          _state.isLive || (resolvedLive && totalMs <= 0);
+      _resolvedIsLive = effectiveResolvedLive;
       final effectiveVolume = isEffectivelyMuted ? 0.0 : 1.0;
       await player.setVolume(effectiveVolume);
 
-      if (!resolvedLive) {
+      if (!effectiveResolvedLive) {
         final startMs = _state.livePositionMs;
-        final playerDurMs = player.value.duration.inMilliseconds;
-        final totalMs = playerDurMs > 0 ? playerDurMs : _state.durationMs;
         if (startMs > 1000 && (totalMs <= 0 || startMs < totalMs - 500)) {
           await player.seekTo(Duration(milliseconds: startMs));
         } else if (totalMs > 0 && startMs >= totalMs - 500) {
@@ -335,9 +341,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       }
 
       if (_state.isPlaying) {
-        final playerDurMs = player.value.duration.inMilliseconds;
-        final totalMs = playerDurMs > 0 ? playerDurMs : _state.durationMs;
-        final isAtEnd = !resolvedLive &&
+        final isAtEnd = !effectiveResolvedLive &&
             totalMs > 0 &&
             _state.livePositionMs >= totalMs - 400;
         if (!isAtEnd) {
@@ -353,10 +357,15 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       notifyListeners();
 
       // ExoPlayer HLS VOD streams occasionally reset to 0:00 once the first
-      // media segment decodes; recheck shortly after start and snap to live time.
-      if (!resolvedLive) {
+      // media segment decodes; recheck at 800ms & 2000ms and snap to live time.
+      if (!effectiveResolvedLive) {
         _postInitResyncTimer?.cancel();
-        _postInitResyncTimer = Timer(const Duration(milliseconds: 700), () {
+        _postInitResyncTimer = Timer(const Duration(milliseconds: 800), () {
+          if (gen != _loadGeneration || !_state.isActive) return;
+          _syncPlaybackToState(forceResync: true);
+        });
+        _postInitResyncTimer2?.cancel();
+        _postInitResyncTimer2 = Timer(const Duration(milliseconds: 2000), () {
           if (gen != _loadGeneration || !_state.isActive) return;
           _syncPlaybackToState(forceResync: true);
         });
@@ -365,7 +374,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       debugPrint('[VoiceRoomVideoPlayerService] Load error: $e');
       if (gen != _loadGeneration) return;
       if (state.isYoutube) {
-        _activateYouTubeWebFallback(state);
+        _activateYouTubeWebFallback(_state.isActive ? _state : state);
         return;
       }
       _isLoading = false;
