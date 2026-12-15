@@ -227,7 +227,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         targetMs = totalMs;
       }
       final currentMs = p.value.position.inMilliseconds;
-      final driftThresholdMs = forceResync ? 900 : 2200;
+      final driftThresholdMs = forceResync ? 1800 : 2800;
       final isAtEnd = totalMs > 0 && targetMs >= totalMs - 400;
 
       if (!_isDraggingSeek &&
@@ -249,21 +249,11 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         }
       }
     } else {
-      // Live stream (HLS / M3U / YouTube Live)
+      // Live stream (HLS / M3U / YouTube Live):
+      // Never seek to `p.value.buffered.last.end` — ExoPlayer pre-buffers
+      // 30-60s ahead on HLS/VOD streams, so seeking to buffered.end jumps
+      // forward on every minimize/maximize! Simply ensure playback stays active.
       if (_state.isPlaying) {
-        if (forceResync && !_isSeeking && p.value.buffered.isNotEmpty) {
-          final liveEdge = p.value.buffered.last.end;
-          final behind = liveEdge - p.value.position;
-          if (behind > const Duration(seconds: 6)) {
-            final catchUp = liveEdge - const Duration(seconds: 1);
-            if (catchUp > Duration.zero) {
-              _isSeeking = true;
-              p.seekTo(catchUp).whenComplete(() {
-                _isSeeking = false;
-              });
-            }
-          }
-        }
         if (!p.value.isPlaying) {
           p.play();
         }

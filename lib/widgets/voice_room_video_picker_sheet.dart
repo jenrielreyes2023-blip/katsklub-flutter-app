@@ -113,11 +113,12 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     // Direct pasted YouTube URL / Video ID shortcut -> play immediately!
     final directId = YouTubeService.extractVideoId(q);
     if (directId != null && (q.contains('http') || q.contains('youtu'))) {
+      final isLiveUrl = q.toLowerCase().contains('/live/');
       _playYouTubeItem(
         YouTubeVideoItem(
           id: directId,
           title: 'YouTube Video',
-          duration: '',
+          duration: isLiveUrl ? 'LIVE' : '',
           thumbnail: 'https://i.ytimg.com/vi/$directId/hqdefault.jpg',
           author: 'YouTube',
         ),
@@ -163,8 +164,7 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
 
   void _playYouTubeItem(YouTubeVideoItem item) {
     HapticFeedback.lightImpact();
-    final isLive = item.duration.trim().isEmpty ||
-        item.duration.toLowerCase().contains('live');
+    final isLive = item.duration.toLowerCase().contains('live');
     final durationMs = isLive ? 0 : _parseDurationLabelToMs(item.duration);
     widget.controller.playRoomVideo(
       sourceType: 'youtube',
