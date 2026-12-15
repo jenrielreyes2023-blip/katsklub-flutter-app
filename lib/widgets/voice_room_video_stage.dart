@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:video_player/video_player.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import '../models/voice_room_video_state.dart';
 import '../services/voice_room_controller.dart';
 import '../services/youtube_service.dart';
@@ -29,6 +30,7 @@ class VoiceRoomVideoStage extends StatefulWidget {
 
 class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   VideoPlayerController? _player;
+  WebViewController? _ytWebFallback;
   String? _loadedMediaKey;
   int _loadGeneration = 0;
   bool _isLoading = false;
@@ -64,6 +66,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   void _disposePlayer() {
     final old = _player;
     _player = null;
+    _ytWebFallback = null;
     _loadedMediaKey = null;
     if (old != null) {
       old.removeListener(_onPlayerTick);
@@ -88,7 +91,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
     final state = _videoState;
 
     if (!state.isActive) {
-      if (_player != null || _isLoading || _errorMessage != null) {
+      if (_player != null || _ytWebFallback != null || _isLoading || _errorMessage != null) {
         _loadGeneration++;
         _disposePlayer();
         if (mounted) {
@@ -157,10 +160,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
             await YouTubeService().getVideoStreamUrl(state.youtubeId);
         if (gen != _loadGeneration || !mounted) return;
         if (resolved == null || resolved.url.isEmpty) {
-          setState(() {
-            _isLoading = false;
-            _errorMessage = 'Could not load YouTube stream. Try another video.';
-          });
+          _activateYouTubeWebFallback(state);
           return;
         }
         playableUrl = resolved.url;
@@ -219,9 +219,34 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
     } catch (e) {
       debugPrint('[VoiceRoomVideoStage] Load error: $e');
       if (gen != _loadGeneration || !mounted) return;
+      if (state.isYoutube) {
+        _activateYouTubeWebFallback(state);
+        return;
+      }
       setState(() {
         _isLoading = false;
         _errorMessage = 'Unable to play this stream. Check if link is online.';
+      });
+    }
+  }
+
+  void _activateYouTubeWebFallback(VoiceRoomVideoState state) {
+    final startSec = state.isLive ? 0 : (state.livePositionMs ~/ 1000);
+    final embedUrl =
+        'https://www.youtube.com/embed/${state.youtubeId}?autoplay=1&playsinline=1&rel=0&modestbranding=1&start=$startSec';
+    final webCtrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.black)
+      ..loadRequest(
+        Uri.parse(embedUrl),
+        headers: const {'Referer': 'https://katsklub.co.uk/'},
+      );
+    if (mounted) {
+      setState(() {
+        _ytWebFallback = webCtrl;
+        _isLoading = false;
+        _errorMessage = null;
+        _showControls = false;
       });
     }
   }
@@ -313,20 +338,22 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
           clipBehavior: Clip.antiAlias,
           child: !state.isActive
               ? _buildEmptyStage()
-              : GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _toggleControls,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _buildVideoSurface(state),
-                      if (_isLoading) _buildLoadingOverlay(state),
-                      if (_errorMessage != null) _buildErrorOverlay(),
-                      if (_showControls || _errorMessage != null)
-                        _buildControlsOverlay(state),
-                    ],
-                  ),
-                ),
+              : _ytWebFallback != null
+                  ? _buildVideoSurface(state)
+                  : GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _toggleControls,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          _buildVideoSurface(state),
+                          if (_isLoading) _buildLoadingOverlay(state),
+                          if (_errorMessage != null) _buildErrorOverlay(),
+                          if (_showControls || _errorMessage != null)
+                            _buildControlsOverlay(state),
+                        ],
+                      ),
+                    ),
         ),
       ),
     );
@@ -421,6 +448,52 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   }
 
   Widget _buildVideoSurface(VoiceRoomVideoState state) {
+    final web = _ytWebFallback;
+    if (web != null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          WebViewWidget(controller: web),
+          if (_canControl)
+            Positioned(
+              top: 6.h,
+              right: 8.w,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GestureDetector(
+                    onTap: widget.onOpenPicker,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(10.r),
+                      ),
+                      child: Text(
+                        'Change',
+                        style: TextStyle(color: Colors.white, fontSize: 9.sp, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 5.w),
+                  GestureDetector(
+                    onTap: widget.controller.stopRoomVideo,
+                    child: Container(
+                      width: 24.r,
+                      height: 24.r,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.close_rounded, color: Colors.white, size: 14.r),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
     final p = _player;
     if (p != null && p.value.isInitialized) {
       return Center(
