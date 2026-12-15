@@ -603,7 +603,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     bool showHeartbeat = false,
   }) {
     return SizedBox(
-      width: 126.w,
+      width: 135.w,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -643,7 +643,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 onTap: () => _handleSeatTap(seatA),
               ),
               SizedBox(
-                width: 26.w,
+                width: 35.w,
                 height: 42.w,
                 child: showHeartbeat
                     ? Center(
@@ -1030,7 +1030,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                       seats.length > 1 ? seats[1] : VoiceSeat(seatIndex: 1),
                                       showHeartbeat: room.normalPartnerSeat,
                                     ),
-                                    SizedBox(width: 26.w),
+                                    SizedBox(width: 35.w),
                                     _buildSeatCluster(
                                       seats.length > 2 ? seats[2] : VoiceSeat(seatIndex: 2),
                                       seats.length > 3 ? seats[3] : VoiceSeat(seatIndex: 3),
@@ -1048,7 +1048,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                       seats.length > 5 ? seats[5] : VoiceSeat(seatIndex: 5),
                                       showHeartbeat: room.normalPartnerSeat,
                                     ),
-                                    SizedBox(width: 26.w),
+                                    SizedBox(width: 35.w),
                                     _buildSeatCluster(
                                       seats.length > 6 ? seats[6] : VoiceSeat(seatIndex: 6),
                                       seats.length > 7 ? seats[7] : VoiceSeat(seatIndex: 7),
