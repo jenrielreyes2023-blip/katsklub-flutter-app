@@ -3,5 +3,5 @@
   "latestBuildNumber": 2066,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
   "releaseNotes": "New release v1.0.20: Voice Room Video Mode (Watch Party) with YouTube, M3U & HLS room sync, 12-seat Video Mode layout, continuous playback while minimized with live resync, and instant video cleanup on room leave.",
-  "forceUpdate": false
+  "forceUpdate": true
 }
