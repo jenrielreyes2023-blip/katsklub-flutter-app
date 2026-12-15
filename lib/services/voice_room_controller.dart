@@ -3564,7 +3564,7 @@ class VoiceRoomController extends ChangeNotifier {
     Map<String, String> headers = const {},
   }) {
     if (!isRoomAdminOrOwner || _currentRoom == null) return;
-    final socket = FeedService().socket;
+    final socket = FeedService.getSocket();
     if (socket == null || !socket.connected) return;
     socket.emit('voice_room:video_play', {
       'roomId': _currentRoom!.id,
@@ -3581,7 +3581,7 @@ class VoiceRoomController extends ChangeNotifier {
 
   void pauseRoomVideo(int positionMs) {
     if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive) return;
-    FeedService().socket?.emit('voice_room:video_pause', {
+    FeedService.getSocket()?.emit('voice_room:video_pause', {
       'roomId': _currentRoom!.id,
       'positionMs': positionMs,
     });
@@ -3589,7 +3589,7 @@ class VoiceRoomController extends ChangeNotifier {
 
   void resumeRoomVideo(int positionMs) {
     if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive) return;
-    FeedService().socket?.emit('voice_room:video_resume', {
+    FeedService.getSocket()?.emit('voice_room:video_resume', {
       'roomId': _currentRoom!.id,
       'positionMs': positionMs,
     });
@@ -3597,7 +3597,7 @@ class VoiceRoomController extends ChangeNotifier {
 
   void seekRoomVideo(int positionMs) {
     if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive || _videoState.isLive) return;
-    FeedService().socket?.emit('voice_room:video_seek', {
+    FeedService.getSocket()?.emit('voice_room:video_seek', {
       'roomId': _currentRoom!.id,
       'positionMs': positionMs,
     });
@@ -3605,7 +3605,7 @@ class VoiceRoomController extends ChangeNotifier {
 
   void stopRoomVideo() {
     if (!isRoomAdminOrOwner || _currentRoom == null) return;
-    FeedService().socket?.emit('voice_room:video_stop', {
+    FeedService.getSocket()?.emit('voice_room:video_stop', {
       'roomId': _currentRoom!.id,
     });
   }
