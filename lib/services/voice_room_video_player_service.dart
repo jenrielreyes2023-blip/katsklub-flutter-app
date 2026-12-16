@@ -296,10 +296,10 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         if (!p.value.isPlaying) {
           p.play();
         }
-        // Smart live-edge catch-up ONLY for true live streams (never misclassified finite VODs).
-        // If Host or any viewer stalled/buffered and drifted >15s behind the live edge
-        // (or >9s on explicit resync), smoothly snap to ~4s behind the live buffer end
-        // so Host and newly joined viewers stay tightly in sync.
+        // Smart live-edge catch-up ONLY for true live streams when playback
+        // genuinely fell far behind (e.g. >35s drift after a stall, or >22s on
+        // explicit resume). Never seek while buffering, and preserve ~10s of
+        // buffered headroom so 6-8s IPTV HLS segments never stutter/rebuffer.
         final isTrueLiveStream = _state.isLive &&
             (totalMs <= 0 ||
                 _state.sourceType == 'm3u_channel' ||
@@ -307,18 +307,19 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         if (isTrueLiveStream &&
             !_isSeeking &&
             !_isDraggingSeek &&
+            !p.value.isBuffering &&
             p.value.buffered.isNotEmpty) {
           final bufferedEndMs = p.value.buffered.last.end.inMilliseconds;
           final currentMs = p.value.position.inMilliseconds;
           final lagBehindLiveMs = bufferedEndMs - currentMs;
-          final thresholdMs = forceResync ? 9000 : 15000;
+          final thresholdMs = forceResync ? 22000 : 35000;
           final now = DateTime.now();
           final cooldownElapsed = _lastLiveCatchupAt == null ||
-              now.difference(_lastLiveCatchupAt!).inSeconds >= 12;
+              now.difference(_lastLiveCatchupAt!).inSeconds >= 25;
 
           if (lagBehindLiveMs > thresholdMs && (forceResync || cooldownElapsed)) {
-            final targetMs = (bufferedEndMs - 4000).clamp(0, bufferedEndMs);
-            if (targetMs > currentMs + 2500) {
+            final targetMs = (bufferedEndMs - 10000).clamp(0, bufferedEndMs);
+            if (targetMs > currentMs + 5000) {
               _lastLiveCatchupAt = now;
               _isSeeking = true;
               p.seekTo(Duration(milliseconds: targetMs)).whenComplete(() {
