@@ -35,6 +35,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   bool _isDraggingSeek = false;
   bool _isSeeking = false;
   DateTime? _lastLiveCatchupAt;
+  DateTime? _lastVodSeekAt;
   Timer? _driftSyncTimer;
   Timer? _resumeRecheckTimer;
   Timer? _postInitResyncTimer;
@@ -54,6 +55,10 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   bool get isEffectivelyMuted => _speakerMuted || _localMuted;
   bool get isResolvedLive => _resolvedIsLive || _state.isLive;
   bool get isInitialized => _player?.value.isInitialized == true;
+  bool get _isRemoteProgressiveVod =>
+      !_state.isLive &&
+      !_state.isYoutube &&
+      (_state.sourceType == 'mp4' || _state.url.contains('/video/relay/'));
 
   /// Synchronizes the persistent player with the room's current [VoiceRoomVideoState].
   void syncWithRoomState(
@@ -74,6 +79,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       return;
     }
 
+    final prevState = _state;
     _state = state;
     _applyCurrentVolume();
 
@@ -83,8 +89,15 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       return;
     }
 
+    // Detect an explicit host seek (new server sync event with a meaningful position jump)
+    final isExplicitHostSeek = prevState.syncedAt != state.syncedAt &&
+        (prevState.livePositionMs - state.positionMs).abs() > 2500;
+
     // Same video -> sync play/pause state and position drift
-    _syncPlaybackToState(forceResync: false);
+    _syncPlaybackToState(
+      forceResync: isExplicitHostSeek,
+      isExplicitSeek: isExplicitHostSeek,
+    );
     _ensureDriftSyncTimer();
     notifyListeners();
   }
@@ -171,6 +184,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _isDraggingSeek = false;
     _isSeeking = false;
     _lastLiveCatchupAt = null;
+    _lastVodSeekAt = null;
     _localMuted = false;
     notifyListeners();
   }
@@ -220,7 +234,10 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     });
   }
 
-  void _syncPlaybackToState({required bool forceResync}) {
+  void _syncPlaybackToState({
+    required bool forceResync,
+    bool isExplicitSeek = false,
+  }) {
     final p = _player;
     if (p == null || !p.value.isInitialized) return;
 
@@ -236,13 +253,29 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         targetMs = totalMs;
       }
       final currentMs = p.value.position.inMilliseconds;
-      final driftThresholdMs = forceResync ? 1200 : 2000;
+      final isRemoteVod = _isRemoteProgressiveVod;
+      final driftThresholdMs = isExplicitSeek
+          ? 1200
+          : (isRemoteVod
+              ? (forceResync ? 6000 : 12000)
+              : (forceResync ? 1500 : 2500));
       final isAtEnd = totalMs > 0 && targetMs >= totalMs - 400;
+
+      final now = DateTime.now();
+      final cooldownSec = isRemoteVod ? 12 : 4;
+      final seekCooldownElapsed = _lastVodSeekAt == null ||
+          now.difference(_lastVodSeekAt!).inSeconds >= cooldownSec;
+      // Never interrupt an active buffer fill with an automatic drift seek,
+      // otherwise large remote MP4/MKV VODs get stuck in an infinite seek loop.
+      final canSeekNow = isExplicitSeek ||
+          (!p.value.isBuffering && seekCooldownElapsed);
 
       if (!_isDraggingSeek &&
           !_isSeeking &&
+          canSeekNow &&
           (currentMs - targetMs).abs() > driftThresholdMs) {
         _isSeeking = true;
+        _lastVodSeekAt = now;
         p.seekTo(Duration(milliseconds: targetMs)).whenComplete(() {
           _isSeeking = false;
         });
@@ -310,6 +343,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _loadedMediaKey = state.mediaKey;
     _resolvedIsLive = state.isLive;
     _lastLiveCatchupAt = null;
+    _lastVodSeekAt = null;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -364,9 +398,15 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
 
       if (!effectiveResolvedLive) {
         final startMs = _state.livePositionMs;
-        if (startMs > 1000 && (totalMs <= 0 || startMs < totalMs - 500)) {
+        // For newly started remote MP4/MKV VODs, skip redundant initial seek so
+        // ExoPlayer plays immediately from byte 0 without waiting for another Range round-trip.
+        final minInitialSeekMs = _isRemoteProgressiveVod ? 15000 : 1000;
+        if (startMs > minInitialSeekMs &&
+            (totalMs <= 0 || startMs < totalMs - 500)) {
+          _lastVodSeekAt = DateTime.now();
           await player.seekTo(Duration(milliseconds: startMs));
         } else if (totalMs > 0 && startMs >= totalMs - 500) {
+          _lastVodSeekAt = DateTime.now();
           await player.seekTo(Duration(milliseconds: totalMs));
         }
       }
@@ -389,7 +429,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
 
       // ExoPlayer HLS VOD streams occasionally reset to 0:00 once the first
       // media segment decodes; recheck at 800ms & 2000ms and snap to live time.
-      if (!effectiveResolvedLive) {
+      // Skip for progressive MP4/MKV relay VODs so initial buffering is never aborted.
+      if (!effectiveResolvedLive && !_isRemoteProgressiveVod) {
         _postInitResyncTimer?.cancel();
         _postInitResyncTimer = Timer(const Duration(milliseconds: 800), () {
           if (gen != _loadGeneration || !_state.isActive) return;
