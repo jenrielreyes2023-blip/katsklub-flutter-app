@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
 import '../services/voice_room_controller.dart';
 import 'custom_icons.dart';
+import 'special_name_text.dart';
 
 /// Isolated, high-performance live chat stream for Voice Rooms.
 ///
@@ -393,6 +394,14 @@ class _SystemChatBubble extends StatelessWidget {
     final isFollowRoom = text.endsWith(_followSuffix);
 
     if (isFollowRoom) {
+      final followerDisplay =
+          text.substring(0, text.length - _followSuffix.length);
+      final followerNameStyle = TextStyle(
+        color: Colors.white.withValues(alpha: 0.65),
+        fontSize: 11.5.sp,
+        fontWeight: FontWeight.w400,
+        height: 1.32,
+      );
       return Align(
         alignment: Alignment.centerLeft,
         child: Container(
@@ -405,15 +414,21 @@ class _SystemChatBubble extends StatelessWidget {
           child: RichText(
             text: TextSpan(
               children: [
-                TextSpan(
-                  text: text.substring(0, text.length - _followSuffix.length),
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.65),
-                    fontSize: 11.5.sp,
-                    fontWeight: FontWeight.w400,
-                    height: 1.32,
+                if (SpecialNameText.isSpecial(msg.sender.username))
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.baseline,
+                    baseline: TextBaseline.alphabetic,
+                    child: SpecialNameText(
+                      username: msg.sender.username,
+                      displayName: followerDisplay,
+                      style: followerNameStyle,
+                    ),
+                  )
+                else
+                  TextSpan(
+                    text: followerDisplay,
+                    style: followerNameStyle,
                   ),
-                ),
                 TextSpan(
                   text: _followSuffix,
                   style: TextStyle(
@@ -655,8 +670,11 @@ class _UserChatBubble extends StatelessWidget {
               ),
               SizedBox(width: 4.5.w),
               Flexible(
-                child: Text(
-                  msg.sender.fullName,
+                child: SpecialNameText(
+                  username: msg.sender.username,
+                  displayName: msg.sender.fullName.isNotEmpty
+                      ? msg.sender.fullName
+                      : msg.sender.username,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -759,9 +777,28 @@ class _UserChatBubble extends StatelessWidget {
                             ),
                           ),
                           const TextSpan(text: 'Send '),
-                          TextSpan(
-                            text: msg.giftReceiver?.fullName ?? '',
-                          ),
+                          if (msg.giftReceiver != null &&
+                              SpecialNameText.isSpecial(
+                                  msg.giftReceiver!.username))
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.baseline,
+                              baseline: TextBaseline.alphabetic,
+                              child: SpecialNameText(
+                                username: msg.giftReceiver!.username,
+                                displayName: msg.giftReceiver!.fullName,
+                                style: TextStyle(
+                                  fontFamily: 'SF Pro Rounded',
+                                  color: Colors.white.withValues(alpha: 0.94),
+                                  fontSize: 11.5.sp,
+                                  fontWeight: FontWeight.w400,
+                                  height: 1.32,
+                                ),
+                              ),
+                            )
+                          else
+                            TextSpan(
+                              text: msg.giftReceiver?.fullName ?? '',
+                            ),
                           const TextSpan(text: ' '),
                           TextSpan(
                             text: '${msg.gift?.name ?? 'Gift'} x${msg.giftQuantity}',

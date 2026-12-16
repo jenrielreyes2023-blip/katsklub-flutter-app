@@ -10,6 +10,7 @@ import '../models/voice_room.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import '../services/voice_room_controller.dart';
+import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
 import 'voice_room_chat_toast.dart';
 
@@ -737,8 +738,9 @@ class _VoiceRoomInviteFriendsSheetState
                 ),
                 SizedBox(width: 10.w),
                 Expanded(
-                  child: Text(
-                    user.displayName,
+                  child: SpecialNameText(
+                    username: user.username ?? '',
+                    displayName: user.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

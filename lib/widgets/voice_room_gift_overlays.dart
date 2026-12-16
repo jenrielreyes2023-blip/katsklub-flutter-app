@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
+import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
 
 /// Compact left-side gift banner with a slanted right edge (live-room style).
@@ -122,8 +123,9 @@ class _VoiceRoomSlantedGiftBannerState extends State<VoiceRoomSlantedGiftBanner>
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  senderName,
+                                SpecialNameText(
+                                  username: sender?.username ?? '',
+                                  displayName: senderName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -152,12 +154,32 @@ class _VoiceRoomSlantedGiftBannerState extends State<VoiceRoomSlantedGiftBanner>
                                           color: Colors.white.withValues(alpha: 0.82),
                                         ),
                                       ),
-                                      TextSpan(
-                                        text: receiverName,
-                                        style: const TextStyle(
-                                          color: Colors.white,
+                                      if (receiver != null &&
+                                          SpecialNameText.isSpecial(
+                                              receiver.username))
+                                        WidgetSpan(
+                                          alignment:
+                                              PlaceholderAlignment.baseline,
+                                          baseline: TextBaseline.alphabetic,
+                                          child: SpecialNameText(
+                                            username: receiver.username,
+                                            displayName: receiverName,
+                                            style: TextStyle(
+                                              fontFamily: 'SF Pro Rounded',
+                                              color: Colors.white,
+                                              fontSize: 9.sp,
+                                              fontWeight: FontWeight.w400,
+                                              height: 1.15,
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        TextSpan(
+                                          text: receiverName,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                          ),
                                         ),
-                                      ),
                                     ],
                                   ),
                                 ),

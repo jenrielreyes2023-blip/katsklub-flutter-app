@@ -14,6 +14,7 @@ import '../../services/auth_service.dart';
 import '../../services/feed_service.dart';
 import '../../services/voice_room_controller.dart';
 import '../../widgets/custom_icons.dart';
+import '../../widgets/special_name_text.dart';
 
 /// Dedicated Full Screen to Edit Voice Room Details, Icon, Description & Admins
 class EditVoiceRoomScreen extends StatefulWidget {
@@ -895,8 +896,11 @@ class _EditVoiceRoomScreenState extends State<EditVoiceRoomScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        host.fullName.isNotEmpty ? host.fullName : host.username,
+                      SpecialNameText(
+                        username: host.username,
+                        displayName: host.fullName.isNotEmpty
+                            ? host.fullName
+                            : host.username,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -990,8 +994,11 @@ class _EditVoiceRoomScreenState extends State<EditVoiceRoomScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              admin.fullName.isNotEmpty ? admin.fullName : admin.username,
+                            SpecialNameText(
+                              username: admin.username,
+                              displayName: admin.fullName.isNotEmpty
+                                  ? admin.fullName
+                                  : admin.username,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1588,10 +1595,12 @@ class _AddAdminSheetState extends State<_AddAdminSheet> with SingleTickerProvide
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
-                        (user.fullName != null && user.fullName!.isNotEmpty)
-                            ? user.fullName!
-                            : (user.username ?? 'User'),
+                      child: SpecialNameText(
+                        username: user.username ?? '',
+                        displayName:
+                            (user.fullName != null && user.fullName!.isNotEmpty)
+                                ? user.fullName!
+                                : (user.username ?? 'User'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

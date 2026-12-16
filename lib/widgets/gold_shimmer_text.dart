@@ -7,12 +7,14 @@ class GoldShimmerText extends StatefulWidget {
     required this.style,
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
+    this.textAlign,
   });
 
   final String text;
   final TextStyle style;
   final int maxLines;
   final TextOverflow overflow;
+  final TextAlign? textAlign;
 
   @override
   State<GoldShimmerText> createState() => _GoldShimmerTextState();
@@ -63,6 +65,7 @@ class _GoldShimmerTextState extends State<GoldShimmerText>
             widget.text,
             maxLines: widget.maxLines,
             overflow: widget.overflow,
+            textAlign: widget.textAlign,
             style: widget.style.copyWith(
               color: Colors.white, // Overridden by ShaderMask
             ),

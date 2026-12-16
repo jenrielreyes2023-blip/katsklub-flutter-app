@@ -11,6 +11,7 @@ import '../screens/voice_room/voice_room_admins_screen.dart';
 import '../screens/voice_room/voice_room_settings_screen.dart';
 import '../services/auth_service.dart';
 import '../services/voice_room_controller.dart';
+import 'special_name_text.dart';
 import 'voice_room_gift_sheet.dart';
 import 'voice_room_profile_card.dart';
 
@@ -385,8 +386,9 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
               ),
             ),
             SizedBox(height: 4.h),
-            Text(
-              displayName,
+            SpecialNameText(
+              username: user.username,
+              displayName: displayName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,

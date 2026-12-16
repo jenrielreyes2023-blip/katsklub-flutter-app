@@ -7,6 +7,7 @@ import '../models/voice_room.dart';
 import '../screens/voice_room/voice_room_settings_screen.dart';
 import '../services/voice_room_controller.dart';
 import 'smooth_bottom_sheet.dart';
+import 'special_name_text.dart';
 import 'voice_room_gift_sheet.dart';
 
 /// Dedicated, isolated bottom sheets for Voice Room seat & host stage actions.
@@ -404,8 +405,9 @@ class VoiceRoomSeatSheets {
                               ),
                               SizedBox(width: 10.w),
                               Expanded(
-                                child: Text(
-                                  name,
+                                child: SpecialNameText(
+                                  username: user.username,
+                                  displayName: name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(

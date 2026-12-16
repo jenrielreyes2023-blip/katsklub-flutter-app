@@ -10,14 +10,23 @@ class SpecialNameText extends StatelessWidget {
     required this.style,
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
+    this.textAlign,
     this.isAdmin = false,
   });
+
+  static bool isSpecial(String username, {bool isAdmin = false}) {
+    final cleanUsername = username.trim().toLowerCase();
+    return cleanUsername == 'human_equality' ||
+        cleanUsername == 'gemini' ||
+        isAdmin;
+  }
 
   final String username;
   final String displayName;
   final TextStyle style;
   final int maxLines;
   final TextOverflow overflow;
+  final TextAlign? textAlign;
   final bool isAdmin;
 
   @override
@@ -29,6 +38,7 @@ class SpecialNameText extends StatelessWidget {
         style: style,
         maxLines: maxLines,
         overflow: overflow,
+        textAlign: textAlign,
       );
     } else if (cleanUsername == 'gemini' || isAdmin) {
       return GoldShimmerText(
@@ -36,6 +46,7 @@ class SpecialNameText extends StatelessWidget {
         style: style,
         maxLines: maxLines,
         overflow: overflow,
+        textAlign: textAlign,
       );
     } else {
       return Text(
@@ -43,6 +54,7 @@ class SpecialNameText extends StatelessWidget {
         style: style,
         maxLines: maxLines,
         overflow: overflow,
+        textAlign: textAlign,
       );
     }
   }

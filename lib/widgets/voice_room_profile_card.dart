@@ -8,6 +8,7 @@ import '../models/voice_room.dart';
 import '../screens/user_profile_screen.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
+import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
 
 const String _kFlirtIconUrl =
@@ -418,8 +419,9 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                           Row(
                             children: [
                               Flexible(
-                                child: Text(
-                                  fullName,
+                                child: SpecialNameText(
+                                  username: widget.user.username,
+                                  displayName: fullName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(

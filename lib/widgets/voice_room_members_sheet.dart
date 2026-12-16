@@ -8,6 +8,7 @@ import '../providers/theme_provider.dart';
 import '../screens/user_profile_screen.dart';
 import '../services/voice_room_controller.dart';
 import 'smooth_bottom_sheet.dart';
+import 'special_name_text.dart';
 
 class _OnlineMemberEntry {
   const _OnlineMemberEntry({
@@ -607,8 +608,11 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                               Row(
                                 children: [
                                   Flexible(
-                                    child: Text(
-                                      u.fullName.isNotEmpty ? u.fullName : u.username,
+                                    child: SpecialNameText(
+                                      username: u.username,
+                                      displayName: u.fullName.isNotEmpty
+                                          ? u.fullName
+                                          : u.username,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -975,8 +979,11 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                                       Row(
                                         children: [
                                           Flexible(
-                                            child: Text(
-                                              u.fullName.isNotEmpty ? u.fullName : u.username,
+                                            child: SpecialNameText(
+                                              username: u.username,
+                                              displayName: u.fullName.isNotEmpty
+                                                  ? u.fullName
+                                                  : u.username,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
@@ -1069,8 +1076,9 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                       Row(
                         children: [
                           Flexible(
-                            child: Text(
-                              myRoomUser.fullName.isNotEmpty
+                            child: SpecialNameText(
+                              username: myRoomUser.username,
+                              displayName: myRoomUser.fullName.isNotEmpty
                                   ? myRoomUser.fullName
                                   : myRoomUser.username,
                               maxLines: 1,
@@ -1240,8 +1248,11 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                         Row(
                           children: [
                             Flexible(
-                              child: Text(
-                                u.fullName.isNotEmpty ? u.fullName : u.username,
+                              child: SpecialNameText(
+                                username: u.username,
+                                displayName: u.fullName.isNotEmpty
+                                    ? u.fullName
+                                    : u.username,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

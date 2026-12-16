@@ -7,12 +7,14 @@ class RainbowShimmerText extends StatefulWidget {
     required this.style,
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
+    this.textAlign,
   });
 
   final String text;
   final TextStyle style;
   final int maxLines;
   final TextOverflow overflow;
+  final TextAlign? textAlign;
 
   @override
   State<RainbowShimmerText> createState() => _RainbowShimmerTextState();
@@ -65,6 +67,7 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText>
             widget.text,
             maxLines: widget.maxLines,
             overflow: widget.overflow,
+            textAlign: widget.textAlign,
             style: widget.style.copyWith(
               color: Colors.white, // Required for ShaderMask to apply fully
             ),

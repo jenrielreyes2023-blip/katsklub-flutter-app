@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../models/voice_room.dart';
 import '../../services/voice_room_controller.dart';
+import '../../widgets/special_name_text.dart';
 
 class VoiceRoomBlockListScreen extends StatefulWidget {
   const VoiceRoomBlockListScreen({
@@ -199,8 +200,9 @@ class _VoiceRoomBlockListScreenState extends State<VoiceRoomBlockListScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
-                                    displayName,
+                                  SpecialNameText(
+                                    username: user.username,
+                                    displayName: displayName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(

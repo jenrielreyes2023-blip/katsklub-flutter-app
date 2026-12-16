@@ -9,6 +9,7 @@ import '../services/auth_service.dart';
 import '../services/emoji_effect_service.dart';
 import '../services/voice_room_controller.dart';
 import '../utils/emoji_presentation.dart';
+import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
 
 /// Compact, interactive microphone seat widget with SVG badges and ambient speaking ring
@@ -276,16 +277,21 @@ class VoiceSeatWidget extends StatelessWidget {
             SizedBox(
               width: seatWidth,
               height: 13.h,
-              child: Text(
-                user.fullName.isNotEmpty ? user.fullName : user.username,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 8.5.sp,
-                  fontWeight: FontWeight.w400,
-                  fontFamily: 'SF Pro Rounded',
-                  color: effectiveAway ? Colors.white38 : Colors.white,
+              child: Opacity(
+                opacity: effectiveAway ? 0.45 : 1.0,
+                child: SpecialNameText(
+                  username: user.username,
+                  displayName:
+                      user.fullName.isNotEmpty ? user.fullName : user.username,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 8.5.sp,
+                    fontWeight: FontWeight.w400,
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
@@ -313,16 +319,21 @@ class VoiceSeatWidget extends StatelessWidget {
             SizedBox(
               width: seatWidth,
               height: 16.h,
-              child: Text(
-                user.fullName.isNotEmpty ? user.fullName : user.username,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12.sp,
-                  fontWeight: FontWeight.w400,
-                  fontFamily: 'SF Pro Rounded',
-                  color: effectiveAway ? Colors.white38 : Colors.white,
+              child: Opacity(
+                opacity: effectiveAway ? 0.45 : 1.0,
+                child: SpecialNameText(
+                  username: user.username,
+                  displayName:
+                      user.fullName.isNotEmpty ? user.fullName : user.username,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.sp,
+                    fontWeight: FontWeight.w400,
+                    fontFamily: 'SF Pro Rounded',
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ),
@@ -334,8 +345,10 @@ class VoiceSeatWidget extends StatelessWidget {
           SizedBox(
             width: seatWidth,
             height: 15.h,
-            child: Text(
-              user.fullName.isNotEmpty ? user.fullName : user.username,
+            child: SpecialNameText(
+              username: user.username,
+              displayName:
+                  user.fullName.isNotEmpty ? user.fullName : user.username,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,

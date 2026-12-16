@@ -7,6 +7,7 @@ import '../../models/user.dart';
 import '../../models/voice_room.dart';
 import '../../services/feed_service.dart';
 import '../../services/voice_room_controller.dart';
+import '../../widgets/special_name_text.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
 import '../../widgets/voice_room_profile_card.dart';
 
@@ -509,8 +510,9 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                                 CrossAxisAlignment.start,
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Text(
-                                                displayName,
+                                              SpecialNameText(
+                                                username: admin.username,
+                                                displayName: displayName,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
@@ -934,8 +936,9 @@ class _AddRoomAdminSheetState extends State<_AddRoomAdminSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  candidate.displayName,
+                SpecialNameText(
+                  username: candidate.username,
+                  displayName: candidate.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
