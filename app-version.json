@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.21",
-  "latestBuildNumber": 2067,
+  "latestVersion": "1.0.22",
+  "latestBuildNumber": 2068,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New release v1.0.21: Keep-screen-awake in Voice Rooms with Android screen-off mic support, persistent IPTV/M3U channel list & quick playlist chips, and WePlay-style Video lobby cards with My Room & Admin tags.",
+  "releaseNotes": "New release v1.0.22: Xtream Codes API tab with Live/VOD & Relay/Direct (0 BW) toggle, smoother IPTV Live & VOD playback, animated green equalizer & mini host avatar in lobby cards, balanced room seats, cleaner gift sheet, aligned room tags with 2-step mode switch, and full seat/music cleanup on mode change.",
   "forceUpdate": true
 }
