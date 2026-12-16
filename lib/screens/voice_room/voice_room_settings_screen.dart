@@ -83,14 +83,10 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
   ];
 
   static const List<String> _categoryOptions = [
-    'Ent',
-    'Link up',
-    'Singing',
-    'Music',
-    'Chat',
     'Chill',
+    'Music',
     'Gaming',
-    'KTV',
+    'Chat',
   ];
 
   bool _uploadingCover = false;
@@ -310,7 +306,7 @@ class _VoiceRoomSettingsScreenState extends State<VoiceRoomSettingsScreen> {
         : 'Normal';
     String selectedCategory = _liveRoom.category.isNotEmpty
         ? _liveRoom.category
-        : 'Singing';
+        : 'Chill';
 
     final saved = await showModalBottomSheet<bool>(
       context: context,

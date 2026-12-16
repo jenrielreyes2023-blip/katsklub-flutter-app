@@ -78,7 +78,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   int _lastHandledChatErrorToken = 0;
   final List<({int token, VoiceRoomGift gift})> _activeImageGifts = [];
   String _selectedRoomMode = 'Normal';
-  String _selectedRoomTag = 'Singing';
+  String _selectedRoomTag = 'Chill';
   bool _giftSoundsEnabled = true;
 
   // Timed "Follow room" prompt (fires once after 60 seconds per room visit)
@@ -720,13 +720,23 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       room: room,
       controller: controller,
       selectedRoomMode: room.roomMode.isNotEmpty ? room.roomMode : _selectedRoomMode,
-      selectedRoomTag: _selectedRoomTag,
+      selectedRoomTag: room.category.trim().isNotEmpty ? room.category.trim() : _selectedRoomTag,
       giftSoundsEnabled: _giftSoundsEnabled,
       onRoomModeChanged: (mode) {
         setState(() => _selectedRoomMode = mode);
         controller.updateRoomInfo(roomMode: mode);
       },
-      onRoomTagChanged: (tag) => setState(() => _selectedRoomTag = tag),
+      onRoomTagChanged: (tag) {
+        setState(() => _selectedRoomTag = tag);
+        controller.updateRoomInfo(category: tag);
+      },
+      onRoomModeAndTagChanged: (mode, tag) {
+        setState(() {
+          _selectedRoomMode = mode;
+          _selectedRoomTag = tag;
+        });
+        controller.updateRoomInfo(roomMode: mode, category: tag);
+      },
       onGiftSoundsChanged: (enabled) => setState(() => _giftSoundsEnabled = enabled),
       onExitRoom: () => _handleExit(context, room, controller),
     );

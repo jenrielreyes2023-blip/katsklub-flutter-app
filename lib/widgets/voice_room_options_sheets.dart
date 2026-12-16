@@ -515,9 +515,12 @@ class VoiceRoomOptionsSheets {
     required bool giftSoundsEnabled,
     required ValueChanged<String> onRoomModeChanged,
     required ValueChanged<String> onRoomTagChanged,
+    void Function(String mode, String tag)? onRoomModeAndTagChanged,
     required ValueChanged<bool> onGiftSoundsChanged,
     required VoidCallback onExitRoom,
   }) {
+    final String originalMode = selectedRoomMode;
+    final String originalTag = selectedRoomTag;
     String currentMode = selectedRoomMode;
     String currentTag = selectedRoomTag;
     bool currentGiftSounds = giftSoundsEnabled;
@@ -559,7 +562,7 @@ class VoiceRoomOptionsSheets {
       ),
     ];
 
-    const tagPills = <String>['Ent', 'Link up', 'Singing', 'Music'];
+    const tagPills = <String>['Chill', 'Music', 'Gaming', 'Chat'];
     const accentBlue = Color(0xFF4F8EF7);
 
     KatsTopSheet.show(
@@ -567,20 +570,37 @@ class VoiceRoomOptionsSheets {
       backgroundColor: const Color(0xFF121216),
       child: StatefulBuilder(
         builder: (sheetCtx, setSheetState) {
+          final hasPendingModeSwitch = currentMode != originalMode;
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (canManageRoom) ...[
                 // 1. Room Mode label + compact horizontal scrollable tiles
-                Text(
-                  'Room Mode',
-                  style: TextStyle(
-                    fontFamily: 'SF Pro Rounded',
-                    color: Colors.white.withValues(alpha: 0.65),
-                    fontSize: 10.5.sp,
-                    fontWeight: FontWeight.w500,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      'Room Mode',
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: Colors.white.withValues(alpha: 0.65),
+                        fontSize: 10.5.sp,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    if (hasPendingModeSwitch) ...[
+                      SizedBox(width: 6.w),
+                      Text(
+                        '· Tap a tag to switch',
+                        style: TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          color: accentBlue,
+                          fontSize: 9.5.sp,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 SizedBox(height: 6.h),
                 SingleChildScrollView(
@@ -595,17 +615,12 @@ class VoiceRoomOptionsSheets {
                         padding: EdgeInsets.only(right: 6.w),
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
-                          onTap: () async {
+                          onTap: () {
                             HapticFeedback.selectionClick();
                             if (currentMode == modeName) return;
-                            final confirmed =
-                                await showSwitchRoomModeConfirmDialog(sheetCtx);
-                            if (!confirmed) return;
-                            currentMode = modeName;
-                            onRoomModeChanged(modeName);
-                            if (sheetCtx.mounted) {
-                              Navigator.of(sheetCtx).pop();
-                            }
+                            setSheetState(() {
+                              currentMode = modeName;
+                            });
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 160),
@@ -668,19 +683,46 @@ class VoiceRoomOptionsSheets {
                 ),
                 SizedBox(height: 8.h),
 
-                // 2. Compact pill tabs row: Ent, Link up, Singing, Music, +
+                // 2. Compact pill tabs row matching KatsKlub lobby categories: Chill, Music, Gaming, Chat
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
                       ...tagPills.map((tag) {
-                        final isSelected = currentTag == tag;
+                        final isSelected =
+                            currentTag.toLowerCase() == tag.toLowerCase();
                         return Padding(
                           padding: EdgeInsets.only(right: 6.w),
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: () {
+                            onTap: () async {
                               HapticFeedback.selectionClick();
+                              if (currentMode != originalMode) {
+                                setSheetState(() {
+                                  currentTag = tag;
+                                });
+                                final confirmed =
+                                    await showSwitchRoomModeConfirmDialog(sheetCtx);
+                                if (!confirmed) {
+                                  if (sheetCtx.mounted) {
+                                    setSheetState(() {
+                                      currentMode = originalMode;
+                                      currentTag = originalTag;
+                                    });
+                                  }
+                                  return;
+                                }
+                                if (onRoomModeAndTagChanged != null) {
+                                  onRoomModeAndTagChanged(currentMode, tag);
+                                } else {
+                                  onRoomModeChanged(currentMode);
+                                  onRoomTagChanged(tag);
+                                }
+                                if (sheetCtx.mounted) {
+                                  Navigator.of(sheetCtx).pop();
+                                }
+                                return;
+                              }
                               currentTag = tag;
                               onRoomTagChanged(tag);
                               setSheetState(() {});
