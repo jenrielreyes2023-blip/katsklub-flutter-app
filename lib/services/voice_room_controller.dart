@@ -1323,6 +1323,9 @@ class VoiceRoomController extends ChangeNotifier {
         final data = jsonDecode(res.body);
         if (data['ok'] == true) {
           final r = data['room'] is Map ? Map<String, dynamic>.from(data['room']) : null;
+          final prevMode = _currentRoom!.roomMode.trim().toLowerCase();
+          final nextMode = (r?['roomMode']?.toString() ?? (roomMode ?? _currentRoom!.roomMode)).trim().toLowerCase();
+          final didModeChange = prevMode != nextMode;
           _currentRoom = _currentRoom!.copyWith(
             title: r?['title']?.toString() ??
                 (title != null && title.trim().isNotEmpty ? title.trim() : _currentRoom!.title),
@@ -1362,6 +1365,9 @@ class VoiceRoomController extends ChangeNotifier {
           );
           if (highQualityMode != null) {
             unawaited(ZegoVoiceService().setHighQualityMode(highQualityMode));
+          }
+          if (didModeChange) {
+            _resetRoomMediaAndSeatsForModeChange();
           }
           notifyListeners();
           return true;
@@ -2266,6 +2272,11 @@ class VoiceRoomController extends ChangeNotifier {
           ? data['noImages'] == true
           : null;
 
+      final prevMode = _currentRoom!.roomMode.trim().toLowerCase();
+      final nextMode = (roomMode ?? _currentRoom!.roomMode).trim().toLowerCase();
+      final didModeChange = data['modeChanged'] == true ||
+          (roomMode != null && prevMode != nextMode);
+
       _currentRoom = _currentRoom!.copyWith(
         title: newTitle ?? _currentRoom!.title,
         coverUrl: coverUrl ?? _currentRoom!.coverUrl,
@@ -2286,7 +2297,9 @@ class VoiceRoomController extends ChangeNotifier {
       if (highQualityMode != null) {
         unawaited(ZegoVoiceService().setHighQualityMode(highQualityMode));
       }
-      if (roomMode != null && roomMode.trim().toLowerCase() != 'video' && _videoState.isActive) {
+      if (didModeChange) {
+        _resetRoomMediaAndSeatsForModeChange();
+      } else if (roomMode != null && roomMode.trim().toLowerCase() != 'video' && _videoState.isActive) {
         _videoState = VoiceRoomVideoState.empty;
         VoiceRoomVideoPlayerService().reset();
       } else if (roomMode != null && roomMode.trim().toLowerCase() == 'video' && _videoState.isActive) {
@@ -3646,6 +3659,51 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   /// Handles incoming shared room music state updates from Socket.io
+  /// Clears all seated guests, stops & clears all room music/queue, and resets
+  /// active video playback whenever the room switches between modes (e.g. Normal <-> Video).
+  void _resetRoomMediaAndSeatsForModeChange() {
+    if (_currentRoom != null) {
+      for (int i = 0; i < _currentRoom!.seats.length; i++) {
+        if (_currentRoom!.seats[i].user != null) {
+          _currentRoom!.seats[i] = _currentRoom!.seats[i].copyWith(
+            clearUser: true,
+            user: null,
+            isMuted: false,
+            isForceMuted: false,
+            soundLevel: 0.0,
+          );
+        }
+      }
+    }
+    if (!isHost && _mySeatIndex != null) {
+      _mySeatIndex = null;
+      ZegoVoiceService().stopSpeaking();
+    }
+
+    final wasBroadcaster = isMusicBroadcaster;
+    _musicQueue.clear();
+    _roomCdnTrack = null;
+    _currentPlayingTrackId = null;
+    _currentQueueIndex = -1;
+    _isRoomMusicPlaying = false;
+    _isRoomMusicLoading = false;
+    _isMusicEnabled = false;
+    _syncedMusicPositionMs = 0;
+    _syncedMusicDurationMs = 0;
+    _syncedMusicReceivedAt = null;
+    _musicBroadcasterId = null;
+    if (wasBroadcaster || _localPlaybackActive || isHost) {
+      unawaited(_stopLocalMusicInternal());
+    }
+    unawaited(GlobalAudioPlayerService.instance.stopVoiceRoomMusic());
+
+    if (_videoState.isActive) {
+      _videoState = VoiceRoomVideoState.empty;
+      VoiceRoomVideoPlayerService().reset();
+    }
+    soundLevelTick.value++;
+  }
+
   void _handleRoomMusicUpdated(dynamic rawData) {
     if (rawData is! Map || _currentRoom == null) return;
     final data = Map<String, dynamic>.from(rawData);
@@ -3654,6 +3712,7 @@ class VoiceRoomController extends ChangeNotifier {
     if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
 
     final action = data['action']?.toString();
+    final wasBroadcaster = isMusicBroadcaster;
     final rawBroadcaster = data['broadcasterId'];
     if (rawBroadcaster != null) {
       _musicBroadcasterId = int.tryParse(rawBroadcaster.toString());
@@ -3719,7 +3778,7 @@ class VoiceRoomController extends ChangeNotifier {
       _syncedMusicPositionMs = 0;
       _syncedMusicDurationMs = 0;
       _syncedMusicReceivedAt = null;
-      if (isMusicBroadcaster || _localPlaybackActive) {
+      if (wasBroadcaster || isMusicBroadcaster || _localPlaybackActive) {
         // Unconditionally stop ZegoMediaPlayer even if _localPlaybackActive drifted
         unawaited(_stopLocalMusicInternal());
       } else {
