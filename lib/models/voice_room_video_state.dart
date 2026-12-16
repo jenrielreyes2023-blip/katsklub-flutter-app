@@ -91,6 +91,7 @@ class M3uChannelItem {
   final String sourceType;
   final bool isLive;
   final Map<String, String> headers;
+  final bool allowDirect;
 
   const M3uChannelItem({
     required this.name,
@@ -100,6 +101,7 @@ class M3uChannelItem {
     this.sourceType = 'm3u_channel',
     this.isLive = true,
     this.headers = const {},
+    this.allowDirect = false,
   });
 
   factory M3uChannelItem.fromJson(Map<String, dynamic> json) {
@@ -120,6 +122,7 @@ class M3uChannelItem {
       sourceType: (json['sourceType'] ?? 'm3u_channel').toString(),
       isLive: json['isLive'] != false,
       headers: parsedHeaders,
+      allowDirect: json['allowDirect'] == true,
     );
   }
 
@@ -131,5 +134,6 @@ class M3uChannelItem {
         'sourceType': sourceType,
         'isLive': isLive,
         'headers': headers,
+        'allowDirect': allowDirect,
       };
 }

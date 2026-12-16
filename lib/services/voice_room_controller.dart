@@ -3610,6 +3610,7 @@ class VoiceRoomController extends ChangeNotifier {
     bool isLive = false,
     int durationMs = 0,
     Map<String, String> headers = const {},
+    bool allowDirect = false,
   }) {
     if (!isRoomAdminOrOwner || _currentRoom == null) return;
     final socket = FeedService.getSocket();
@@ -3624,6 +3625,7 @@ class VoiceRoomController extends ChangeNotifier {
       'isLive': isLive,
       'durationMs': durationMs,
       'headers': headers,
+      'allowDirect': allowDirect,
     });
   }
 

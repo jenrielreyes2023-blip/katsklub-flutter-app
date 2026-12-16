@@ -66,6 +66,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   static List<String> _memXtreamGroups = const ['All'];
   static String _memXtreamSelectedGroup = 'All';
   static bool _memXtreamIsVod = false;
+  static bool _memXtreamDirectMode = false;
+  static int? _memXtreamMaxConnections;
+  static int? _memXtreamActiveCons;
   static String _memXtreamHostLabel = '';
 
   late final TabController _tabController;
@@ -101,6 +104,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   String _xtreamQuery = '';
   String _xtreamHostLabel = '';
   bool _xtreamIsVod = false;
+  bool _xtreamDirectMode = false;
+  int? _xtreamMaxConnections;
+  int? _xtreamActiveCons;
   bool _xtreamObscurePass = true;
   bool _xtreamShowForm = true;
   bool _xtreamLoading = false;
@@ -137,6 +143,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
       _xtreamGroups = _memXtreamGroups;
       _xtreamSelectedGroup = _memXtreamSelectedGroup;
       _xtreamIsVod = _memXtreamIsVod;
+      _xtreamDirectMode = _memXtreamDirectMode;
+      _xtreamMaxConnections = _memXtreamMaxConnections;
+      _xtreamActiveCons = _memXtreamActiveCons;
       _xtreamHostLabel = _memXtreamHostLabel;
       _xtreamShowForm = false;
     }
@@ -496,6 +505,7 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
       thumbnailUrl: ch.logo,
       isLive: ch.isLive,
       headers: ch.headers,
+      allowDirect: ch.allowDirect,
     );
     if (mounted) Navigator.of(context).pop();
   }
@@ -528,12 +538,16 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
           final pwd = (decoded['password'] ?? '').toString();
           final cat = (decoded['category'] ?? '').toString();
           final isVod = decoded['isVod'] == true;
+          final directMode = decoded['directMode'] == true;
           if (_xtreamServerController.text.isEmpty) _xtreamServerController.text = srv;
           if (_xtreamUserController.text.isEmpty) _xtreamUserController.text = usr;
           if (_xtreamPassController.text.isEmpty) _xtreamPassController.text = pwd;
           if (_xtreamCategoryController.text.isEmpty) _xtreamCategoryController.text = cat;
           if (_xtreamChannels.isEmpty) {
-            setState(() => _xtreamIsVod = isVod);
+            setState(() {
+              _xtreamIsVod = isVod;
+              _xtreamDirectMode = directMode;
+            });
           }
         }
       }
@@ -555,6 +569,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
             final savedGroup = (decoded['selectedGroup'] ?? 'All').toString();
             final savedHost = (decoded['hostLabel'] ?? '').toString();
             final savedVod = decoded['isVod'] == true;
+            final savedDirect = decoded['directMode'] == true;
+            final savedMaxCons = (decoded['maxConnections'] as num?)?.toInt();
+            final savedActiveCons = (decoded['activeCons'] as num?)?.toInt();
 
             if (parsedChannels.isNotEmpty && mounted) {
               final effectiveGroups =
@@ -566,6 +583,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
                 groups: effectiveGroups,
                 selectedGroup: effectiveGroup,
                 isVod: savedVod,
+                directMode: savedDirect,
+                maxConnections: savedMaxCons,
+                activeCons: savedActiveCons,
                 hostLabel: savedHost,
               );
               setState(() {
@@ -573,6 +593,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
                 _xtreamGroups = effectiveGroups;
                 _xtreamSelectedGroup = effectiveGroup;
                 _xtreamIsVod = savedVod;
+                _xtreamDirectMode = savedDirect;
+                _xtreamMaxConnections = savedMaxCons;
+                _xtreamActiveCons = savedActiveCons;
                 _xtreamHostLabel = savedHost;
                 _xtreamShowForm = false;
               });
@@ -595,12 +618,18 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     required List<String> groups,
     required String selectedGroup,
     required bool isVod,
+    required bool directMode,
+    int? maxConnections,
+    int? activeCons,
     required String hostLabel,
   }) {
     _memXtreamChannels = channels;
     _memXtreamGroups = groups;
     _memXtreamSelectedGroup = selectedGroup;
     _memXtreamIsVod = isVod;
+    _memXtreamDirectMode = directMode;
+    _memXtreamMaxConnections = maxConnections;
+    _memXtreamActiveCons = activeCons;
     _memXtreamHostLabel = hostLabel;
   }
 
@@ -669,9 +698,11 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
 
   Future<void> _connectXtream({
     bool? overrideVod,
+    bool? overrideDirect,
     bool silentRefresh = false,
   }) async {
     final targetVod = overrideVod ?? _xtreamIsVod;
+    final targetDirect = overrideDirect ?? _xtreamDirectMode;
     final requestUri = _buildXtreamRequestUri(isVod: targetVod);
     if (requestUri == null) {
       if (!silentRefresh) {
@@ -687,6 +718,7 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
       HapticFeedback.lightImpact();
       setState(() {
         _xtreamIsVod = targetVod;
+        _xtreamDirectMode = targetDirect;
         _xtreamLoading = true;
         _xtreamError = null;
       });
@@ -702,7 +734,10 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
               if (token != null && token.isNotEmpty)
                 'Authorization': 'Bearer $token',
             },
-            body: jsonEncode({'url': requestUri.toString()}),
+            body: jsonEncode({
+              'url': requestUri.toString(),
+              'direct': targetDirect,
+            }),
           )
           .timeout(const Duration(seconds: 25));
 
@@ -736,12 +771,22 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
               ? _xtreamSelectedGroup
               : 'All';
       final hostLabel = requestUri.host;
+      final accountInfo = data['accountInfo'] is Map
+          ? Map<String, dynamic>.from(data['accountInfo'])
+          : null;
+      final parsedMaxCons = (accountInfo?['maxConnections'] as num?)?.toInt() ??
+          _xtreamMaxConnections;
+      final parsedActiveCons = (accountInfo?['activeCons'] as num?)?.toInt() ??
+          _xtreamActiveCons;
 
       _updateXtreamMemCache(
         channels: parsedChannels,
         groups: effectiveGroups,
         selectedGroup: nextSelectedGroup,
         isVod: targetVod,
+        directMode: targetDirect,
+        maxConnections: parsedMaxCons,
+        activeCons: parsedActiveCons,
         hostLabel: hostLabel,
       );
 
@@ -756,6 +801,7 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
             'password': _xtreamPassController.text.trim(),
             'category': _xtreamCategoryController.text.trim(),
             'isVod': targetVod,
+            'directMode': targetDirect,
           }),
         );
         await prefs.setString(
@@ -763,6 +809,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
           jsonEncode({
             'hostLabel': hostLabel,
             'isVod': targetVod,
+            'directMode': targetDirect,
+            'maxConnections': parsedMaxCons,
+            'activeCons': parsedActiveCons,
             'channels': parsedChannels.map((c) => c.toJson()).toList(),
             'groups': effectiveGroups,
             'selectedGroup': nextSelectedGroup,
@@ -776,6 +825,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
         _xtreamGroups = effectiveGroups;
         _xtreamSelectedGroup = nextSelectedGroup;
         _xtreamIsVod = targetVod;
+        _xtreamDirectMode = targetDirect;
+        _xtreamMaxConnections = parsedMaxCons;
+        _xtreamActiveCons = parsedActiveCons;
         _xtreamHostLabel = hostLabel;
         _xtreamShowForm = false;
         _xtreamLoading = false;
@@ -1431,6 +1483,38 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
                 ],
               ),
             ),
+            SizedBox(height: 8.h),
+            // Delivery mode toggle: VPS Relay vs Direct (0 VPS BW)
+            Container(
+              padding: EdgeInsets.all(3.r),
+              decoration: BoxDecoration(
+                color: _card,
+                borderRadius: BorderRadius.circular(11.r),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _buildXtreamModePill(
+                      label: 'VPS Relay',
+                      icon: Icons.shield_outlined,
+                      selected: !_xtreamDirectMode,
+                      onTap: () => setState(() => _xtreamDirectMode = false),
+                    ),
+                  ),
+                  SizedBox(width: 4.w),
+                  Expanded(
+                    child: _buildXtreamModePill(
+                      label: 'Direct (0 BW)',
+                      icon: Icons.bolt_rounded,
+                      selected: _xtreamDirectMode,
+                      accentColor: const Color(0xFF22C55E),
+                      onTap: () => setState(() => _xtreamDirectMode = true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             if (_xtreamError != null) ...[
               SizedBox(height: 8.h),
               Container(
@@ -1486,13 +1570,23 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.shield_outlined, color: Colors.white38, size: 13.r),
+                Icon(
+                  _xtreamDirectMode ? Icons.bolt_rounded : Icons.shield_outlined,
+                  color: _xtreamDirectMode
+                      ? const Color(0xFFFBBF24)
+                      : Colors.white38,
+                  size: 13.r,
+                ),
                 SizedBox(width: 6.w),
                 Expanded(
                   child: Text(
-                    'Credentials stay private on KatsKlub\'s 1-to-many relay. 1 stream serves everyone in the room.',
+                    _xtreamDirectMode
+                        ? 'Direct mode uses 0 VPS bandwidth. Best for solo watching or multi-connection plans — stream URL is sent directly to viewers.'
+                        : 'VPS Relay hides your credentials and shares 1 upstream connection for everyone watching Live TV.',
                     style: TextStyle(
-                      color: Colors.white38,
+                      color: _xtreamDirectMode
+                          ? const Color(0xFFFDE68A)
+                          : Colors.white38,
                       fontSize: 9.5.sp,
                       height: 1.35,
                     ),
@@ -1517,71 +1611,130 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
               borderRadius: BorderRadius.circular(11.r),
               border: Border.all(color: Colors.white12),
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 7.r,
-                  height: 7.r,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF22C55E),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                SizedBox(width: 6.w),
-                Expanded(
-                  child: Text(
-                    _xtreamHostLabel.isNotEmpty ? _xtreamHostLabel : 'Xtream IPTV',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 10.5.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                SizedBox(width: 6.w),
-                // Quick Live TV / VOD toggle pills
-                _buildCompactSwitchChip(
-                  label: 'Live',
-                  selected: !_xtreamIsVod,
-                  onTap: () {
-                    if (_xtreamIsVod && !_xtreamLoading) {
-                      _connectXtream(overrideVod: false);
-                    }
-                  },
-                ),
-                SizedBox(width: 4.w),
-                _buildCompactSwitchChip(
-                  label: 'Movies',
-                  selected: _xtreamIsVod,
-                  onTap: () {
-                    if (!_xtreamIsVod && !_xtreamLoading) {
-                      _connectXtream(overrideVod: true);
-                    }
-                  },
-                ),
-                SizedBox(width: 6.w),
-                GestureDetector(
-                  onTap: () => setState(() {
-                    _xtreamShowForm = true;
-                    _xtreamError = null;
-                  }),
-                  child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 4.h),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(8.r),
-                    ),
-                    child: Text(
-                      'Edit',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 9.5.sp,
-                        fontWeight: FontWeight.w600,
+                Row(
+                  children: [
+                    Container(
+                      width: 7.r,
+                      height: 7.r,
+                      decoration: BoxDecoration(
+                        color: _xtreamDirectMode
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF22C55E),
+                        shape: BoxShape.circle,
                       ),
                     ),
-                  ),
+                    SizedBox(width: 6.w),
+                    Expanded(
+                      child: Text(
+                        _xtreamHostLabel.isNotEmpty
+                            ? _xtreamHostLabel
+                            : 'Xtream IPTV',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 10.5.sp,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (_xtreamMaxConnections != null) ...[
+                      SizedBox(width: 6.w),
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 6.w,
+                          vertical: 2.5.h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(7.r),
+                        ),
+                        child: Text(
+                          '${_xtreamActiveCons ?? 0}/$_xtreamMaxConnections conn',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 9.sp,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    SizedBox(width: 6.w),
+                    GestureDetector(
+                      onTap: () => setState(() {
+                        _xtreamShowForm = true;
+                        _xtreamError = null;
+                      }),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 7.w,
+                          vertical: 3.5.h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8.r),
+                        ),
+                        child: Text(
+                          'Edit',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 9.5.sp,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                Row(
+                  children: [
+                    // Quick Live TV / Movies switch
+                    _buildCompactSwitchChip(
+                      label: 'Live',
+                      selected: !_xtreamIsVod,
+                      onTap: () {
+                        if (_xtreamIsVod && !_xtreamLoading) {
+                          _connectXtream(overrideVod: false);
+                        }
+                      },
+                    ),
+                    SizedBox(width: 4.w),
+                    _buildCompactSwitchChip(
+                      label: 'Movies',
+                      selected: _xtreamIsVod,
+                      onTap: () {
+                        if (!_xtreamIsVod && !_xtreamLoading) {
+                          _connectXtream(overrideVod: true);
+                        }
+                      },
+                    ),
+                    const Spacer(),
+                    // Quick VPS Relay / Direct (0 BW) switch
+                    _buildCompactSwitchChip(
+                      label: 'Relay',
+                      selected: !_xtreamDirectMode,
+                      onTap: () {
+                        if (_xtreamDirectMode && !_xtreamLoading) {
+                          _connectXtream(overrideDirect: false);
+                        }
+                      },
+                    ),
+                    SizedBox(width: 4.w),
+                    _buildCompactSwitchChip(
+                      label: 'Direct',
+                      selected: _xtreamDirectMode,
+                      accentColor: const Color(0xFF22C55E),
+                      onTap: () {
+                        if (!_xtreamDirectMode && !_xtreamLoading) {
+                          _connectXtream(overrideDirect: true);
+                        }
+                      },
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1738,27 +1891,28 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     required IconData icon,
     required bool selected,
     required VoidCallback onTap,
+    Color accentColor = _cyan,
   }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(vertical: 7.h),
         decoration: BoxDecoration(
-          color: selected ? _cyan.withValues(alpha: 0.22) : Colors.transparent,
+          color: selected ? accentColor.withValues(alpha: 0.22) : Colors.transparent,
           borderRadius: BorderRadius.circular(8.r),
           border: Border.all(
-            color: selected ? _cyan : Colors.transparent,
+            color: selected ? accentColor : Colors.transparent,
           ),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: selected ? _cyan : Colors.white54, size: 14.r),
+            Icon(icon, color: selected ? accentColor : Colors.white54, size: 14.r),
             SizedBox(width: 5.w),
             Text(
               label,
               style: TextStyle(
-                color: selected ? _cyan : Colors.white70,
+                color: selected ? accentColor : Colors.white70,
                 fontSize: 11.sp,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
@@ -1773,22 +1927,23 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     required String label,
     required bool selected,
     required VoidCallback onTap,
+    Color accentColor = _cyan,
   }) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
         decoration: BoxDecoration(
-          color: selected ? _cyan.withValues(alpha: 0.22) : Colors.transparent,
+          color: selected ? accentColor.withValues(alpha: 0.22) : Colors.transparent,
           borderRadius: BorderRadius.circular(8.r),
           border: Border.all(
-            color: selected ? _cyan : Colors.white12,
+            color: selected ? accentColor : Colors.white12,
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: selected ? _cyan : Colors.white60,
+            color: selected ? accentColor : Colors.white60,
             fontSize: 9.5.sp,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           ),
