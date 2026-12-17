@@ -179,7 +179,7 @@ List<InlineSpan> buildHashtagTextSpans({
           hashtagStyle ??
               style.copyWith(
                 color: linkColor,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
         ).map((s) => s is TextSpan ? TextSpan(text: s.text, style: s.style, recognizer: recognizer) : s),
       );
@@ -199,7 +199,7 @@ List<InlineSpan> buildHashtagTextSpans({
           mentionStyle ??
               style.copyWith(
                 color: linkColor,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
         ).map((s) => s is TextSpan ? TextSpan(text: s.text, style: s.style, recognizer: recognizer) : s),
       );

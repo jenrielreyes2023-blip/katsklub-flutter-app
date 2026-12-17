@@ -94,6 +94,7 @@ class PostHeader extends StatelessWidget {
                             'is feeling',
                             style: TextStyle(
                               fontSize: 13.sp,
+                              fontWeight: FontWeight.w400,
                               color: metaColor,
                             ),
                           ),
@@ -101,7 +102,7 @@ class PostHeader extends StatelessWidget {
                           Text(
                             post.feeling,
                             style: TextStyle(
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w500,
                               fontSize: 13.sp,
                               color: nameColor,
                             ),
@@ -124,7 +125,7 @@ class PostHeader extends StatelessWidget {
                               style: TextStyle(
                                 color: metaColor,
                                 fontSize: 13.sp,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                           ),
@@ -148,7 +149,7 @@ class PostHeader extends StatelessWidget {
                                         style: TextStyle(
                                           color: followColor,
                                           fontSize: 13.sp,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: FontWeight.w500,
                                           height: 1.0,
                                         ),
                                       ),
@@ -167,21 +168,21 @@ class PostHeader extends StatelessWidget {
                         prefixHighlightStyle: TextStyle(
                           color: nameColor,
                           fontSize: 12.sp,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           letterSpacing: -0.2,
                           height: 1.1,
                         ),
                         style: TextStyle(
                           color: metaColor,
                           fontSize: 12.sp,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w400,
                           letterSpacing: -0.2,
                           height: 1.1,
                         ),
                         linkStyle: TextStyle(
                           color: nameColor,
                           fontSize: 12.sp,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           letterSpacing: -0.2,
                           height: 1.1,
                         ),
@@ -282,7 +283,7 @@ class PostHeader extends StatelessWidget {
                               style: TextStyle(
                                 color: metaColor,
                                 fontSize: 12.sp,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                           ),
@@ -314,7 +315,7 @@ class PostHeader extends StatelessWidget {
                               style: TextStyle(
                                 color: metaColor,
                                 fontSize: 12.sp,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                           ),

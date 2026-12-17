@@ -27,7 +27,7 @@ class KatsText {
         fontSize: 13.sp,
         height: 1.33,
         letterSpacing: -0.2,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w400,
         color: _isDark(c) ? _darkBody : _lightBody,
       );
 
@@ -37,7 +37,7 @@ class KatsText {
         fontSize: 13.sp,
         height: 1.33,
         letterSpacing: -0.2,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w500,
         color: _isDarkTheme(c, themeKey: themeKey) ? _darkBody : _lightBody,
       );
 
@@ -66,7 +66,7 @@ class KatsText {
   static TextStyle countLabel(BuildContext c, Color color) => TextStyle(fontFamily: 'SF Pro Rounded', 
         color: color,
         fontSize: 13.sp,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w500,
         height: 1.33,
       );
 
@@ -108,14 +108,14 @@ class KatsText {
   static TextStyle withUsers(BuildContext c) => TextStyle(fontFamily: 'SF Pro Rounded', 
         color: const Color(0xFF6B7280),
         fontSize: 12.5.sp,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w400,
         height: 1.33,
       );
 
   static TextStyle withUsersLink(BuildContext c) => TextStyle(fontFamily: 'SF Pro Rounded', 
         color: _isDark(c) ? _darkBody : _lightBody,
         fontSize: 12.5.sp,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w500,
         height: 1.33,
       );
 

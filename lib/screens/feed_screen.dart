@@ -1701,7 +1701,7 @@ class _ReelsRailState extends State<_ReelsRail> {
                 style: TextStyle(
                   fontFamily: 'SF Pro Rounded',
                   fontSize: 14.sp,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: isDark ? const Color(0xFFE4E6EB) : const Color(0xFF111827),
                 ),
               ),
@@ -1947,7 +1947,7 @@ class _ReelPreviewCardState extends State<_ReelPreviewCard> {
                     fontFamily: 'SF Pro Rounded',
                     color: Colors.white,
                     fontSize: 12.5.sp,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     shadows: const [
                       Shadow(
                         color: Colors.black54,
@@ -2154,7 +2154,7 @@ class _FeedTabButton extends StatelessWidget {
             style: TextStyle(
               fontFamily: 'SF Pro Rounded',
               color: isActive ? activeColor : inactiveColor,
-              fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+              fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
               fontSize: 14.5.sp,
             ),
           ),
@@ -2236,7 +2236,7 @@ class _PeopleListRow extends StatelessWidget {
                               fontFamily: 'SF Pro Rounded',
                               color: Theme.of(context).colorScheme.onSurface,
                               fontSize: 13.5.sp,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w500,
                               height: 1.15,
                             ),
                           ),
@@ -2258,7 +2258,7 @@ class _PeopleListRow extends StatelessWidget {
                         fontFamily: 'SF Pro Rounded',
                         color: const Color(0xFF6B7280),
                         fontSize: 12.sp,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                         height: 1.1,
                       ),
                     ),
@@ -2275,6 +2275,7 @@ class _PeopleListRow extends StatelessWidget {
                               ? const Color(0xFF8E8E93)
                               : const Color(0xFF6B7280),
                           fontSize: 11.5.sp,
+                          fontWeight: FontWeight.w400,
                           height: 1.25,
                         ),
                       ),
@@ -2308,7 +2309,7 @@ class _PeopleListRow extends StatelessWidget {
                   textStyle: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     fontSize: 11.5.sp,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 child: Text(
@@ -2448,7 +2449,7 @@ class _HashtagListRow extends StatelessWidget {
                             ? const Color(0xFFE4E6EB)
                             : const Color(0xFF111111),
                         fontSize: 15.sp,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -2460,7 +2461,7 @@ class _HashtagListRow extends StatelessWidget {
                             ? const Color(0xFFB0B3B8)
                             : const Color(0xFF6B7280),
                         fontSize: 12.5.sp,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ],
@@ -2530,7 +2531,7 @@ class _TrendingTopicRow extends StatelessWidget {
                             ? const Color(0xFF8E8E93)
                             : const Color(0xFF6B7280),
                         fontSize: 11.5.sp,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                         height: 1.1,
                       ),
                     ),
@@ -2543,7 +2544,7 @@ class _TrendingTopicRow extends StatelessWidget {
                             ? const Color(0xFFF3F4F6)
                             : const Color(0xFF111827),
                         fontSize: 15.sp,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w500,
                         height: 1.15,
                       ),
                     ),
@@ -2556,7 +2557,7 @@ class _TrendingTopicRow extends StatelessWidget {
                             ? const Color(0xFF8E8E93)
                             : const Color(0xFF6B7280),
                         fontSize: 12.sp,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                         height: 1.1,
                       ),
                     ),
@@ -2642,7 +2643,7 @@ class _SuggestedCreatorsCarousel extends StatelessWidget {
                     fontFamily: 'SF Pro Rounded',
                     color: isDark ? Colors.white : const Color(0xFF111827),
                     fontSize: 16.sp,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -2771,7 +2772,7 @@ class _CreatorCard extends StatelessWidget {
                                 ? Colors.white
                                 : const Color(0xFF111827),
                             fontSize: 12.5.sp,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                             height: 1.15,
                           ),
                         ),
@@ -2795,7 +2796,7 @@ class _CreatorCard extends StatelessWidget {
                       fontFamily: 'SF Pro Rounded',
                       color: const Color(0xFF9CA3AF),
                       fontSize: 11.sp,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       height: 1.1,
                     ),
                   ),
@@ -2815,6 +2816,7 @@ class _CreatorCard extends StatelessWidget {
                       ? const Color(0xFF8E8E93)
                       : const Color(0xFF6B7280),
                   fontSize: 10.5.sp,
+                  fontWeight: FontWeight.w400,
                   height: 1.2,
                 ),
               ),
@@ -2846,7 +2848,7 @@ class _CreatorCard extends StatelessWidget {
                   textStyle: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     fontSize: 11.5.sp,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 child: Text(
@@ -2899,7 +2901,7 @@ class _TrendingSection extends StatelessWidget {
                     fontFamily: 'SF Pro Rounded',
                     color: isDark ? Colors.white : const Color(0xFF111827),
                     fontSize: 16.sp,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -2963,7 +2965,7 @@ class _ExplorePostsHeader extends StatelessWidget {
                 fontFamily: 'SF Pro Rounded',
                 color: isDark ? Colors.white : const Color(0xFF111827),
                 fontSize: 16.sp,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],

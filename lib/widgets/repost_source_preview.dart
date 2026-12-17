@@ -147,7 +147,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                             style: TextStyle(
                               color: titleColor,
                               fontSize: 12,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           )
                         : null,
@@ -170,7 +170,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                                   style: TextStyle(
                                     color: titleColor,
                                     fontSize: 14,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ),
@@ -190,7 +190,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                                 style: TextStyle(
                                   color: subtitleColor,
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w400,
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -221,7 +221,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                                                   ? subtitleColor
                                                   : activeOrange,
                                               fontSize: 12,
-                                              fontWeight: FontWeight.w700,
+                                              fontWeight: FontWeight.w500,
                                               height: 1.0,
                                             ),
                                           ),
@@ -242,7 +242,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                                 style: TextStyle(
                                   color: subtitleColor,
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w400,
                                 ),
                               ),
                             ),
@@ -254,7 +254,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                                   style: TextStyle(
                                     color: subtitleColor,
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
                               ),
@@ -282,7 +282,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                   style: TextStyle(
                     color: titleColor,
                     fontSize: 15,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -353,7 +353,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
           style: TextStyle(
             color: subtitleColor,
             fontSize: 12,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w500,
           ),
         ),
         const SizedBox(height: 8),
@@ -582,6 +582,7 @@ class _ExpandableRepostTextState extends State<_ExpandableRepostText> {
   TextStyle get _textStyle => TextStyle(
         color: widget.textColor,
         fontSize: 14,
+        fontWeight: FontWeight.w400,
         height: 1.35,
       );
 
@@ -723,7 +724,7 @@ class _ExpandableRepostTextState extends State<_ExpandableRepostText> {
                     _expanded ? 'See less' : 'See more',
                     style: const TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w500,
                       color: Color(0xFFFF7A45),
                       decoration: TextDecoration.underline,
                     ),

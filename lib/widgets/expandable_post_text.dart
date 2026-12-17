@@ -51,7 +51,7 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
         fontSize: 13.sp,
         height: 1.33,
         letterSpacing: -0.2,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w400,
         color: const Color(0xFF050505),
       );
 
@@ -198,7 +198,7 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
                       widget.expanded ? 'See less' : 'See more',
                       style: TextStyle(
                         fontSize: 14.sp,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         color: const Color(0xFFFF7A45),
                       ),
                     ),

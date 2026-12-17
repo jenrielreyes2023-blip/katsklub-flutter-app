@@ -269,25 +269,25 @@ class _KatsKlubAppState extends State<KatsKlubApp> with WidgetsBindingObserver {
                     bodyLarge: TextStyle(
                       color: Color(0xFF1C1E21),
                       fontSize: 17,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       letterSpacing: 0.2,
                     ),
                     bodyMedium: TextStyle(
                       color: Color(0xFF1C1E21),
                       fontSize: 15,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       letterSpacing: 0.2,
                     ),
                     bodySmall: TextStyle(
                       color: Color(0xFF1C1E21),
                       fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       letterSpacing: 0.2,
                     ),
                     titleLarge: TextStyle(
                       color: Color(0xFF1C1E21),
                       fontSize: 23,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: -0.3,
                     ),
                     titleMedium: TextStyle(
@@ -299,7 +299,7 @@ class _KatsKlubAppState extends State<KatsKlubApp> with WidgetsBindingObserver {
                     labelLarge: TextStyle(
                       color: Color(0xFF1C1E21),
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       letterSpacing: -0.1,
                     ),
                   ),
@@ -370,25 +370,25 @@ class _KatsKlubAppState extends State<KatsKlubApp> with WidgetsBindingObserver {
                     bodyLarge: TextStyle(
                       color: Colors.white,
                       fontSize: 17,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       letterSpacing: 0.2,
                     ),
                     bodyMedium: TextStyle(
                       color: Colors.white,
                       fontSize: 15,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       letterSpacing: 0.2,
                     ),
                     bodySmall: TextStyle(
                       color: Colors.white,
                       fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w400,
                       letterSpacing: 0.2,
                     ),
                     titleLarge: TextStyle(
                       color: Colors.white,
                       fontSize: 23,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: -0.3,
                     ),
                     titleMedium: TextStyle(
@@ -400,7 +400,7 @@ class _KatsKlubAppState extends State<KatsKlubApp> with WidgetsBindingObserver {
                     labelLarge: TextStyle(
                       color: Colors.white,
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       letterSpacing: -0.1,
                     ),
                   ),
