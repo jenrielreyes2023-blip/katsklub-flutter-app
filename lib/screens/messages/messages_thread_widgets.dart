@@ -1121,8 +1121,9 @@ class _ThreadTypingPreviewState extends State<ThreadTypingPreview>
           style: TextStyle(
             fontFamily: 'SF Pro Rounded',
             color: accent,
-            fontSize: 11.5.sp,
-            letterSpacing: -0.15,
+            fontSize: 13.sp,
+            letterSpacing: -0.2,
+            height: 1.33,
             fontStyle: FontStyle.italic,
             fontWeight: FontWeight.w600,
           ),

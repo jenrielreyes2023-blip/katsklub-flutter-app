@@ -97,10 +97,10 @@ class KatsText {
       color: unread
           ? (isDark ? Colors.white : const Color(0xFF111827))
           : const Color(0xFF6B7280),
-      fontSize: 11.5.sp,
+      fontSize: 13.sp,
       fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
-      letterSpacing: -0.15,
-      height: 1.3,
+      letterSpacing: -0.2,
+      height: 1.33,
     );
   }
 
