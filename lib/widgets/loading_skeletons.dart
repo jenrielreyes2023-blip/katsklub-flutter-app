@@ -312,15 +312,9 @@ class PostDetailSkeleton extends StatelessWidget {
               ),
             ),
           ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 14.h, 16, 0),
-              child: const SkeletonBox(width: 104, height: 13, radius: 6),
-            ),
-          ),
           const SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 28),
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 28),
               child: PostCommentsSkeletonList(animate: false),
             ),
           ),

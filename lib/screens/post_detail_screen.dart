@@ -1004,175 +1004,140 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   }
 
   void _showSortModeSelectionMenu(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tileColor = isDark ? Colors.white70 : Colors.black87;
+    final isRelevance = _sortMode == _CommentSortMode.relevance;
+    final isNewest = _sortMode == _CommentSortMode.newest;
 
-    SmoothBottomSheetRoute.show<void>(
+    KatsBottomSheet.showMenu<void>(
       context,
-      builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 8),
-              Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color:
-                      isDark ? const Color(0xFF3E4042) : const Color(0xFFD1D5DB),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                leading: Icon(
-                  Icons.star_rounded,
-                  color: _sortMode == _CommentSortMode.relevance
-                      ? const Color(0xFFFF7A45)
-                      : tileColor,
-                ),
-                title: Text(
-                  'Most Relevant',
-                  style: TextStyle(
-                    fontWeight: _sortMode == _CommentSortMode.relevance
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                  ),
-                ),
-                subtitle: const Text(
-                    'Shows comments with more likes, replies, and author responses first.'),
-                onTap: () {
-                  setState(() {
-                    _sortMode = _CommentSortMode.relevance;
-                  });
-                  Navigator.pop(context);
-                },
-              ),
-              ListTile(
-                leading: Icon(
-                  Icons.access_time_rounded,
-                  color: _sortMode == _CommentSortMode.newest
-                      ? const Color(0xFFFF7A45)
-                      : tileColor,
-                ),
-                title: Text(
-                  'Newest First',
-                  style: TextStyle(
-                    fontWeight: _sortMode == _CommentSortMode.newest
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                  ),
-                ),
-                subtitle: const Text(
-                    'Shows comments in chronological order, with the newest at the top.'),
-                onTap: () {
-                  setState(() {
-                    _sortMode = _CommentSortMode.newest;
-                  });
-                  Navigator.pop(context);
-                },
-              ),
-              const SizedBox(height: 12),
-            ],
-          ),
-        );
-      },
+      title: 'Sort comments',
+      iconOnRight: false,
+      items: [
+        KatsSheetItem(
+          title: 'Most Relevant',
+          subtitle:
+              'Shows comments with more likes, replies, and author responses first.',
+          icon: Icons.star_rounded,
+          iconColor: isRelevance ? const Color(0xFFFF7A45) : null,
+          trailing: isRelevance
+              ? const Icon(
+                  Icons.check_rounded,
+                  color: Color(0xFFFF7A45),
+                  size: 18,
+                )
+              : null,
+          onTap: () {
+            Navigator.pop(context);
+            if (!isRelevance) {
+              setState(() {
+                _sortMode = _CommentSortMode.relevance;
+              });
+            }
+          },
+        ),
+        KatsSheetItem(
+          title: 'Newest First',
+          subtitle:
+              'Shows comments in chronological order, with the newest at the top.',
+          icon: Icons.access_time_rounded,
+          iconColor: isNewest ? const Color(0xFFFF7A45) : null,
+          trailing: isNewest
+              ? const Icon(
+                  Icons.check_rounded,
+                  color: Color(0xFFFF7A45),
+                  size: 18,
+                )
+              : null,
+          onTap: () {
+            Navigator.pop(context);
+            if (!isNewest) {
+              setState(() {
+                _sortMode = _CommentSortMode.newest;
+              });
+            }
+          },
+        ),
+      ],
     );
   }
 
   void _showCommentActionsMenu(PostComment comment,
       {required VoidCallback onReply}) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tileColor = isDark ? Colors.white70 : Colors.black87;
-
-    SmoothBottomSheetRoute.show<void>(
+    KatsBottomSheet.showGroupedMenu<void>(
       context,
-      builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 8),
-              Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color:
-                      isDark ? const Color(0xFF3E4042) : const Color(0xFFD1D5DB),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                leading: Icon(Icons.reply_rounded, color: tileColor),
-                title: Text('Reply', style: TextStyle(color: tileColor)),
-                onTap: () {
-                  Navigator.pop(context);
-                  onReply();
-                },
-              ),
-              ListTile(
-                leading: Icon(Icons.copy_rounded, color: tileColor),
-                title: Text('Copy text', style: TextStyle(color: tileColor)),
-                onTap: () {
-                  Navigator.pop(context);
-                  Clipboard.setData(ClipboardData(text: comment.body));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Comment copied to clipboard')),
-                  );
-                },
-              ),
-              ListTile(
-                leading: Icon(Icons.share_rounded, color: tileColor),
-                title: Text('Share comment', style: TextStyle(color: tileColor)),
-                onTap: () {
-                  Navigator.pop(context);
-                  Share.share(comment.body);
-                },
-              ),
-              ListTile(
-                leading: Icon(Icons.history_rounded, color: tileColor),
-                title:
-                    Text('View edit history', style: TextStyle(color: tileColor)),
-                onTap: () {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text(
-                            'No edit history available for this comment.')),
-                  );
-                },
-              ),
-              ListTile(
-                leading: Icon(Icons.visibility_off_rounded, color: tileColor),
-                title: Text('Hide comment', style: TextStyle(color: tileColor)),
-                onTap: () {
-                  Navigator.pop(context);
-                  setState(() {
-                    _comments =
-                        _comments.where((c) => c.id != comment.id).toList();
-                  });
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Comment hidden.')),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.report_problem_rounded,
-                    color: Colors.redAccent),
-                title: const Text('Report comment',
-                    style: TextStyle(color: Colors.redAccent)),
-                onTap: () {
-                  Navigator.pop(context);
-                  _showReportCommentDialog(comment.id);
-                },
-              ),
-              const SizedBox(height: 12),
-            ],
-          ),
-        );
-      },
+      iconOnRight: false,
+      groups: [
+        KatsSheetGroup(
+          items: [
+            KatsSheetItem(
+              title: 'Reply',
+              icon: Icons.reply_rounded,
+              onTap: () {
+                Navigator.pop(context);
+                onReply();
+              },
+            ),
+            KatsSheetItem(
+              title: 'Copy text',
+              icon: Icons.copy_rounded,
+              onTap: () {
+                Navigator.pop(context);
+                Clipboard.setData(ClipboardData(text: comment.body));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Comment copied to clipboard')),
+                );
+              },
+            ),
+            KatsSheetItem(
+              title: 'Share comment',
+              icon: Icons.share_rounded,
+              onTap: () {
+                Navigator.pop(context);
+                Share.share(comment.body);
+              },
+            ),
+            KatsSheetItem(
+              title: 'View edit history',
+              icon: Icons.history_rounded,
+              onTap: () {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content:
+                        Text('No edit history available for this comment.'),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+        KatsSheetGroup(
+          items: [
+            KatsSheetItem(
+              title: 'Hide comment',
+              icon: Icons.visibility_off_rounded,
+              onTap: () {
+                Navigator.pop(context);
+                setState(() {
+                  _comments =
+                      _comments.where((c) => c.id != comment.id).toList();
+                });
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Comment hidden.')),
+                );
+              },
+            ),
+            KatsSheetItem(
+              title: 'Report comment',
+              icon: Icons.report_problem_rounded,
+              isDestructive: true,
+              onTap: () {
+                Navigator.pop(context);
+                _showReportCommentDialog(comment.id);
+              },
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1480,21 +1445,21 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                     onBookmark: _bookmarkPost,
                                   ),
                                 ),
-                                SizedBox(height: 10.h),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16),
-                                  child: PostDetailCommentsSummaryHeader(
-                                    commentCount: post.commentCount,
-                                    isLoadingMore: _isLoadingMoreComments,
-                                  ),
+                                SizedBox(height: 6.h),
+                                Divider(
+                                  height: 0.8,
+                                  thickness: 0.8,
+                                  color: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? const Color(0xFF23252A)
+                                      : const Color(0xFFE5E7EB),
                                 ),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 16),
                                   child: _buildSortModeBar(context),
                                 ),
-                                const SizedBox(height: 10),
+                                SizedBox(height: 4.h),
                               ],
                             ),
                             if (animatedPostcardUrl != null)

@@ -14,42 +14,6 @@ import 'mention_autocomplete.dart';
 import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
 
-class PostDetailCommentsSummaryHeader extends StatelessWidget {
-  const PostDetailCommentsSummaryHeader({
-    required this.commentCount,
-    required this.isLoadingMore,
-    super.key,
-  });
-
-  final int commentCount;
-  final bool isLoadingMore;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = commentCount == 1 ? '1 comment' : '$commentCount comments';
-
-    return Row(
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurface,
-            fontSize: 13.5.sp,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const Spacer(),
-        if (isLoadingMore)
-          const SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-      ],
-    );
-  }
-}
-
 /// Isolated comment composer bar that owns its own `MediaQuery.viewInsetsOf`
 /// dependency so keyboard open/close animations never rebuild the parent
 /// `PostDetailScreen` scroll view or media widgets.
