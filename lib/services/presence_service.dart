@@ -14,23 +14,37 @@ class PresenceState {
     required this.isOnline,
     this.lastSeenAt,
     this.fetchedAt,
+    this.activeVoiceRoomId,
+    this.activeVoiceRoomTitle,
   });
 
   final String userId;
   final bool isOnline;
   final DateTime? lastSeenAt;
   final DateTime? fetchedAt;
+  final int? activeVoiceRoomId;
+  final String? activeVoiceRoomTitle;
+
+  bool get isInVoiceRoom => activeVoiceRoomId != null && activeVoiceRoomId! > 0;
 
   PresenceState copyWith({
     bool? isOnline,
     DateTime? lastSeenAt,
     DateTime? fetchedAt,
+    int? activeVoiceRoomId,
+    String? activeVoiceRoomTitle,
+    bool clearVoiceRoom = false,
   }) {
     return PresenceState(
       userId: userId,
       isOnline: isOnline ?? this.isOnline,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
       fetchedAt: fetchedAt ?? this.fetchedAt,
+      activeVoiceRoomId:
+          clearVoiceRoom ? null : (activeVoiceRoomId ?? this.activeVoiceRoomId),
+      activeVoiceRoomTitle: clearVoiceRoom
+          ? null
+          : (activeVoiceRoomTitle ?? this.activeVoiceRoomTitle),
     );
   }
 }
@@ -164,7 +178,9 @@ class PresenceService {
           final prev = current[state.userId];
           if (prev == null ||
               prev.isOnline != state.isOnline ||
-              prev.lastSeenAt != state.lastSeenAt) {
+              prev.lastSeenAt != state.lastSeenAt ||
+              prev.activeVoiceRoomId != state.activeVoiceRoomId ||
+              prev.activeVoiceRoomTitle != state.activeVoiceRoomTitle) {
             changed = true;
           }
           next[state.userId] = state;
@@ -179,21 +195,34 @@ class PresenceService {
   }
 
   static void _applyPresence(Map<String, dynamic> map) {
-    final state = _stateFromMap(map);
-    if (state == null) return;
     final current = presenceNotifier.value;
-    final prev = current[state.userId];
+    final userId = map['userId']?.toString() ?? '';
+    final prev = current[userId];
+    final hasVrField = map.containsKey('activeVoiceRoomId') ||
+        map.containsKey('active_voice_room_id');
+    final parsed = _stateFromMap(
+      map,
+      fallbackVoiceRoomId: hasVrField ? null : prev?.activeVoiceRoomId,
+      fallbackVoiceRoomTitle: hasVrField ? null : prev?.activeVoiceRoomTitle,
+    );
+    if (parsed == null) return;
     if (prev != null &&
-        prev.isOnline == state.isOnline &&
-        prev.lastSeenAt == state.lastSeenAt) {
+        prev.isOnline == parsed.isOnline &&
+        prev.lastSeenAt == parsed.lastSeenAt &&
+        prev.activeVoiceRoomId == parsed.activeVoiceRoomId &&
+        prev.activeVoiceRoomTitle == parsed.activeVoiceRoomTitle) {
       return;
     }
     final next = Map<String, PresenceState>.from(current);
-    next[state.userId] = state;
+    next[parsed.userId] = parsed;
     presenceNotifier.value = Map.unmodifiable(next);
   }
 
-  static PresenceState? _stateFromMap(Map<String, dynamic> map) {
+  static PresenceState? _stateFromMap(
+    Map<String, dynamic> map, {
+    int? fallbackVoiceRoomId,
+    String? fallbackVoiceRoomTitle,
+  }) {
     final userId = map['userId']?.toString() ?? '';
     if (userId.isEmpty) return null;
     final isOnline = map['isOnline'] == true;
@@ -202,11 +231,31 @@ class PresenceService {
     if (raw != null && raw.isNotEmpty) {
       lastSeenAt = DateTime.tryParse(raw);
     }
+    final rawVrId = map['activeVoiceRoomId'] ?? map['active_voice_room_id'];
+    int? vrId;
+    if (rawVrId is int) {
+      vrId = rawVrId > 0 ? rawVrId : null;
+    } else if (rawVrId != null) {
+      final parsedId = int.tryParse(rawVrId.toString());
+      vrId = (parsedId != null && parsedId > 0) ? parsedId : null;
+    } else {
+      vrId = fallbackVoiceRoomId;
+    }
+    final rawVrTitle =
+        (map['activeVoiceRoomTitle'] ?? map['active_voice_room_title'])
+            ?.toString()
+            .trim();
+    final vrTitle = (rawVrTitle != null && rawVrTitle.isNotEmpty)
+        ? rawVrTitle
+        : (vrId != null ? fallbackVoiceRoomTitle : null);
+
     return PresenceState(
       userId: userId,
       isOnline: isOnline,
       lastSeenAt: lastSeenAt,
       fetchedAt: DateTime.now(),
+      activeVoiceRoomId: vrId,
+      activeVoiceRoomTitle: vrTitle,
     );
   }
 }

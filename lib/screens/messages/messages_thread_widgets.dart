@@ -1,17 +1,25 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:http/http.dart' as http;
 
+import '../../config/api_config.dart';
+import '../../models/voice_room.dart';
+import '../../services/auth_service.dart';
 import '../../services/feed_service.dart';
 import '../../services/presence_service.dart';
+import '../../services/voice_room_controller.dart';
 import '../../theme/app_text_styles.dart';
 import '../../utils/emoji_presentation.dart';
 import '../../widgets/loading_skeletons.dart';
 import '../../widgets/presence_avatar_dot.dart';
 import '../../widgets/special_name_text.dart';
 import '../../widgets/user_avatar_with_frame.dart';
+import '../../widgets/voice_room_chat_toast.dart';
+import '../voice_room/voice_room_pin_screen.dart';
 
 enum MessagesPageState { general, groups, requests, archived }
 
@@ -382,6 +390,8 @@ class MessagesThreadListSliver extends StatelessWidget {
                                 ),
                               ],
                             ),
+                          if (!thread.isGroup && otherId.isNotEmpty)
+                            _ThreadInVoiceRoomLabel(userId: otherId),
                         ],
                       ),
                     ),
@@ -419,6 +429,117 @@ class MessagesThreadListSliver extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ThreadInVoiceRoomLabel extends StatefulWidget {
+  const _ThreadInVoiceRoomLabel({required this.userId});
+
+  final String userId;
+
+  @override
+  State<_ThreadInVoiceRoomLabel> createState() =>
+      _ThreadInVoiceRoomLabelState();
+}
+
+class _ThreadInVoiceRoomLabelState extends State<_ThreadInVoiceRoomLabel> {
+  bool _joining = false;
+
+  Future<void> _openVoiceRoom(int roomId) async {
+    if (_joining || roomId <= 0) return;
+    HapticFeedback.lightImpact();
+
+    final authUser =
+        AuthService().currentUser ?? await AuthService().getCurrentUser();
+    if (!mounted) return;
+    if (authUser == null) {
+      VoiceRoomChatToast.show(context, 'Please sign in to join this room');
+      return;
+    }
+
+    final activeRoom = VoiceRoomController().currentRoom;
+    if (activeRoom != null && activeRoom.id == roomId) {
+      VoiceRoomController.openActiveRoom();
+      return;
+    }
+
+    setState(() => _joining = true);
+    try {
+      final token = await AuthService().getToken();
+      final headers = <String, String>{
+        'Content-Type': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+      final res = await http
+          .get(ApiConfig.uri('/api/voice-rooms/$roomId'), headers: headers)
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+
+      VoiceRoom? room;
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is Map && data['ok'] == true && data['room'] is Map) {
+          room = VoiceRoom.fromJson(
+            Map<String, dynamic>.from(data['room'] as Map),
+          );
+        }
+      }
+
+      final isExpired =
+          room?.expiresAt != null && room!.expiresAt!.isBefore(DateTime.now());
+      if (room == null || !room.isActive || isExpired) {
+        VoiceRoomChatToast.show(context, 'This voice room is no longer active');
+        PresenceService.refresh(widget.userId);
+        return;
+      }
+
+      await VoiceRoomPinScreen.tryOpen(context, room, authUser);
+    } catch (_) {
+      if (mounted) {
+        VoiceRoomChatToast.show(context, 'Unable to join voice room');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _joining = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Yellow-green, normal font weight (not bold)
+    final labelColor =
+        isDark ? const Color(0xFFA3E635) : const Color(0xFF7CB342);
+
+    return ValueListenableBuilder<Map<String, PresenceState>>(
+      valueListenable: PresenceService.presenceNotifier,
+      builder: (context, map, _) {
+        final roomId = map[widget.userId]?.activeVoiceRoomId;
+        if (roomId == null || roomId <= 0) {
+          return const SizedBox.shrink();
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openVoiceRoom(roomId),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 3, right: 12, bottom: 2),
+            child: Text(
+              'In a voiceroom',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: labelColor,
+                fontSize: 11.5.sp,
+                fontWeight: FontWeight.normal,
               ),
             ),
           ),
