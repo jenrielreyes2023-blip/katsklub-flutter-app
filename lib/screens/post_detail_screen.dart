@@ -973,10 +973,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                       : 'Newest First',
                   style: TextStyle(
                     color: isDark
-                        ? const Color(0xFFE4E6EB)
+                        ? const Color(0xFFF2F4F7)
                         : const Color(0xFF65676B),
                     fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -1295,7 +1295,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const SizedBox(height: 4),
+                                SizedBox(height: 8.h),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 16),
@@ -1305,7 +1305,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                   ),
                                 ),
                                 if (post.displayTitle.isNotEmpty) ...[
-                                  const SizedBox(height: 12),
+                                  SizedBox(height: 6.h),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 16),
@@ -1321,7 +1321,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                 ],
                                 if (post.isDiscussion &&
                                     post.discussionAbout.trim().isNotEmpty) ...[
-                                  const SizedBox(height: 6),
+                                  SizedBox(height: 4.h),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 16),
@@ -1339,7 +1339,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                     !(post.isPoll &&
                                         post.cleanText ==
                                             post.pollQuestion.trim())) ...[
-                                  const SizedBox(height: 12),
+                                  SizedBox(height: 6.h),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 16),
@@ -1355,7 +1355,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                   ),
                                 ],
                                 if (post.isPoll) ...[
-                                  const SizedBox(height: 14),
+                                  SizedBox(height: 8.h),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 16),
@@ -1367,7 +1367,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                   ),
                                 ],
                                 if (post.originalPost != null) ...[
-                                  const SizedBox(height: 14),
+                                  SizedBox(height: 8.h),
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 16),
@@ -1379,7 +1379,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                 ],
                                 if (post.resolvedLinkPreview != null &&
                                     post.imageUrls.isEmpty) ...[
-                                  const SizedBox(height: 14),
+                                  SizedBox(height: 8.h),
                                   if (post.youtubeVideoId.trim().isNotEmpty)
                                     YouTubePreviewCard(
                                       preview: post.resolvedLinkPreview!,
@@ -1402,7 +1402,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                     ),
                                 ],
                                 if (post.imageUrls.isNotEmpty || post.hasVideo) ...[
-                                  const SizedBox(height: 14),
+                                  SizedBox(height: 8.h),
                                   SensitiveContentWrapper(
                                     isSensitive: post.isSensitive,
                                     child: Column(
@@ -1430,7 +1430,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                         ],
                                         if (post.hasVideo) ...[
                                           if (post.imageUrls.isNotEmpty)
-                                            const SizedBox(height: 14),
+                                            SizedBox(height: 8.h),
                                           _PostDetailVideoPreview(post: post),
                                         ],
                                       ],
@@ -1455,7 +1455,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 10),
+                                SizedBox(height: 4.h),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 16),
@@ -1468,7 +1468,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                     onBookmark: _bookmarkPost,
                                   ),
                                 ),
-                                const SizedBox(height: 16),
+                                SizedBox(height: 10.h),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 16),
@@ -1973,20 +1973,8 @@ class _PostMetaRow extends StatelessWidget {
                 const SizedBox(height: 3),
                 PostWithUsersLine(
                   users: post.withUsers,
-                  style: TextStyle(
-                    color: const Color(0xFF6B7280),
-                    fontSize: 12.5.sp,
-                    fontWeight: FontWeight.w500,
-                    height: 1.33,
-                  ),
-                  linkStyle: TextStyle(
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFFE4E6EB)
-                        : const Color(0xFF050505),
-                    fontSize: 12.5.sp,
-                    fontWeight: FontWeight.w700,
-                    height: 1.33,
-                  ),
+                  style: KatsText.withUsers(context),
+                  linkStyle: KatsText.withUsersLink(context),
                   onUserTap: (username) => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => UserProfileScreen(username: username),
@@ -2596,32 +2584,33 @@ class _PostDetailReactionRow extends StatelessWidget {
     const likedColor = Color(0xFFE11D48);
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         _PostDetailActionIcon(
           icon: post.likedByMe
-              ? CustomIcons.heartFilled(color: likedColor, size: 23)
-              : CustomIcons.heart(color: inactiveColor, size: 23),
+              ? CustomIcons.heartFilled(color: likedColor, size: 20)
+              : CustomIcons.heart(color: inactiveColor, size: 20),
           count: post.likeCount,
           color: post.likedByMe ? likedColor : inactiveColor,
           onTap: onLike,
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 16),
         _PostDetailActionIcon(
-          icon: CustomIcons.comment(color: inactiveColor, size: 23),
+          icon: CustomIcons.comment(color: inactiveColor, size: 20),
           count: post.commentCount,
           color: inactiveColor,
           onTap: onComment,
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 16),
         _PostDetailActionIcon(
-          icon: CustomIcons.repost(color: inactiveColor, size: 23),
+          icon: CustomIcons.repost(color: inactiveColor, size: 20),
           count: post.repostCount,
           color: inactiveColor,
           onTap: onRepost,
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 16),
         _PostDetailActionIcon(
-          icon: CustomIcons.share(color: inactiveColor, size: 23),
+          icon: CustomIcons.share(color: inactiveColor, size: 20),
           count: 0,
           color: inactiveColor,
           onTap: onShare,
@@ -2632,7 +2621,7 @@ class _PostDetailReactionRow extends StatelessWidget {
             color: post.bookmarkedByMe
                 ? Theme.of(context).colorScheme.primary
                 : inactiveColor,
-            size: 23,
+            size: 20,
             isFilled: post.bookmarkedByMe,
           ),
           count: 0,
@@ -2681,18 +2670,18 @@ class _PostDetailActionIcon extends StatelessWidget {
       borderRadius: BorderRadius.circular(999),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+        padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 4.h),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             icon,
             if (count > 0) ...[
-              const SizedBox(width: 5),
+              SizedBox(width: 4.w),
               Text(
                 _formatCount(count),
                 style: TextStyle(
                   fontFamily: 'SF Pro Rounded',
-                  fontSize: 13.sp,
+                  fontSize: 12.sp,
                   fontWeight: FontWeight.w400,
                   color: color,
                 ),
