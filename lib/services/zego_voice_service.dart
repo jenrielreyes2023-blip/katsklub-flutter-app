@@ -12,9 +12,9 @@ class ZegoVoiceService {
   ZegoVoiceService._internal();
   static final ZegoVoiceService _instance = ZegoVoiceService._internal();
 
-  static const int appID = 1318859444;
+  static const int appID = 271234787;
   static const String appSign =
-      '6ece666f0702e903e95f2053af71b99963078e56795cbb6cad9da800c93ce6ec';
+      'b9feb1abb720fe6fce6dbeedbef2b34403a2315866cc193185bca423d885ebfb';
 
   static const String _configUrl = 'https://katsklub.co.uk/zego-config.json';
 
