@@ -4,9 +4,10 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 /// Centralized text styles for Home / Discover / Postpage / Messages
 /// Iisang hawak lang — pag binago mo dito, sabay-sabay na lahat.
 class KatsText {
-  // Facebook-accurate colors: light #050505, dark #E4E6EB
+  // Light: #050505 | Dark: crisp off-white (#F2F4F7 body, #F7F8FA author) — readable without #FFFFFF glare
   static const Color _lightBody = Color(0xFF050505);
-  static const Color _darkBody = Color(0xFFE4E6EB);
+  static const Color _darkBody = Color(0xFFF2F4F7);
+  static const Color _darkAuthor = Color(0xFFF7F8FA);
   static const Color _metaLight = Color(0xFF65676B);
   static const Color _metaDark = Color(0xFFB0B3B8);
 
@@ -24,7 +25,7 @@ class KatsText {
   /// Post body — Home/Discover/Postpage (Feed + Post detail text)
   /// SF Pro Rounded alternative: Nunito (rounded, even spacing, clear like Facebook Optimistic)
   static TextStyle postBody(BuildContext c) => TextStyle(fontFamily: 'SF Pro Rounded', 
-        fontSize: 13.5.sp,
+        fontSize: 13.sp,
         height: 1.33,
         letterSpacing: -0.2,
         fontWeight: FontWeight.w400,
@@ -34,11 +35,11 @@ class KatsText {
   /// Post author name — Home/Discover/Postpage (parehas na)
   static TextStyle postAuthor(BuildContext c, {String themeKey = ''}) =>
       TextStyle(fontFamily: 'SF Pro Rounded', 
-        fontSize: 13.5.sp,
+        fontSize: 13.sp,
         height: 1.33,
         letterSpacing: -0.2,
         fontWeight: FontWeight.w500,
-        color: _isDarkTheme(c, themeKey: themeKey) ? _darkBody : _lightBody,
+        color: _isDarkTheme(c, themeKey: themeKey) ? _darkAuthor : _lightBody,
       );
 
   /// Comment body — Postpage + Comments modal
@@ -56,7 +57,7 @@ class KatsText {
         height: 1.33,
         letterSpacing: -0.2,
         fontWeight: FontWeight.w700,
-        color: _isDark(c) ? _darkBody : _lightBody,
+        color: _isDark(c) ? _darkAuthor : _lightBody,
       );
 
   /// Reply body — same as commentBody (uniform)
@@ -113,7 +114,7 @@ class KatsText {
       );
 
   static TextStyle withUsersLink(BuildContext c) => TextStyle(fontFamily: 'SF Pro Rounded', 
-        color: _isDark(c) ? _darkBody : _lightBody,
+        color: _isDark(c) ? _darkAuthor : _lightBody,
         fontSize: 12.5.sp,
         fontWeight: FontWeight.w500,
         height: 1.33,
@@ -132,7 +133,7 @@ class KatsText {
 
   /// Profile — Header, Bio, Stats
   static TextStyle profileName(BuildContext c) => TextStyle(fontFamily: 'SF Pro Rounded',
-        color: _isDark(c) ? _darkBody : _lightBody,
+        color: _isDark(c) ? _darkAuthor : _lightBody,
         fontSize: 15.sp,
         fontWeight: FontWeight.w800,
         height: 1.33,
@@ -148,7 +149,7 @@ class KatsText {
       );
 
   static TextStyle profileStats(BuildContext c) => TextStyle(fontFamily: 'SF Pro Rounded',
-        color: _isDark(c) ? _darkBody : _lightBody,
+        color: _isDark(c) ? _darkAuthor : _lightBody,
         fontSize: 14.sp,
         fontWeight: FontWeight.w700,
         height: 1.33,

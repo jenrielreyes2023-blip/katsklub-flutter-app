@@ -45,7 +45,7 @@ class PostHeader extends StatelessWidget {
         Theme.of(context).brightness == Brightness.dark;
 
     // Text and icon colors
-    final nameColor = isDarkTheme ? Colors.white : const Color(0xFF1C1E21);
+    final nameColor = isDarkTheme ? const Color(0xFFF7F8FA) : const Color(0xFF1C1E21);
     final metaColor = isDarkTheme
         ? Colors.white.withValues(alpha: 0.7)
         : const Color(0xFF65676B);
@@ -93,7 +93,7 @@ class PostHeader extends StatelessWidget {
                           Text(
                             'is feeling',
                             style: TextStyle(
-                              fontSize: 13.5.sp,
+                              fontSize: 13.sp,
                               fontWeight: FontWeight.w400,
                               color: metaColor,
                             ),
@@ -103,7 +103,7 @@ class PostHeader extends StatelessWidget {
                             post.feeling,
                             style: TextStyle(
                               fontWeight: FontWeight.w500,
-                              fontSize: 13.5.sp,
+                              fontSize: 13.sp,
                               color: nameColor,
                             ),
                           ),
@@ -124,7 +124,7 @@ class PostHeader extends StatelessWidget {
                               '·',
                               style: TextStyle(
                                 color: metaColor,
-                                fontSize: 13.5.sp,
+                                fontSize: 13.sp,
                                 fontWeight: FontWeight.w400,
                               ),
                             ),
@@ -148,7 +148,7 @@ class PostHeader extends StatelessWidget {
                                         'Follow',
                                         style: TextStyle(
                                           color: followColor,
-                                          fontSize: 13.5.sp,
+                                          fontSize: 13.sp,
                                           fontWeight: FontWeight.w500,
                                           height: 1.0,
                                         ),

@@ -1060,7 +1060,7 @@ class _PostCardState extends State<PostCard> {
                 },
                 placeholder: (context, url) => Container(
                   height: 180,
-                  color: isDark ? const Color(0xFF18191A) : const Color(0xFFF3F4F6),
+                  color: isDark ? const Color(0xFF141517) : const Color(0xFFF3F4F6),
                   child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
                 ),
                 errorWidget: (context, url, error) {
@@ -1517,7 +1517,7 @@ class _PostCardState extends State<PostCard> {
                 border: Border(
                   bottom: BorderSide(
                     color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF2F3031)
+                        ? const Color(0xFF25272B)
                         : const Color(0xFFD1D5DB),
                     width: 2.5,
                   ),
