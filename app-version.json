@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.24",
-  "latestBuildNumber": 2070,
+  "latestVersion": "1.0.25",
+  "latestBuildNumber": 2071,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New optional update v1.0.24: Smaller, faster APK with Android R8 code & resource optimization and smooth Android 14+ predictive back gestures.",
+  "releaseNotes": "New optional update v1.0.25: Facebook-style colored background text posts, smoother comments & post detail performance with shimmer skeletons, crisp dark mode contrast, and cleaner feed typography & spacing.",
   "forceUpdate": false
 }
