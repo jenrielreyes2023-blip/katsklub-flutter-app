@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.23",
-  "latestBuildNumber": 2069,
+  "latestVersion": "1.0.24",
+  "latestBuildNumber": 2070,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New optional update v1.0.23: Faster, smoother Direct Messages powered by Tencent Cloud Chat (dual-transport compatible with older app versions), modular zero-lag chat screen & composer, upgraded DM media limits (28MB photos/voice, 100MB video/files), and preserved chat history.",
+  "releaseNotes": "New optional update v1.0.24: Smaller, faster APK with Android R8 code & resource optimization and smooth Android 14+ predictive back gestures.",
   "forceUpdate": false
 }
