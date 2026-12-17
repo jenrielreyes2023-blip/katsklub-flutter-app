@@ -2271,29 +2271,16 @@ class _FastChatScrollBehavior extends ScrollBehavior {
 class _FastChatScrollPhysics extends FeedMomentumScrollPhysics {
   const _FastChatScrollPhysics({super.parent})
       : super(
-          downwardMaxBallisticVelocity: 16000,
-          upwardMaxBallisticVelocity: 16000,
-          downwardFriction: 0.009,
-          upwardFriction: 0.009,
-          downwardMomentumFactor: 0.92,
-          upwardMomentumFactor: 0.92,
+          downwardMaxBallisticVelocity: 6500,
+          upwardMaxBallisticVelocity: 6500,
+          downwardFriction: 0.0135,
+          upwardFriction: 0.0135,
+          downwardMomentumFactor: 0.55,
+          upwardMomentumFactor: 0.55,
         );
-
-  static const double _flingVelocityBoost = 1.28;
 
   @override
   _FastChatScrollPhysics applyTo(ScrollPhysics? ancestor) {
     return _FastChatScrollPhysics(parent: buildParent(ancestor));
-  }
-
-  @override
-  Simulation? createBallisticSimulation(
-    ScrollMetrics position,
-    double velocity,
-  ) {
-    return super.createBallisticSimulation(
-      position,
-      velocity * _flingVelocityBoost,
-    );
   }
 }
