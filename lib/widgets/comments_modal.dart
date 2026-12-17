@@ -15,6 +15,7 @@ import '../services/normal_video_overlay_controller.dart';
 import '../utils/emoji_presentation.dart';
 import 'loading_skeletons.dart';
 import 'mention_autocomplete.dart';
+import 'smooth_bottom_sheet.dart';
 import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -131,6 +132,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 
   CommentSortMode _sortMode = CommentSortMode.relevance;
   List<PostComment> _comments = [];
+  List<PostComment> _cachedSortedComments = const [];
+  List<PostComment>? _lastSortedSource;
+  CommentSortMode? _lastSortedMode;
   final Map<int, List<PostComment>> _repliesByComment = <int, List<PostComment>>{};
   final Set<int> _expandedReplyThreads = <int>{};
   final Set<int> _loadingReplyThreads = <int>{};
@@ -147,6 +151,8 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   bool _transitionCompleted = false;
   bool _loadTriggered = false;
   Animation<double>? _routeAnimation;
+  CurvedAnimation? _slideCurve;
+  Animation<Offset>? _slideAnimation;
 
   @override
   void initState() {
@@ -172,6 +178,15 @@ class _CommentsSheetState extends State<_CommentsSheet> {
     final route = ModalRoute.of(context);
     if (route != null && route.animation != null && _routeAnimation == null) {
       _routeAnimation = route.animation;
+      _slideCurve = CurvedAnimation(
+        parent: _routeAnimation!,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      _slideAnimation = Tween<Offset>(
+        begin: const Offset(0.0, 1.0),
+        end: Offset.zero,
+      ).animate(_slideCurve!);
       if (_routeAnimation!.isCompleted) {
         _transitionCompleted = true;
         if (!_loadTriggered) {
@@ -202,6 +217,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   @override
   void dispose() {
     _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+    _slideCurve?.dispose();
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _textController.dispose();
@@ -506,16 +522,18 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   }
 
   List<PostComment> get _sortedComments {
+    if (identical(_lastSortedSource, _comments) &&
+        _lastSortedMode == _sortMode) {
+      return _cachedSortedComments;
+    }
+    final sorted = List<PostComment>.from(_comments);
     if (_sortMode == CommentSortMode.newest) {
-      final sorted = List<PostComment>.from(_comments);
       sorted.sort((a, b) {
         final dateA = a.createdAt ?? DateTime(1970);
         final dateB = b.createdAt ?? DateTime(1970);
         return dateB.compareTo(dateA);
       });
-      return sorted;
     } else {
-      final sorted = List<PostComment>.from(_comments);
       sorted.sort((a, b) {
         final scoreA = _calculateScore(a);
         final scoreB = _calculateScore(b);
@@ -526,8 +544,11 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         final dateB = b.createdAt ?? DateTime(1970);
         return dateB.compareTo(dateA);
       });
-      return sorted;
     }
+    _lastSortedSource = _comments;
+    _lastSortedMode = _sortMode;
+    _cachedSortedComments = sorted;
+    return sorted;
   }
 
   int _calculateScore(PostComment comment) {
@@ -543,11 +564,14 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   Future<void> _toggleLikeComment(PostComment comment) async {
     try {
       final updated = await _feedService.toggleCommentLike(comment);
+      if (!mounted) return;
       setState(() {
         if (comment.parentCommentId == null) {
           final idx = _comments.indexWhere((c) => c.id == comment.id);
           if (idx != -1) {
-            _comments[idx] = updated;
+            final next = List<PostComment>.from(_comments);
+            next[idx] = updated;
+            _comments = next;
           }
         } else {
           final parentId = comment.parentCommentId!;
@@ -555,7 +579,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
           if (replyList != null) {
             final idx = replyList.indexWhere((r) => r.id == comment.id);
             if (idx != -1) {
-              replyList[idx] = updated;
+              final next = List<PostComment>.from(replyList);
+              next[idx] = updated;
+              _repliesByComment[parentId] = next;
             }
           }
         }
@@ -570,7 +596,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      color: isDark ? const Color(0xFF18191A) : const Color(0xFFF7F8FA),
+      color: isDark ? Theme.of(context).colorScheme.surface : const Color(0xFFF7F8FA),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -582,12 +608,12 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                 Text(
                   _sortMode == CommentSortMode.relevance ? 'Most Relevant' : 'Newest First',
                   style: TextStyle(
-                    color: isDark ? const Color(0xFFE4E6EB) : const Color(0xFF65676B),
+                    color: isDark ? const Color(0xFFF2F4F7) : const Color(0xFF65676B),
                     fontSize: 12.sp,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                SizedBox(width: 4),
+                const SizedBox(width: 4),
                 Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 16,
@@ -602,73 +628,59 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   }
 
   void _showSortModeSelectionMenu(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tileColor = isDark ? Colors.white70 : Colors.black87;
+    final isRelevance = _sortMode == CommentSortMode.relevance;
+    final isNewest = _sortMode == CommentSortMode.newest;
 
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: isDark ? const Color(0xFF242526) : Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(height: 8),
-              Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF3E4042) : const Color(0xFFD1D5DB),
-                  borderRadius: BorderRadius.circular(99),
-                ),
-              ),
-              SizedBox(height: 16),
-              ListTile(
-                leading: Icon(
-                  Icons.star_rounded,
-                  color: _sortMode == CommentSortMode.relevance ? const Color(0xFFFF7A45) : tileColor,
-                ),
-                title: Text(
-                  'Most Relevant',
-                  style: TextStyle(
-                    fontWeight: _sortMode == CommentSortMode.relevance ? FontWeight.bold : FontWeight.normal,
-                  ),
-                ),
-                subtitle: Text('Shows comments with more likes, replies, and author responses first.'),
-                onTap: () {
-                  setState(() {
-                    _sortMode = CommentSortMode.relevance;
-                  });
-                  Navigator.pop(context);
-                },
-              ),
-              ListTile(
-                leading: Icon(
-                  Icons.access_time_rounded,
-                  color: _sortMode == CommentSortMode.newest ? const Color(0xFFFF7A45) : tileColor,
-                ),
-                title: Text(
-                  'Newest First',
-                  style: TextStyle(
-                    fontWeight: _sortMode == CommentSortMode.newest ? FontWeight.bold : FontWeight.normal,
-                  ),
-                ),
-                subtitle: Text('Shows comments in chronological order, with the newest at the top.'),
-                onTap: () {
-                  setState(() {
-                    _sortMode = CommentSortMode.newest;
-                  });
-                  Navigator.pop(context);
-                },
-              ),
-              SizedBox(height: 12),
-            ],
-          ),
-        );
-      },
+    KatsBottomSheet.showMenu<void>(
+      context,
+      title: 'Sort comments',
+      iconOnRight: false,
+      items: [
+        KatsSheetItem(
+          title: 'Most Relevant',
+          subtitle:
+              'Shows comments with more likes, replies, and author responses first.',
+          icon: Icons.star_rounded,
+          iconColor: isRelevance ? const Color(0xFFFF7A45) : null,
+          trailing: isRelevance
+              ? const Icon(
+                  Icons.check_rounded,
+                  color: Color(0xFFFF7A45),
+                  size: 18,
+                )
+              : null,
+          onTap: () {
+            Navigator.pop(context);
+            if (!isRelevance) {
+              setState(() {
+                _sortMode = CommentSortMode.relevance;
+              });
+            }
+          },
+        ),
+        KatsSheetItem(
+          title: 'Newest First',
+          subtitle:
+              'Shows comments in chronological order, with the newest at the top.',
+          icon: Icons.access_time_rounded,
+          iconColor: isNewest ? const Color(0xFFFF7A45) : null,
+          trailing: isNewest
+              ? const Icon(
+                  Icons.check_rounded,
+                  color: Color(0xFFFF7A45),
+                  size: 18,
+                )
+              : null,
+          onTap: () {
+            Navigator.pop(context);
+            if (!isNewest) {
+              setState(() {
+                _sortMode = CommentSortMode.newest;
+              });
+            }
+          },
+        ),
+      ],
     );
   }
 
@@ -677,20 +689,10 @@ class _CommentsSheetState extends State<_CommentsSheet> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final scaffoldBg = isDark ? const Color(0xFF0F0F10) : const Color(0xFF707276);
     final sheetBg = isDark ? Theme.of(context).colorScheme.surface : Colors.white;
+    final dividerColor = isDark ? const Color(0xFF23252A) : const Color(0xFFE5E7EB);
 
-    final route = ModalRoute.of(context);
-    final animation = route?.animation ?? const AlwaysStoppedAnimation<double>(1.0);
-
-    final slideAnimation = Tween<Offset>(
-      begin: const Offset(0.0, 1.0),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      ),
-    );
+    final slideAnimation =
+        _slideAnimation ?? const AlwaysStoppedAnimation<Offset>(Offset.zero);
 
     final systemUiStyle = SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -699,15 +701,6 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       systemNavigationBarColor: sheetBg,
       systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
     );
-
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final viewInsets = MediaQuery.viewInsetsOf(context);
-    final isKeyboardOpen = viewInsets.bottom > 0;
-
-    final targetSheetHeight = widget.sheetHeight ?? (screenHeight * 0.62);
-    final topSpaceHeight = isKeyboardOpen
-        ? 0.0
-        : (screenHeight - targetSheetHeight).clamp(0.0, screenHeight);
 
     final Widget sheetContent = Container(
       decoration: BoxDecoration(
@@ -728,12 +721,12 @@ class _CommentsSheetState extends State<_CommentsSheet> {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onVerticalDragEnd: (details) {
-              if (details.primaryVelocity! > 300) {
+              if ((details.primaryVelocity ?? 0) > 300) {
                 Navigator.of(context).pop(_totalCount);
               }
             },
             onVerticalDragUpdate: (details) {
-              if (details.primaryDelta! > 10) {
+              if ((details.primaryDelta ?? 0) > 10) {
                 Navigator.of(context).pop(_totalCount);
               }
             },
@@ -751,16 +744,15 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                 ),
                 _CommentsHeader(
                   totalCount: _totalCount,
-                  post: widget.post,
                   onClose: () => Navigator.of(context).pop(_totalCount),
                 ),
               ],
             ),
           ),
-          Divider(height: 1, color: isDark ? const Color(0xFF2F3031) : const Color(0xFFE5E7EB)),
+          Divider(height: 0.8, thickness: 0.8, color: dividerColor),
           _buildSortModeBar(context, isDark),
           Expanded(child: _buildBody()),
-          Divider(height: 1, color: isDark ? const Color(0xFF2F3031) : const Color(0xFFE5E7EB)),
+          Divider(height: 0.8, thickness: 0.8, color: dividerColor),
           _CommentComposer(
             controller: _textController,
             focusNode: _focusNode,
@@ -787,35 +779,14 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         value: systemUiStyle,
         child: Scaffold(
           backgroundColor: widget.isHalfSheet ? Colors.transparent : scaffoldBg,
-          resizeToAvoidBottomInset: true,
-          body: widget.isHalfSheet
-              ? Column(
-                  children: [
-                    if (topSpaceHeight > 0)
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => Navigator.of(context).pop(_totalCount),
-                        child: Container(
-                          height: topSpaceHeight,
-                          width: double.infinity,
-                          color: Colors.transparent,
-                        ),
-                      ),
-                    Expanded(
-                      child: SlideTransition(
-                        position: slideAnimation,
-                        child: sheetContent,
-                      ),
-                    ),
-                  ],
-                )
-              : SafeArea(
-                  bottom: false,
-                  child: SlideTransition(
-                    position: slideAnimation,
-                    child: sheetContent,
-                  ),
-                ),
+          resizeToAvoidBottomInset: false,
+          body: _CommentsSheetKeyboardFrame(
+            isHalfSheet: widget.isHalfSheet,
+            sheetHeight: widget.sheetHeight,
+            slideAnimation: slideAnimation,
+            onDismissHalfSheet: () => Navigator.of(context).pop(_totalCount),
+            child: sheetContent,
+          ),
         ),
       ),
     );
@@ -823,14 +794,18 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return _CommentSkeletonList(pulse: _transitionCompleted);
+      return SingleChildScrollView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+        child: PostCommentsSkeletonList(animate: _transitionCompleted),
+      );
     }
 
     if (_error != null) {
       return Center(
         child: TextButton(
           onPressed: _loadInitialComments,
-          child: Text('Retry loading comments'),
+          child: const Text('Retry loading comments'),
         ),
       );
     }
@@ -848,20 +823,20 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                 width: 96,
                 height: 96,
               ),
-              SizedBox(height: 14),
+              const SizedBox(height: 14),
               Text(
                 'No comments yet.',
                 style: TextStyle(
-                  color: Color(0xFF9CA3AF),
+                  color: const Color(0xFF9CA3AF),
                   fontSize: 12.sp,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-              SizedBox(height: 4),
+              const SizedBox(height: 4),
               Text(
                 'Be the first one to start the conversation!',
                 style: TextStyle(
-                  color: Color(0xFF6B7280),
+                  color: const Color(0xFF6B7280),
                   fontSize: 12.sp,
                 ),
               ),
@@ -876,12 +851,12 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       cacheExtent: 1200,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
       itemCount: sorted.length + (_isLoadingMore ? 1 : 0),
-      separatorBuilder: (_, __) => SizedBox(height: 12),
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         if (index >= sorted.length) {
-          return Padding(
+          return const Padding(
             padding: EdgeInsets.symmetric(vertical: 4),
-            child: _CommentSkeletonTile(compact: true),
+            child: PostCommentSkeleton(compact: true),
           );
         }
 
@@ -890,21 +865,87 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         final isRepliesExpanded = _expandedReplyThreads.contains(comment.id);
         final isLoadingReplies = _loadingReplyThreads.contains(comment.id);
 
-        return _CommentTile(
-          key: ValueKey('comment-${comment.id}'),
-          comment: comment,
-          replies: replies,
-          isRepliesExpanded: isRepliesExpanded,
-          isLoadingReplies: isLoadingReplies,
-          onReply: _startReply,
-          onToggleReplies:
-              comment.replyCount > 0 ? _toggleReplies : null,
-          onReplyToReply: _startReplyToReply,
-          onHashtagTap: _openHashtag,
-          onMentionTap: _openMention,
-          onLikeComment: _toggleLikeComment,
+        return RepaintBoundary(
+          child: _CommentTile(
+            key: ValueKey('comment-${comment.id}'),
+            comment: comment,
+            replies: replies,
+            isRepliesExpanded: isRepliesExpanded,
+            isLoadingReplies: isLoadingReplies,
+            onReply: _startReply,
+            onToggleReplies:
+                comment.replyCount > 0 ? _toggleReplies : null,
+            onReplyToReply: _startReplyToReply,
+            onHashtagTap: _openHashtag,
+            onMentionTap: _openMention,
+            onLikeComment: _toggleLikeComment,
+          ),
         );
       },
+    );
+  }
+}
+
+/// Isolates `MediaQuery.viewInsetsOf` so keyboard animations glide smoothly
+/// without rebuilding the comments `ListView` or comment tiles on every frame.
+class _CommentsSheetKeyboardFrame extends StatelessWidget {
+  const _CommentsSheetKeyboardFrame({
+    required this.isHalfSheet,
+    required this.sheetHeight,
+    required this.slideAnimation,
+    required this.onDismissHalfSheet,
+    required this.child,
+  });
+
+  final bool isHalfSheet;
+  final double? sheetHeight;
+  final Animation<Offset> slideAnimation;
+  final VoidCallback onDismissHalfSheet;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    if (!isHalfSheet) {
+      return SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: keyboardInset),
+          child: SlideTransition(
+            position: slideAnimation,
+            child: child,
+          ),
+        ),
+      );
+    }
+
+    final targetSheetHeight = sheetHeight ?? (screenHeight * 0.62);
+    final topSpaceHeight =
+        (screenHeight - targetSheetHeight - keyboardInset).clamp(0.0, screenHeight);
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboardInset),
+      child: Column(
+        children: [
+          if (topSpaceHeight > 0)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onDismissHalfSheet,
+              child: SizedBox(
+                height: topSpaceHeight,
+                width: double.infinity,
+              ),
+            ),
+          Expanded(
+            child: SlideTransition(
+              position: slideAnimation,
+              child: child,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -912,60 +953,41 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 class _CommentsHeader extends StatelessWidget {
   const _CommentsHeader({
     required this.totalCount,
-    required this.post,
     required this.onClose,
   });
 
   final int totalCount;
-  final Post post;
   final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
-    final authorUsername = post.authorUsername.trim();
+    final label = totalCount <= 0
+        ? 'Comments'
+        : (totalCount == 1 ? '1 comment' : '$totalCount comments');
 
     return SizedBox(
-      height: 52,
+      height: 42,
       child: Row(
         children: [
-          const SizedBox(width: 48),
+          const SizedBox(width: 44),
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  totalCount == 1 ? '1 comment' : '$totalCount comments',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    fontSize: 13.sp,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (authorUsername.isNotEmpty) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    'by @$authorUsername',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? const Color(0xFF9CA3AF)
-                          : const Color(0xFF6B7280),
-                      fontSize: 11.sp,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ],
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                color: Theme.of(context).colorScheme.onSurface,
+                fontSize: 13.5.sp,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
           SizedBox(
-            width: 48,
+            width: 44,
             child: IconButton(
-              icon: const Icon(Icons.close_rounded, size: 22),
+              icon: const Icon(Icons.close_rounded, size: 20),
               color: Theme.of(context).colorScheme.onSurface,
               onPressed: onClose,
             ),
@@ -1033,7 +1055,7 @@ class _CommentTile extends StatelessWidget {
                     ),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF242526) : const Color(0xFFF0F2F5),
+                        color: isDark ? const Color(0xFF222429) : const Color(0xFFF0F2F5),
                         borderRadius: BorderRadius.circular(18),
                       ),
                       child: Padding(
@@ -1192,9 +1214,17 @@ class _CommentTile extends StatelessWidget {
           ],
         ),
         if (isLoadingReplies)
-          Padding(
+          const Padding(
             padding: EdgeInsets.fromLTRB(46, 10, 0, 0),
-            child: _ReplySkeletonList(),
+            child: SkeletonPulse(
+              child: Column(
+                children: [
+                  PostCommentSkeleton(compact: true, variant: 0, animate: false),
+                  SizedBox(height: 10),
+                  PostCommentSkeleton(compact: true, variant: 1, animate: false),
+                ],
+              ),
+            ),
           ),
         if (isRepliesExpanded && replies.isNotEmpty)
           Padding(
@@ -1221,7 +1251,7 @@ class _CommentTile extends StatelessWidget {
   }
 }
 
-class _ReplyTile extends StatelessWidget {
+class _ReplyTile extends StatefulWidget {
   const _ReplyTile({
     required this.reply,
     required this.onReply,
@@ -1237,10 +1267,48 @@ class _ReplyTile extends StatelessWidget {
   final ValueChanged<PostComment> onLikeReply;
 
   @override
+  State<_ReplyTile> createState() => _ReplyTileState();
+}
+
+class _ReplyTileState extends State<_ReplyTile> {
+  TapGestureRecognizer? _replyTapRecognizer;
+
+  void _syncReplyRecognizer() {
+    final username = (widget.reply.replyToUsername ?? '').trim();
+    if (username.isEmpty) {
+      _replyTapRecognizer?.dispose();
+      _replyTapRecognizer = null;
+      return;
+    }
+    _replyTapRecognizer ??= TapGestureRecognizer();
+    _replyTapRecognizer!.onTap = () => widget.onMentionTap(username);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncReplyRecognizer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReplyTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reply.replyToUsername != widget.reply.replyToUsername) {
+      _syncReplyRecognizer();
+    }
+  }
+
+  @override
+  void dispose() {
+    _replyTapRecognizer?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final reply = widget.reply;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final secondaryTextColor = isDark ? const Color(0xFFB0B3B8) : const Color(0xFF65676B);
-    final primaryTextColor = isDark ? Theme.of(context).colorScheme.onSurface : const Color(0xFF1C1E21);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1250,7 +1318,7 @@ class _ReplyTile extends StatelessWidget {
           onTap: () => _openAuthor(context, reply),
           child: _CommentAvatar(comment: reply, size: 30),
         ),
-        SizedBox(width: 8),
+        const SizedBox(width: 8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1259,11 +1327,11 @@ class _ReplyTile extends StatelessWidget {
                 onLongPress: () => _showCommentActionsMenu(
                   context,
                   reply,
-                  onReply: onReply,
+                  onReply: widget.onReply,
                 ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF242526) : const Color(0xFFF0F2F5),
+                    color: isDark ? const Color(0xFF222429) : const Color(0xFFF0F2F5),
                     borderRadius: BorderRadius.circular(18),
                   ),
                   child: Padding(
@@ -1282,14 +1350,14 @@ class _ReplyTile extends StatelessWidget {
                                   username: reply.authorUsername,
                                   displayName: reply.displayName,
                                   style: KatsText.commentAuthor(context).copyWith(
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ),
                             ),
                             if (reply.authorIsVerified ||
                                 reply.authorIsAdmin) ...[
-                              SizedBox(width: 4),
+                              const SizedBox(width: 4),
                               const Icon(
                                 Icons.verified,
                                 size: 14,
@@ -1339,16 +1407,16 @@ class _ReplyTile extends StatelessWidget {
                               ),
                             ],
                             if (reply.timeAgo.isNotEmpty) ...[
-                              SizedBox(width: 6),
+                              const SizedBox(width: 6),
                               Text(
                                 '·',
                                 style: TextStyle(
                                   color: secondaryTextColor,
                                   fontSize: 13.sp,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w400,
                                 ),
                               ),
-                              SizedBox(width: 6),
+                              const SizedBox(width: 6),
                               Text(
                                 reply.timeAgo,
                                 style: TextStyle(
@@ -1360,26 +1428,21 @@ class _ReplyTile extends StatelessWidget {
                             ],
                           ],
                         ),
-                        SizedBox(height: 3),
+                        const SizedBox(height: 3),
                         CommentContent(
                           text: reply.body,
                           style: KatsText.replyBody(context),
-                          onHashtagTap: onHashtagTap,
-                          onMentionTap: onMentionTap,
+                          onHashtagTap: widget.onHashtagTap,
+                          onMentionTap: widget.onMentionTap,
                           prefixSpans: [
                             if ((reply.replyToFullName ?? '').trim().isNotEmpty)
                               TextSpan(
                                 text: '${reply.replyToFullName!.trim()} ',
                                 style: TextStyle(
                                   color: isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB),
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w500,
                                 ),
-                                recognizer: (reply.replyToUsername ?? '').trim().isNotEmpty
-                                    ? (TapGestureRecognizer()
-                                      ..onTap = () {
-                                        onMentionTap(reply.replyToUsername!.trim());
-                                      })
-                                    : null,
+                                recognizer: _replyTapRecognizer,
                               ),
                           ],
                         ),
@@ -1388,19 +1451,19 @@ class _ReplyTile extends StatelessWidget {
                   ),
                 ),
               ),
-              SizedBox(height: 4),
+              const SizedBox(height: 4),
               Padding(
                 padding: const EdgeInsets.only(left: 12),
                 child: Row(
                   children: [
                     InkWell(
-                      onTap: onReply,
+                      onTap: widget.onReply,
                       child: Text(
                         'Reply',
                         style: TextStyle(
                           color: secondaryTextColor,
                           fontSize: 12.sp,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
@@ -1410,10 +1473,10 @@ class _ReplyTile extends StatelessWidget {
             ],
           ),
         ),
-        SizedBox(width: 8),
+        const SizedBox(width: 8),
         _CommentLikeButton(
           comment: reply,
-          onLike: () => onLikeReply(reply),
+          onLike: () => widget.onLikeReply(reply),
         ),
       ],
     );
@@ -1490,256 +1553,6 @@ class _InitialsAvatar extends StatelessWidget {
           fontWeight: FontWeight.w800,
         ),
       ),
-    );
-  }
-}
-
-class _CommentSkeletonList extends StatelessWidget {
-  const _CommentSkeletonList({this.pulse = true});
-
-  final bool pulse;
-
-  @override
-  Widget build(BuildContext context) {
-    final list = ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
-      itemCount: 6,
-      separatorBuilder: (_, __) => SizedBox(height: 12),
-      itemBuilder: (_, index) => _CommentSkeletonTile(variant: index % 6),
-    );
-
-    if (pulse) {
-      return SkeletonPulse(child: list);
-    }
-    return list;
-  }
-}
-
-class _CommentSkeletonTile extends StatelessWidget {
-  const _CommentSkeletonTile({
-    this.compact = false,
-    this.variant = 0,
-  });
-
-  final bool compact;
-  final int variant;
-
-  @override
-  Widget build(BuildContext context) {
-    final avatarSize = compact ? 34.0 : 38.0;
-    final hasThirdLine = !compact && variant.isOdd;
-    final nameWidth = switch (variant) {
-      0 => 92.0,
-      1 => 118.0,
-      2 => 76.0,
-      3 => 132.0,
-      4 => 84.0,
-      _ => 110.0,
-    };
-    final metaWidth = switch (variant) {
-      0 => 28.0,
-      1 => 36.0,
-      2 => 24.0,
-      3 => 42.0,
-      4 => 30.0,
-      _ => 34.0,
-    };
-    final firstLineWidth = switch (variant) {
-      0 => double.infinity,
-      1 => 230.0,
-      2 => 188.0,
-      3 => double.infinity,
-      4 => 208.0,
-      _ => 244.0,
-    };
-    final secondLineWidth = switch (variant) {
-      0 => 180.0,
-      1 => 214.0,
-      2 => 156.0,
-      3 => 132.0,
-      4 => 194.0,
-      _ => 168.0,
-    };
-    final thirdBodyLineWidth = switch (variant) {
-      0 => 124.0,
-      1 => 146.0,
-      2 => 98.0,
-      3 => 176.0,
-      4 => 116.0,
-      _ => 152.0,
-    };
-    final thirdLineWidth = switch (variant) {
-      0 => 34.0,
-      1 => 52.0,
-      2 => 42.0,
-      3 => 60.0,
-      4 => 28.0,
-      _ => 48.0,
-    };
-    final secondActionWidth = compact
-        ? (variant.isEven ? 54.0 : 46.0)
-        : switch (variant) {
-            0 => 68.0,
-            1 => 56.0,
-            2 => 74.0,
-            3 => 62.0,
-            4 => 48.0,
-            _ => 70.0,
-          };
-
-    final rightMetaGap = switch (variant) {
-      3 => 12.0,
-      5 => 6.0,
-      _ => 8.0,
-    };
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SkeletonCircle(size: avatarSize),
-        SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(height: 3),
-              Row(
-                children: [
-                  _SkeletonBox(width: nameWidth, height: 12),
-                  SizedBox(width: rightMetaGap),
-                  _SkeletonBox(width: metaWidth, height: 10),
-                ],
-              ),
-              SizedBox(height: 10),
-              _SkeletonBox(width: firstLineWidth, height: 11),
-              SizedBox(height: 8),
-              _SkeletonBox(width: secondLineWidth, height: 11),
-              if (hasThirdLine) ...[
-                SizedBox(height: 8),
-                _SkeletonBox(width: thirdBodyLineWidth, height: 11),
-              ],
-              SizedBox(height: 12),
-              Row(
-                children: [
-                  const _SkeletonBox(width: 34, height: 10),
-                  SizedBox(width: 12),
-                  _SkeletonBox(width: secondActionWidth, height: 10),
-                  SizedBox(width: 12),
-                  _SkeletonBox(width: thirdLineWidth, height: 10),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ReplySkeletonList extends StatelessWidget {
-  const _ReplySkeletonList();
-
-  @override
-  Widget build(BuildContext context) {
-    return SkeletonPulse(
-      child: Column(
-        children: [
-          _ReplySkeletonTile(variant: 0),
-          SizedBox(height: 10),
-          _ReplySkeletonTile(variant: 1),
-          SizedBox(height: 10),
-          _ReplySkeletonTile(variant: 2),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReplySkeletonTile extends StatelessWidget {
-  const _ReplySkeletonTile({
-    this.variant = 0,
-  });
-
-  final int variant;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasThirdLine = variant == 1;
-    final nameWidth = switch (variant) {
-      0 => 96.0,
-      1 => 74.0,
-      _ => 118.0,
-    };
-    final firstLineWidth = switch (variant) {
-      0 => double.infinity,
-      1 => 204.0,
-      _ => 172.0,
-    };
-    final secondLineWidth = switch (variant) {
-      0 => 150.0,
-      1 => 188.0,
-      _ => 126.0,
-    };
-    final actionWidth = switch (variant) {
-      0 => 34.0,
-      1 => 48.0,
-      _ => 28.0,
-    };
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const _SkeletonCircle(size: 30),
-        SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(height: 2),
-              _SkeletonBox(width: nameWidth, height: 12),
-              SizedBox(height: 10),
-              _SkeletonBox(width: firstLineWidth, height: 11),
-              SizedBox(height: 8),
-              _SkeletonBox(width: secondLineWidth, height: 11),
-              if (hasThirdLine) ...[
-                SizedBox(height: 8),
-                _SkeletonBox(width: 112, height: 11),
-              ],
-              SizedBox(height: 12),
-              _SkeletonBox(width: actionWidth, height: 10),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SkeletonCircle extends StatelessWidget {
-  const _SkeletonCircle({required this.size});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return SkeletonBox(width: size, height: size, radius: size / 2);
-  }
-}
-
-class _SkeletonBox extends StatelessWidget {
-  const _SkeletonBox({
-    required this.width,
-    required this.height,
-  });
-
-  final double width;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: SkeletonBox(width: width, height: height, radius: 999),
     );
   }
 }
@@ -2164,91 +1977,77 @@ class _CommentLikeButtonState extends State<_CommentLikeButton>
 }
 
 void _showCommentActionsMenu(BuildContext context, PostComment comment, {required VoidCallback onReply}) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final tileColor = isDark ? Colors.white70 : Colors.black87;
-
-  showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: isDark ? const Color(0xFF242526) : Colors.white,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
-    builder: (context) {
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(height: 8),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF3E4042) : const Color(0xFFD1D5DB),
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            SizedBox(height: 8),
-            ListTile(
-              leading: Icon(Icons.reply, color: tileColor),
-              title: Text('Reply'),
-              onTap: () {
-                Navigator.pop(context);
-                onReply();
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.copy, color: tileColor),
-              title: Text('Copy text'),
-              onTap: () {
-                Navigator.pop(context);
-                Clipboard.setData(ClipboardData(text: comment.body));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Comment copied to clipboard'),
-                    duration: Duration(seconds: 1),
-                  ),
-                );
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.share, color: tileColor),
-              title: Text('Share comment'),
-              onTap: () {
-                Navigator.pop(context);
-                Share.share(comment.body);
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.history, color: tileColor),
-              title: Text('View edit history'),
-              onTap: () {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('No edit history available.')),
-                );
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.visibility_off, color: tileColor),
-              title: Text('Hide comment'),
-              onTap: () {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Comment hidden.')),
-                );
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.report, color: Colors.redAccent),
-              title: Text('Report comment', style: TextStyle(color: Colors.redAccent)),
-              onTap: () {
-                Navigator.pop(context);
-                _showReportCommentDialog(context, comment);
-              },
-            ),
-          ],
-        ),
-      );
-    },
+  KatsBottomSheet.showGroupedMenu<void>(
+    context,
+    iconOnRight: false,
+    groups: [
+      KatsSheetGroup(
+        items: [
+          KatsSheetItem(
+            title: 'Reply',
+            icon: Icons.reply_rounded,
+            onTap: () {
+              Navigator.pop(context);
+              onReply();
+            },
+          ),
+          KatsSheetItem(
+            title: 'Copy text',
+            icon: Icons.copy_rounded,
+            onTap: () {
+              Navigator.pop(context);
+              Clipboard.setData(ClipboardData(text: comment.body));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Comment copied to clipboard'),
+                  duration: Duration(seconds: 1),
+                ),
+              );
+            },
+          ),
+          KatsSheetItem(
+            title: 'Share comment',
+            icon: Icons.share_rounded,
+            onTap: () {
+              Navigator.pop(context);
+              Share.share(comment.body);
+            },
+          ),
+          KatsSheetItem(
+            title: 'View edit history',
+            icon: Icons.history_rounded,
+            onTap: () {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('No edit history available.')),
+              );
+            },
+          ),
+        ],
+      ),
+      KatsSheetGroup(
+        items: [
+          KatsSheetItem(
+            title: 'Hide comment',
+            icon: Icons.visibility_off_rounded,
+            onTap: () {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Comment hidden.')),
+              );
+            },
+          ),
+          KatsSheetItem(
+            title: 'Report comment',
+            icon: Icons.report_problem_rounded,
+            isDestructive: true,
+            onTap: () {
+              Navigator.pop(context);
+              _showReportCommentDialog(context, comment);
+            },
+          ),
+        ],
+      ),
+    ],
   );
 }
