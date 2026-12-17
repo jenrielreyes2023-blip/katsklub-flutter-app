@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 
 import '../config/api_config.dart';
+import '../config/post_backgrounds.dart';
 import '../models/user.dart';
 import '../services/feed_service.dart';
 import '../services/post_service.dart';
@@ -49,6 +50,7 @@ class CreatePostComposer extends StatefulWidget {
 
 class _CreatePostComposerState extends State<CreatePostComposer> {
   final _controller = TextEditingController();
+  final _bodyFocusNode = FocusNode();
   final _titleController = TextEditingController();
   final _discussionAboutController = TextEditingController();
   final _discussionCoverSourceController = TextEditingController();
@@ -59,6 +61,8 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
   String _visibility = 'public';
   bool _isSensitive = false;
   bool _isGhost = false;
+  String? _postBackground;
+  bool _lastCanShowPostBackground = true;
   List<SelectedPostImage> _images = [];
   List<User> _withUsers = [];
   String _location = '';
@@ -120,6 +124,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
     _controller.removeListener(_syncCanPostState);
     _titleController.removeListener(_syncCanPostState);
     _controller.dispose();
+    _bodyFocusNode.dispose();
     _titleController.dispose();
     _discussionAboutController.dispose();
     _discussionCoverSourceController.dispose();
@@ -127,7 +132,35 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
     super.dispose();
   }
 
+  bool get _hasPostMedia =>
+      _images.isNotEmpty ||
+      _selectedVideo != null ||
+      _attachedYouTubeVideo != null;
+
+  bool get _canShowPostBackground =>
+      _mode == _CreateMode.post &&
+      !_isGhost &&
+      canUsePostBackground(
+        text: _controller.text,
+        hasMedia: _hasPostMedia,
+      );
+
   void _syncCanPostState() {
+    final eligibleForBg = _canShowPostBackground;
+    if (mounted) {
+      if (!eligibleForBg && _postBackground != null) {
+        setState(() {
+          _postBackground = null;
+          _lastCanShowPostBackground = false;
+        });
+      } else if (eligibleForBg != _lastCanShowPostBackground ||
+          _postBackground != null) {
+        setState(() {
+          _lastCanShowPostBackground = eligibleForBg;
+        });
+      }
+    }
+
     final imagesReady = _images.every((image) => image.isReady);
     final body = _controller.text.trim();
     final title = _titleController.text.trim();
@@ -212,6 +245,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
       _selectedReelMusic = null;
       _isSensitive = false;
       _isGhost = false;
+      _postBackground = null;
       if (mode == _CreateMode.discussion || mode == _CreateMode.reel) {
         _visibility = 'public';
       }
@@ -289,6 +323,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
           if (!mounted) return;
           setState(() {
             _images = [..._images, image].take(10).toList();
+            _postBackground = null;
           });
           _syncCanPostState();
         },
@@ -446,6 +481,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
       if (video != null) {
         setState(() {
           _selectedVideo = video;
+          _postBackground = null;
           if (_mode == _CreateMode.reel) {
             _reelImages = [];
           }
@@ -525,6 +561,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
         withUserIds: _withUsers.map((u) => u.id!).toList(),
         location: _location,
         feeling: _feeling,
+        postBackground: _canShowPostBackground ? _postBackground : null,
         albumTitle: _mode == _CreateMode.album ? 'Carousel' : null,
         isDiscussion: _mode == _CreateMode.discussion,
         discussionTitle: _mode == _CreateMode.discussion ? title : null,
@@ -674,6 +711,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
         _visibility = 'public';
         _isSensitive = false;
         _isGhost = false;
+        _postBackground = null;
         _withUsers = [];
         _location = '';
         _feeling = '';
@@ -1187,7 +1225,22 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
                                 SizedBox(height: 4.h),
                               ],
                               if (_mode != _CreateMode.poll)
-                                (_isGhost && _mode == _CreateMode.post)
+                                (_mode == _CreateMode.post &&
+                                        !_isGhost &&
+                                        _canShowPostBackground &&
+                                        findPostBackgroundPreset(_postBackground) != null)
+                                    ? Padding(
+                                        padding: EdgeInsets.only(top: 4.h, bottom: 4.h),
+                                        child: PostBackgroundComposerCanvas(
+                                          preset: findPostBackgroundPreset(_postBackground)!,
+                                          controller: _controller,
+                                          focusNode: _bodyFocusNode,
+                                          enabled: !_isPosting,
+                                          hintText: _bodyPlaceholder,
+                                          inputFormatters: [EmojiPresentationFormatter()],
+                                        ),
+                                      )
+                                    : (_isGhost && _mode == _CreateMode.post)
                                     ? CustomPaint(
                                         painter: _GhostInputBubblePainter(
                                           color: isDark ? const Color(0xFF2B211E) : const Color(0xFFFFF3F0),
@@ -1199,6 +1252,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
                                           padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
                                           child: TextField(
                                             controller: _controller,
+                                            focusNode: _bodyFocusNode,
                                             enabled: !_isPosting,
                                             inputFormatters: [EmojiPresentationFormatter()],
                                             maxLines: null,
@@ -1229,6 +1283,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
                                       )
                                     : TextField(
                                         controller: _controller,
+                                        focusNode: _bodyFocusNode,
                                         enabled: !_isPosting,
                                         inputFormatters: [EmojiPresentationFormatter()],
                                         maxLines: null,
@@ -1405,6 +1460,27 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
                 ],
               ),
             ),
+            if (_canShowPostBackground)
+              Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: isDark
+                          ? const Color(0xFF2D2E30)
+                          : const Color(0xFFF3F4F6),
+                    ),
+                  ),
+                ),
+                child: PostBackgroundSwatchRow(
+                  selectedId: _postBackground,
+                  enabled: !_isPosting,
+                  onSelected: (id) {
+                    setState(() {
+                      _postBackground = id;
+                    });
+                  },
+                ),
+              ),
             _BottomAttachmentToolbar(
               mode: _mode,
               isPosting: _isPosting || _isPickingVideo,
@@ -1443,7 +1519,10 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
               onPickLocation: _handleLocationTap,
               onPickFeeling: _selectFeeling,
               onToggleGhost: _mode == _CreateMode.post
-                  ? () => setState(() => _isGhost = !_isGhost)
+                  ? () => setState(() {
+                        _isGhost = !_isGhost;
+                        if (_isGhost) _postBackground = null;
+                      })
                   : null,
               onAiSuggest: _onAiSuggestPressed,
               isGeneratingCaption: _isGeneratingCaption,
@@ -1463,6 +1542,7 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
     if (!mounted || video == null) return;
     setState(() {
       _attachedYouTubeVideo = video;
+      _postBackground = null;
       _errorMessage = null;
     });
     _syncCanPostState();

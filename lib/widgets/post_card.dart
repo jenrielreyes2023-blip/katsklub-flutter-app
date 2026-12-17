@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../config/api_config.dart';
+import '../config/post_backgrounds.dart';
 import '../models/post.dart';
 import '../models/voice_room.dart';
 import '../theme/app_text_styles.dart';
@@ -1276,31 +1277,24 @@ class _PostCardState extends State<PostCard> {
                     ],
                     if (showPostText && _post.cleanText.isNotEmpty) ...[
                       SizedBox(height: 6.h),
-                      isGhost
-                          ? Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16.w),
-                              child: CustomPaint(
-                                painter: DottedChatBubblePainter(
-                                  fillColor: ghostBgColor,
-                                  dotColor: ghostBorderColor,
-                                ),
-                                child: Padding(
-                                  padding: EdgeInsets.fromLTRB(16.w, 20.h, 16.w, 14.h),
-                                  child: ExpandablePostText(
-                                    text: _post.cleanText,
-                                    expanded: _isTextExpanded,
-                                    onToggle: () {
-                                      setState(() {
-                                        _isTextExpanded = !_isTextExpanded;
-                                      });
-                                    },
-                                    onInteractiveTap: _markInteractiveSurfaceTap,
-                                  ),
-                                ),
-                              ),
-                            )
-                          : Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16.w),
+                      if (_post.hasPostBackground)
+                        Padding(
+                          padding: EdgeInsets.only(top: 4.h, bottom: 2.h),
+                          child: PostBackgroundCard(
+                            preset: findPostBackgroundPreset(_post.postBackground)!,
+                            text: _post.cleanText,
+                          ),
+                        )
+                      else if (isGhost)
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 16.w),
+                          child: CustomPaint(
+                            painter: DottedChatBubblePainter(
+                              fillColor: ghostBgColor,
+                              dotColor: ghostBorderColor,
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(16.w, 20.h, 16.w, 14.h),
                               child: ExpandablePostText(
                                 text: _post.cleanText,
                                 expanded: _isTextExpanded,
@@ -1312,6 +1306,22 @@ class _PostCardState extends State<PostCard> {
                                 onInteractiveTap: _markInteractiveSurfaceTap,
                               ),
                             ),
+                          ),
+                        )
+                      else
+                        Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 16.w),
+                          child: ExpandablePostText(
+                            text: _post.cleanText,
+                            expanded: _isTextExpanded,
+                            onToggle: () {
+                              setState(() {
+                                _isTextExpanded = !_isTextExpanded;
+                              });
+                            },
+                            onInteractiveTap: _markInteractiveSurfaceTap,
+                          ),
+                        ),
                     ],
                     if (_post.isPoll) ...[
                       SizedBox(height: 8.h),

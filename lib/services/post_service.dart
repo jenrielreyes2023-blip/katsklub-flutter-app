@@ -117,6 +117,7 @@ class CreatePostRequest {
     this.isGhost = false,
     this.location,
     this.feeling,
+    this.postBackground,
   });
 
   final String text;
@@ -149,6 +150,7 @@ class CreatePostRequest {
   final bool isGhost;
   final String? location;
   final String? feeling;
+  final String? postBackground;
 }
 
 class CreatePostResult {
@@ -439,6 +441,19 @@ class PostService {
         'location': request.location,
       if (request.feeling != null && request.feeling!.isNotEmpty)
         'feeling': request.feeling,
+      if (request.postBackground != null &&
+          request.postBackground!.trim().isNotEmpty &&
+          !hasMediaUpload &&
+          !hasMusicPreview &&
+          !request.isDiscussion &&
+          !request.isPoll &&
+          !request.isReel &&
+          !request.isGhost &&
+          albumTitle.isEmpty &&
+          text.length <= 130) ...{
+        'post_background': request.postBackground!.trim(),
+        'postBackground': request.postBackground!.trim(),
+      },
     };
 
     io.Socket? socket;

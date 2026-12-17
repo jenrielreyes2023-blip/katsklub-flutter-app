@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../config/api_config.dart';
+import '../config/post_backgrounds.dart';
 import '../models/post.dart';
 import '../services/feed_service.dart';
 import '../screens/user_profile_screen.dart';
@@ -287,13 +288,24 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                 ),
               ),
             if (post.text.trim().isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-                child: _ExpandableRepostText(
-                  text: post.text.trim(),
-                  textColor: titleColor,
+              if (post.hasPostBackground)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                  child: PostBackgroundCard(
+                    preset: findPostBackgroundPreset(post.postBackground)!,
+                    text: post.cleanText,
+                    compact: true,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                  child: _ExpandableRepostText(
+                    text: post.text.trim(),
+                    textColor: titleColor,
+                  ),
                 ),
-              ),
             if (post.imageUrls.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

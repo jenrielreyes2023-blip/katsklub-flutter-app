@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../config/post_backgrounds.dart';
 import '../models/post.dart';
 import '../theme/app_text_styles.dart';
 import '../models/post_comment.dart';
@@ -1314,19 +1315,28 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                         post.cleanText ==
                                             post.pollQuestion.trim())) ...[
                                   SizedBox(height: 6.h),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 16),
-                                    child: ExpandablePostText(
-                                      text: post.cleanText,
-                                      expanded: _isTextExpanded,
-                                      onToggle: () {
-                                        setState(() {
-                                          _isTextExpanded = !_isTextExpanded;
-                                        });
-                                      },
+                                  if (post.hasPostBackground)
+                                    Padding(
+                                      padding: EdgeInsets.only(top: 4.h, bottom: 2.h),
+                                      child: PostBackgroundCard(
+                                        preset: findPostBackgroundPreset(post.postBackground)!,
+                                        text: post.cleanText,
+                                      ),
+                                    )
+                                  else
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 16),
+                                      child: ExpandablePostText(
+                                        text: post.cleanText,
+                                        expanded: _isTextExpanded,
+                                        onToggle: () {
+                                          setState(() {
+                                            _isTextExpanded = !_isTextExpanded;
+                                          });
+                                        },
+                                      ),
                                     ),
-                                  ),
                                 ],
                                 if (post.isPoll) ...[
                                   SizedBox(height: 8.h),

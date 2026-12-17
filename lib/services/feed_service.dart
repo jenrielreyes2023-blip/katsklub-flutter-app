@@ -2036,6 +2036,8 @@ class FeedService {
     List<String> withUserIds = const <String>[],
     String? location,
     String? feeling,
+    String? postBackground,
+    bool includePostBackground = false,
   }) async {
     final cleanPostId = postId.trim();
     if (cleanPostId.isEmpty) {
@@ -2057,6 +2059,8 @@ class FeedService {
         'withUserIds': withUserIds,
         if (location != null) 'location': location,
         if (feeling != null) 'feeling': feeling,
+        if (includePostBackground) 'post_background': postBackground,
+        if (includePostBackground) 'postBackground': postBackground,
       }),
     );
 

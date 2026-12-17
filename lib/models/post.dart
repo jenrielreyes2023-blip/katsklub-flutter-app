@@ -1,3 +1,4 @@
+import '../config/post_backgrounds.dart';
 import 'user.dart';
 import 'voice_room.dart';
 
@@ -254,6 +255,7 @@ class Post {
     this.promotionButtonText = '',
     this.promotionTargetUsername = '',
     this.authorActiveVoiceRoom,
+    this.postBackground,
   });
 
   final String id;
@@ -331,6 +333,7 @@ class Post {
   final String promotionUrl;
   final String promotionButtonText;
   final String promotionTargetUsername;
+  final String? postBackground;
 
   factory Post.fromJson(Map<String, dynamic> json) {
     final imageUrls = _readImageUrls(json);
@@ -491,6 +494,7 @@ class Post {
           : (json['author_active_voice_room'] != null && json['author_active_voice_room'] is Map
               ? VoiceRoom.fromJson(Map<String, dynamic>.from(json['author_active_voice_room']))
               : null),
+      postBackground: _readString(json['postBackground'] ?? json['post_background']),
     );
   }
 
@@ -522,6 +526,8 @@ class Post {
     bool? isGhost,
     List<PostSlide>? slides,
     VoiceRoom? authorActiveVoiceRoom,
+    String? postBackground,
+    bool clearPostBackground = false,
   }) {
     return Post(
       id: id,
@@ -593,6 +599,8 @@ class Post {
       isPinned: isPinned ?? this.isPinned,
       isGhost: isGhost ?? this.isGhost,
       slides: slides ?? this.slides,
+      postBackground:
+          clearPostBackground ? null : (postBackground ?? this.postBackground),
     );
   }
 
@@ -644,6 +652,16 @@ class Post {
 
   bool get isRepost =>
       repostOriginalPostId.trim().isNotEmpty || originalPost != null;
+
+  bool get hasPostBackground =>
+      findPostBackgroundPreset(postBackground) != null &&
+      imageUrls.isEmpty &&
+      !hasVideo &&
+      !isPoll &&
+      !isDiscussion &&
+      !isReel &&
+      !isGhost &&
+      cleanText.isNotEmpty;
 
   String get cleanText {
     final raw = text.trim();
@@ -772,6 +790,8 @@ class Post {
       'pollEndTime': pollEndTime?.toIso8601String(),
       'hasVoted': hasVoted,
       'selectedOptionIndex': selectedOptionIndex,
+      'postBackground': postBackground,
+      'post_background': postBackground,
     };
   }
 

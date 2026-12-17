@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
+import '../config/post_backgrounds.dart';
 import '../models/post.dart';
 import '../models/user.dart';
 import '../services/feed_service.dart';
@@ -38,6 +39,7 @@ class _EditPostScreenState extends State<EditPostScreen> {
 
   String _location = '';
   String _feeling = '';
+  String? _postBackground;
   bool _isDetectingLocation = false;
 
   static const _visibilityLabels = <String, String>{
@@ -55,6 +57,10 @@ class _EditPostScreenState extends State<EditPostScreen> {
     _withUsers = List<User>.from(widget.post.withUsers);
     _location = widget.post.location;
     _feeling = widget.post.feeling;
+    _postBackground = findPostBackgroundPreset(widget.post.postBackground)?.id;
+    if (!_canShowPostBackground) {
+      _postBackground = null;
+    }
   }
 
   @override
@@ -68,6 +74,9 @@ class _EditPostScreenState extends State<EditPostScreen> {
   void _onTextChanged() {
     if (mounted) {
       setState(() {
+        if (!_canShowPostBackground && _postBackground != null) {
+          _postBackground = null;
+        }
         if (_inlineError != null) {
           _inlineError = null;
         }
@@ -80,13 +89,28 @@ class _EditPostScreenState extends State<EditPostScreen> {
 
   bool get _willHaveMedia => _hasExistingMedia && !_removeMedia;
 
+  bool get _isSpecialPost =>
+      widget.post.isPoll ||
+      widget.post.isDiscussion ||
+      widget.post.isReel ||
+      widget.post.isAlbum ||
+      widget.post.isGhost;
+
+  bool get _canShowPostBackground => canUsePostBackground(
+        text: _textController.text,
+        hasMedia: _willHaveMedia,
+        isSpecialPost: _isSpecialPost,
+      );
+
   bool get _hasChanges =>
       _textController.text != widget.post.text ||
       _visibility != widget.post.visibility ||
       _removeMedia ||
       !_sameWithUsers(_withUsers, widget.post.withUsers) ||
       _location != widget.post.location ||
-      _feeling != widget.post.feeling;
+      _feeling != widget.post.feeling ||
+      (_canShowPostBackground ? _postBackground : null) !=
+          findPostBackgroundPreset(widget.post.postBackground)?.id;
 
   String get _privacyLabel =>
       _visibilityLabels[_visibility] ?? _visibilityLabels['public']!;
@@ -138,6 +162,8 @@ class _EditPostScreenState extends State<EditPostScreen> {
             .toList(growable: false),
         location: _location,
         feeling: _feeling,
+        postBackground: _canShowPostBackground ? _postBackground : null,
+        includePostBackground: true,
       );
       if (!mounted) return;
       Navigator.of(context).pop(updatedPost);
@@ -638,24 +664,49 @@ class _EditPostScreenState extends State<EditPostScreen> {
                 ),
               ],
               const SizedBox(height: 18),
-              TextField(
-                controller: _textController,
-                focusNode: _textFocusNode,
-                maxLines: null,
-                minLines: 6,
-                enabled: !_isSaving,
-                inputFormatters: [EmojiPresentationFormatter()],
-                decoration: InputDecoration(
+              if (_canShowPostBackground &&
+                  findPostBackgroundPreset(_postBackground) != null)
+                PostBackgroundComposerCanvas(
+                  preset: findPostBackgroundPreset(_postBackground)!,
+                  controller: _textController,
+                  focusNode: _textFocusNode,
+                  enabled: !_isSaving,
                   hintText: 'What’s on your mind?',
-                  hintStyle: TextStyle(color: subtitleColor),
-                  border: InputBorder.none,
+                  inputFormatters: [EmojiPresentationFormatter()],
+                )
+              else
+                TextField(
+                  controller: _textController,
+                  focusNode: _textFocusNode,
+                  maxLines: null,
+                  minLines: 6,
+                  enabled: !_isSaving,
+                  inputFormatters: [EmojiPresentationFormatter()],
+                  decoration: InputDecoration(
+                    hintText: 'What’s on your mind?',
+                    hintStyle: TextStyle(color: subtitleColor),
+                    border: InputBorder.none,
+                  ),
+                  style: TextStyle(
+                    color: titleColor,
+                    fontSize: 16,
+                    height: 1.4,
+                  ),
                 ),
-                style: TextStyle(
-                  color: titleColor,
-                  fontSize: 16,
-                  height: 1.4,
+              if (_canShowPostBackground) ...[
+                const SizedBox(height: 10),
+                PostBackgroundSwatchRow(
+                  selectedId: _postBackground,
+                  enabled: !_isSaving,
+                  padding: EdgeInsets.zero,
+                  onSelected: (id) {
+                    setState(() {
+                      _postBackground = id;
+                      _inlineError = null;
+                    });
+                  },
                 ),
-              ),
+              ],
               MentionAutocomplete(
                 controller: _textController,
                 focusNode: _textFocusNode,
@@ -682,6 +733,9 @@ class _EditPostScreenState extends State<EditPostScreen> {
                       : () {
                           setState(() {
                             _removeMedia = !_removeMedia;
+                            if (_willHaveMedia) {
+                              _postBackground = null;
+                            }
                             _inlineError = null;
                           });
                         },
