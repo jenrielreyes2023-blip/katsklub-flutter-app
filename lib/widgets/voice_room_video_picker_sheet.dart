@@ -114,13 +114,16 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   bool _xtreamLoading = false;
   String? _xtreamError;
 
+  bool get _canUseAdvancedStreams => widget.controller.isRoomAdminOrOwner;
+
   @override
   void initState() {
     super.initState();
+    final tabCount = _canUseAdvancedStreams ? 4 : 2;
     _tabController = TabController(
-      length: 4,
+      length: tabCount,
       vsync: this,
-      initialIndex: _memLastTabIndex.clamp(0, 3),
+      initialIndex: _memLastTabIndex.clamp(0, tabCount - 1),
     );
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) {
@@ -128,32 +131,34 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
       }
     });
 
-    // Restore in-memory channel list immediately (0ms) when reopening the sheet
-    if (_memChannels.isNotEmpty) {
-      _channels = _memChannels;
-      _groups = _memGroups;
-      _selectedGroup = _memSelectedGroup;
-      _activeM3uUrl = _memActiveUrl;
-      _skippedDrmCount = _memSkippedDrmCount;
-      if (_memActiveUrl.isNotEmpty) {
-        _m3uUrlController.text = _memActiveUrl;
+    if (_canUseAdvancedStreams) {
+      // Restore in-memory channel list immediately (0ms) when reopening the sheet
+      if (_memChannels.isNotEmpty) {
+        _channels = _memChannels;
+        _groups = _memGroups;
+        _selectedGroup = _memSelectedGroup;
+        _activeM3uUrl = _memActiveUrl;
+        _skippedDrmCount = _memSkippedDrmCount;
+        if (_memActiveUrl.isNotEmpty) {
+          _m3uUrlController.text = _memActiveUrl;
+        }
       }
-    }
 
-    if (_memXtreamChannels.isNotEmpty) {
-      _xtreamChannels = _memXtreamChannels;
-      _xtreamGroups = _memXtreamGroups;
-      _xtreamSelectedGroup = _memXtreamSelectedGroup;
-      _xtreamIsVod = _memXtreamIsVod;
-      _xtreamDirectMode = _memXtreamDirectMode;
-      _xtreamMaxConnections = _memXtreamMaxConnections;
-      _xtreamActiveCons = _memXtreamActiveCons;
-      _xtreamHostLabel = _memXtreamHostLabel;
-      _xtreamShowForm = false;
-    }
+      if (_memXtreamChannels.isNotEmpty) {
+        _xtreamChannels = _memXtreamChannels;
+        _xtreamGroups = _memXtreamGroups;
+        _xtreamSelectedGroup = _memXtreamSelectedGroup;
+        _xtreamIsVod = _memXtreamIsVod;
+        _xtreamDirectMode = _memXtreamDirectMode;
+        _xtreamMaxConnections = _memXtreamMaxConnections;
+        _xtreamActiveCons = _memXtreamActiveCons;
+        _xtreamHostLabel = _memXtreamHostLabel;
+        _xtreamShowForm = false;
+      }
 
-    _loadRecentAndSavedM3u();
-    _loadSavedXtream();
+      _loadRecentAndSavedM3u();
+      _loadSavedXtream();
+    }
     _searchYouTube('OPM live acoustic');
   }
 
@@ -902,7 +907,8 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
                   ),
                 ),
                 const Spacer(),
-                if (widget.controller.videoState.isActive)
+                if (widget.controller.videoState.isActive &&
+                    widget.controller.canControlCurrentVideo)
                   GestureDetector(
                     onTap: () {
                       widget.controller.stopRoomVideo();
@@ -936,27 +942,42 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
             unselectedLabelColor: Colors.white54,
             labelStyle: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w700),
             labelPadding: EdgeInsets.symmetric(horizontal: 6.w),
-            tabs: const [
-              Tab(text: 'YouTube'),
-              Tab(text: 'Anime'),
-              Tab(text: 'M3U / HLS'),
-              Tab(text: 'Xtream API'),
-            ],
+            tabs: _canUseAdvancedStreams
+                ? const [
+                    Tab(text: 'YouTube'),
+                    Tab(text: 'Anime'),
+                    Tab(text: 'M3U / HLS'),
+                    Tab(text: 'Xtream API'),
+                  ]
+                : const [
+                    Tab(text: 'YouTube'),
+                    Tab(text: 'Anime'),
+                  ],
           ),
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: [
-                _buildYouTubeTab(),
-                VoiceRoomAnimeTab(
-                  controller: widget.controller,
-                  onVideoStarted: () {
-                    if (mounted) Navigator.of(context).pop();
-                  },
-                ),
-                _buildM3uTab(),
-                _buildXtreamTab(),
-              ],
+              children: _canUseAdvancedStreams
+                  ? [
+                      _buildYouTubeTab(),
+                      VoiceRoomAnimeTab(
+                        controller: widget.controller,
+                        onVideoStarted: () {
+                          if (mounted) Navigator.of(context).pop();
+                        },
+                      ),
+                      _buildM3uTab(),
+                      _buildXtreamTab(),
+                    ]
+                  : [
+                      _buildYouTubeTab(),
+                      VoiceRoomAnimeTab(
+                        controller: widget.controller,
+                        onVideoStarted: () {
+                          if (mounted) Navigator.of(context).pop();
+                        },
+                      ),
+                    ],
             ),
           ),
         ],

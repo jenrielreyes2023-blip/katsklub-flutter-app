@@ -39,7 +39,8 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
   Timer? _hideControlsTimer;
 
   VoiceRoomVideoState get _videoState => widget.controller.videoState;
-  bool get _canControl => widget.controller.isRoomAdminOrOwner;
+  bool get _canControl => widget.controller.canControlCurrentVideo;
+  bool get _canOpenPicker => widget.controller.canStartOrSwitchRoomVideo;
 
   @override
   void initState() {
@@ -237,16 +238,16 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
             ),
             SizedBox(height: 3.h),
             Text(
-              _canControl
+              widget.controller.isRoomAdminOrOwner
                   ? 'Play YouTube, Anime, M3U playlists, or HLS live streams together'
-                  : 'Waiting for the room owner or admin to start a video...',
+                  : 'Play YouTube videos or Anime episodes together',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white.withValues(alpha: 0.6),
                 fontSize: 10.sp,
               ),
             ),
-            if (_canControl) ...[
+            if (_canOpenPicker) ...[
               SizedBox(height: 11.h),
               GestureDetector(
                 onTap: () {
@@ -267,7 +268,9 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                       Icon(Icons.play_arrow_rounded, color: Colors.white, size: 15.r),
                       SizedBox(width: 4.w),
                       Text(
-                        'Play Video / Stream',
+                        widget.controller.isRoomAdminOrOwner
+                            ? 'Play Video / Stream'
+                            : 'Play YouTube / Anime',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 11.sp,
@@ -292,44 +295,47 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
         fit: StackFit.expand,
         children: [
           WebViewWidget(controller: web),
-          if (_canControl)
+          if (_canOpenPicker || _canControl)
             Positioned(
               top: 6.h,
               right: 8.w,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  GestureDetector(
-                    onTap: widget.onOpenPicker,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(10.r),
-                      ),
-                      child: Text(
-                        'Change',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 9.sp,
-                          fontWeight: FontWeight.w700,
+                  if (_canOpenPicker)
+                    GestureDetector(
+                      onTap: widget.onOpenPicker,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                        child: Text(
+                          'Change',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 9.sp,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 5.w),
-                  GestureDetector(
-                    onTap: widget.controller.stopRoomVideo,
-                    child: Container(
-                      width: 24.r,
-                      height: 24.r,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        shape: BoxShape.circle,
+                  if (_canControl) ...[
+                    SizedBox(width: 5.w),
+                    GestureDetector(
+                      onTap: widget.controller.stopRoomVideo,
+                      child: Container(
+                        width: 24.r,
+                        height: 24.r,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.close_rounded, color: Colors.white, size: 14.r),
                       ),
-                      child: Icon(Icons.close_rounded, color: Colors.white, size: 14.r),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -471,7 +477,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                   ),
                 ),
               ),
-              if (_canControl) ...[
+              if (_canOpenPicker) ...[
                 SizedBox(width: 8.w),
                 GestureDetector(
                   onTap: widget.onOpenPicker,
@@ -565,7 +571,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                     ),
                   ),
                 ),
-                if (_canControl) ...[
+                if (_canOpenPicker) ...[
                   SizedBox(width: 6.w),
                   GestureDetector(
                     onTap: () {
@@ -595,6 +601,8 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                       ),
                     ),
                   ),
+                ],
+                if (_canControl) ...[
                   SizedBox(width: 5.w),
                   GestureDetector(
                     onTap: () {
@@ -935,7 +943,7 @@ class _VoiceRoomVideoFullscreenPageState
                       ],
                     ),
                   ),
-                if (_showOverlay && widget.controller.isRoomAdminOrOwner)
+                if (_showOverlay && widget.controller.canControlCurrentVideo)
                   Center(
                     child: IconButton(
                       iconSize: 54,

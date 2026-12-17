@@ -16,6 +16,7 @@ class VoiceRoomVideoState {
   final Map<String, String> headers;
   final int? startedByUserId;
   final String startedByName;
+  final bool startedByStaff;
 
   const VoiceRoomVideoState({
     this.isActive = false,
@@ -35,6 +36,7 @@ class VoiceRoomVideoState {
     this.headers = const {},
     this.startedByUserId,
     this.startedByName = '',
+    this.startedByStaff = false,
   });
 
   static const VoiceRoomVideoState empty = VoiceRoomVideoState();
@@ -99,6 +101,7 @@ class VoiceRoomVideoState {
       headers: parsedHeaders,
       startedByUserId: (json['startedByUserId'] as num?)?.toInt(),
       startedByName: (json['startedByName'] ?? '').toString(),
+      startedByStaff: json['startedByStaff'] == true,
     );
   }
 }

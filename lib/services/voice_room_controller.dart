@@ -3600,7 +3600,27 @@ class VoiceRoomController extends ChangeNotifier {
     });
   }
 
-  /// Starts or switches the shared Video Mode stream (Owner & Room Admins only).
+  /// True if the current user can open the video picker and start/switch a stream.
+  /// Host & Room Admins can always start/override any source (YT, Anime, M3U, Xtream).
+  /// Normal users can start/switch YouTube & Anime whenever a Host/Admin isn't hosting.
+  bool get canStartOrSwitchRoomVideo {
+    if (isRoomAdminOrOwner) return true;
+    return !_videoState.isActive || !_videoState.startedByStaff;
+  }
+
+  /// True if the current user can pause, resume, seek, or stop the active video.
+  /// Host & Room Admins can control any active video; normal users can control
+  /// their own active YouTube/Anime video.
+  bool get canControlCurrentVideo {
+    if (isRoomAdminOrOwner) return true;
+    if (!_videoState.isActive || _videoState.startedByStaff) return false;
+    final uid = int.tryParse(currentUser?.id?.toString() ?? '');
+    return uid != null && _videoState.startedByUserId == uid;
+  }
+
+  /// Starts or switches the shared Video Mode stream.
+  /// - Owner & Room Admins: YouTube, Anime, M3U / HLS, Xtream API
+  /// - Normal users: YouTube & Anime only (when no Host/Admin video is active)
   void playRoomVideo({
     required String sourceType,
     String url = '',
@@ -3615,7 +3635,11 @@ class VoiceRoomController extends ChangeNotifier {
     Map<String, String> headers = const {},
     bool allowDirect = false,
   }) {
-    if (!isRoomAdminOrOwner || _currentRoom == null) return;
+    if (_currentRoom == null) return;
+    if (!isRoomAdminOrOwner) {
+      if (sourceType != 'youtube' && sourceType != 'anime') return;
+      if (!canStartOrSwitchRoomVideo) return;
+    }
     final socket = FeedService.getSocket();
     if (socket == null || !socket.connected) return;
     socket.emit('voice_room:video_play', {
@@ -3636,7 +3660,7 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   void pauseRoomVideo(int positionMs) {
-    if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive) return;
+    if (!canControlCurrentVideo || _currentRoom == null || !_videoState.isActive) return;
     FeedService.getSocket()?.emit('voice_room:video_pause', {
       'roomId': _currentRoom!.id,
       'positionMs': positionMs,
@@ -3644,7 +3668,7 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   void resumeRoomVideo(int positionMs) {
-    if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive) return;
+    if (!canControlCurrentVideo || _currentRoom == null || !_videoState.isActive) return;
     FeedService.getSocket()?.emit('voice_room:video_resume', {
       'roomId': _currentRoom!.id,
       'positionMs': positionMs,
@@ -3652,7 +3676,7 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   void seekRoomVideo(int positionMs) {
-    if (!isRoomAdminOrOwner || _currentRoom == null || !_videoState.isActive || _videoState.isLive) return;
+    if (!canControlCurrentVideo || _currentRoom == null || !_videoState.isActive || _videoState.isLive) return;
     FeedService.getSocket()?.emit('voice_room:video_seek', {
       'roomId': _currentRoom!.id,
       'positionMs': positionMs,
@@ -3660,7 +3684,7 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   void stopRoomVideo() {
-    if (!isRoomAdminOrOwner || _currentRoom == null) return;
+    if (!canControlCurrentVideo || _currentRoom == null) return;
     FeedService.getSocket()?.emit('voice_room:video_stop', {
       'roomId': _currentRoom!.id,
     });
