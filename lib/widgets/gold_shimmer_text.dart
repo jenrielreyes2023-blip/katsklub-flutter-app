@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../utils/motion_prefs.dart';
+import '../utils/shimmer_clock.dart';
 
 class GoldShimmerText extends StatefulWidget {
   const GoldShimmerText({
@@ -22,38 +23,32 @@ class GoldShimmerText extends StatefulWidget {
   State<GoldShimmerText> createState() => _GoldShimmerTextState();
 }
 
-class _GoldShimmerTextState extends State<GoldShimmerText>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
+class _GoldShimmerTextState extends State<GoldShimmerText> {
   bool _reduceMotion = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2500),
-    );
-  }
+  bool _subscribed = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nextReduce = shouldReduceMotion(context);
+    final shouldAnimate = TickerMode.valuesOf(context).enabled && !nextReduce;
     _reduceMotion = nextReduce;
-    if (_reduceMotion) {
-      if (_controller.isAnimating) {
-        _controller.stop();
-      }
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
+
+    if (shouldAnimate && !_subscribed) {
+      _subscribed = true;
+      SharedShimmerClock.gold.retain();
+    } else if (!shouldAnimate && _subscribed) {
+      _subscribed = false;
+      SharedShimmerClock.gold.release();
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    if (_subscribed) {
+      _subscribed = false;
+      SharedShimmerClock.gold.release();
+    }
     super.dispose();
   }
 
@@ -89,9 +84,11 @@ class _GoldShimmerTextState extends State<GoldShimmerText>
       );
     }
 
+    final clock = SharedShimmerClock.gold;
+
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: _controller,
+        animation: clock,
         child: textWidget,
         builder: (context, child) {
           return ShaderMask(
@@ -108,7 +105,7 @@ class _GoldShimmerTextState extends State<GoldShimmerText>
                   Color(0xFFD4AF37), // Metallic Gold
                 ],
                 stops: const [0.0, 0.35, 0.5, 0.65, 1.0],
-                transform: _SlantedGradientTransform(_controller.value),
+                transform: _SlantedGradientTransform(clock.value),
               ).createShader(bounds);
             },
             child: child,

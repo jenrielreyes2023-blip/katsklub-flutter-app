@@ -449,23 +449,31 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
         widget.framePath.startsWith('https://');
 
     return isRemote
-        ? Lottie.network(
-            widget.framePath,
-            width: widget.frameSize,
-            height: widget.frameSize,
-            fit: BoxFit.contain,
-            controller: _controller,
-            onLoaded: _onLoaded,
-            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+        ? RepaintBoundary(
+            child: Lottie.network(
+              widget.framePath,
+              width: widget.frameSize,
+              height: widget.frameSize,
+              fit: BoxFit.contain,
+              controller: _controller,
+              frameRate: const FrameRate(30),
+              renderCache: RenderCache.raster,
+              onLoaded: _onLoaded,
+              errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+            ),
           )
-        : Lottie.asset(
-            widget.framePath,
-            width: widget.frameSize,
-            height: widget.frameSize,
-            fit: BoxFit.contain,
-            controller: _controller,
-            onLoaded: _onLoaded,
-            errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+        : RepaintBoundary(
+            child: Lottie.asset(
+              widget.framePath,
+              width: widget.frameSize,
+              height: widget.frameSize,
+              fit: BoxFit.contain,
+              controller: _controller,
+              frameRate: const FrameRate(30),
+              renderCache: RenderCache.raster,
+              onLoaded: _onLoaded,
+              errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+            ),
           );
   }
 }

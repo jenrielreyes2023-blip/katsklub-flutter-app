@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:katsklub_flutter/utils/motion_prefs.dart';
+import 'package:katsklub_flutter/utils/shimmer_clock.dart';
 import 'package:katsklub_flutter/widgets/gold_shimmer_text.dart';
 import 'package:katsklub_flutter/widgets/marquee_text.dart';
 import 'package:katsklub_flutter/widgets/profile_effect_widget.dart';
@@ -83,5 +84,41 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(Image), findsNothing);
+    expect(SharedShimmerClock.gold.refCount, 0);
+    expect(SharedShimmerClock.gold.isTicking, isFalse);
+    expect(SharedShimmerClock.rainbow.refCount, 0);
+    expect(SharedShimmerClock.rainbow.isTicking, isFalse);
+  });
+
+  testWidgets('Gold and rainbow shimmer texts share ref-counted clocks cleanly',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              GoldShimmerText(text: 'Gold 1', style: TextStyle(fontSize: 16)),
+              GoldShimmerText(text: 'Gold 2', style: TextStyle(fontSize: 16)),
+              RainbowShimmerText(
+                text: 'Rainbow 1',
+                style: TextStyle(fontSize: 16),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(SharedShimmerClock.gold.refCount, 2);
+    expect(SharedShimmerClock.gold.isTicking, isTrue);
+    expect(SharedShimmerClock.rainbow.refCount, 1);
+    expect(SharedShimmerClock.rainbow.isTicking, isTrue);
+
+    // Unmount everything — both shared clocks must stop cleanly (refCount == 0).
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(SharedShimmerClock.gold.refCount, 0);
+    expect(SharedShimmerClock.gold.isTicking, isFalse);
+    expect(SharedShimmerClock.rainbow.refCount, 0);
+    expect(SharedShimmerClock.rainbow.isTicking, isFalse);
   });
 }

@@ -12,6 +12,7 @@ import '../../services/dynamic_bubble_skin_store.dart';
 import '../../services/emoji_effect_service.dart';
 import '../../services/feed_service.dart';
 import '../../utils/emoji_presentation.dart';
+import '../../utils/motion_prefs.dart';
 import '../../widgets/animated_emoji_bubble.dart';
 import '../../widgets/cyberpunk_bubble.dart';
 import '../../widgets/user_avatar_with_frame.dart';
@@ -1022,7 +1023,7 @@ class _MessageImageTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dpr = MediaQuery.of(context).devicePixelRatio;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     final cacheW = (width * dpr).toInt();
 
     return Material(
@@ -1076,6 +1077,7 @@ class _ImageTileSkeleton extends StatefulWidget {
 class _ImageTileSkeletonState extends State<_ImageTileSkeleton>
     with SingleTickerProviderStateMixin {
   late AnimationController _animController;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
@@ -1083,7 +1085,21 @@ class _ImageTileSkeletonState extends State<_ImageTileSkeleton>
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1000),
-    )..repeat(reverse: true);
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = shouldReduceMotion(context);
+    _reduceMotion = nextReduce;
+    if (_reduceMotion) {
+      if (_animController.isAnimating) {
+        _animController.stop();
+      }
+    } else if (!_animController.isAnimating) {
+      _animController.repeat(reverse: true);
+    }
   }
 
   @override
@@ -1097,9 +1113,29 @@ class _ImageTileSkeletonState extends State<_ImageTileSkeleton>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final baseColor = isDark ? const Color(0xFF2A2B3D) : const Color(0xFFE2E8F0);
     final highlightColor = isDark ? const Color(0xFF383A52) : const Color(0xFFF1F5F9);
+    final placeholderIcon = Center(
+      child: Icon(
+        Icons.image_outlined,
+        color: isDark ? const Color(0xFF4B4D68) : const Color(0xFFCBD5E1),
+        size: 28,
+      ),
+    );
+
+    if (_reduceMotion) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: baseColor,
+          borderRadius: BorderRadius.circular(widget.borderRadius),
+        ),
+        child: placeholderIcon,
+      );
+    }
 
     return AnimatedBuilder(
       animation: _animController,
+      child: placeholderIcon,
       builder: (context, child) {
         final color = Color.lerp(baseColor, highlightColor, _animController.value);
         return Container(
@@ -1109,13 +1145,7 @@ class _ImageTileSkeletonState extends State<_ImageTileSkeleton>
             color: color,
             borderRadius: BorderRadius.circular(widget.borderRadius),
           ),
-          child: Center(
-            child: Icon(
-              Icons.image_outlined,
-              color: isDark ? const Color(0xFF4B4D68) : const Color(0xFFCBD5E1),
-              size: 28,
-            ),
-          ),
+          child: child,
         );
       },
     );
@@ -1305,15 +1335,14 @@ class _TypingRowState extends State<TypingRow>
                       .clamp(0.35, 1.0);
                   return Padding(
                     padding: EdgeInsets.only(right: i < 2 ? 4 : 0),
-                    child: Opacity(
-                      opacity: opacity.toDouble(),
-                      child: Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF9CA3AF),
-                          shape: BoxShape.circle,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF9CA3AF).withValues(
+                          alpha: opacity.toDouble(),
                         ),
+                        shape: BoxShape.circle,
                       ),
                     ),
                   );
@@ -1524,16 +1553,15 @@ class _SwipeToReplyState extends State<SwipeToReply>
                 child: IgnorePointer(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: Opacity(
-                      opacity: progress,
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          left: (dx / 2).clamp(0.0, 32.0),
-                        ),
-                        child: const Icon(
-                          Icons.reply_rounded,
-                          size: 20,
-                          color: Color(0xFF6B7280),
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: (dx / 2).clamp(0.0, 32.0),
+                      ),
+                      child: Icon(
+                        Icons.reply_rounded,
+                        size: 20,
+                        color: const Color(0xFF6B7280).withValues(
+                          alpha: progress,
                         ),
                       ),
                     ),

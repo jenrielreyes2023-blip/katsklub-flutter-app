@@ -11,6 +11,7 @@ import '../models/story.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
+import '../utils/motion_prefs.dart';
 import '../widgets/comments_modal.dart';
 import '../widgets/kats_top_bar.dart';
 import '../widgets/loading_skeletons.dart';
@@ -619,7 +620,7 @@ class _HomeScreenState extends State<HomeScreen>
               child: CustomScrollView(
                 controller: _scrollController,
                 key: const PageStorageKey<String>('home-post-list'),
-                cacheExtent: 500,
+                cacheExtent: 1000,
                 physics: const FeedMomentumScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
@@ -812,7 +813,9 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
           ),
-          if (headerBgImageUrl != null && remoteTheme.ambientEffect != 'none')
+          if (headerBgImageUrl != null &&
+              remoteTheme.ambientEffect != 'none' &&
+              !shouldReduceMotion(context))
             Positioned(
               top: 0,
               left: 0,
@@ -2261,7 +2264,7 @@ class _SuggestionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mediaWidth = MediaQuery.of(context).size.width;
+    final mediaWidth = MediaQuery.sizeOf(context).width;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     // Aim for ~2 cards visible on first screen with a peek of the third.
     // Rail has 12px horizontal padding + 10px gap between cards.

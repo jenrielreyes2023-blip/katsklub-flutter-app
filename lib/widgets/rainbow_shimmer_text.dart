@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../utils/motion_prefs.dart';
+import '../utils/shimmer_clock.dart';
 
 class RainbowShimmerText extends StatefulWidget {
   const RainbowShimmerText({
@@ -22,38 +23,32 @@ class RainbowShimmerText extends StatefulWidget {
   State<RainbowShimmerText> createState() => _RainbowShimmerTextState();
 }
 
-class _RainbowShimmerTextState extends State<RainbowShimmerText>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
+class _RainbowShimmerTextState extends State<RainbowShimmerText> {
   bool _reduceMotion = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 3000), // Slower, smoother rainbow shift
-    );
-  }
+  bool _subscribed = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nextReduce = shouldReduceMotion(context);
+    final shouldAnimate = TickerMode.valuesOf(context).enabled && !nextReduce;
     _reduceMotion = nextReduce;
-    if (_reduceMotion) {
-      if (_controller.isAnimating) {
-        _controller.stop();
-      }
-    } else if (!_controller.isAnimating) {
-      _controller.repeat();
+
+    if (shouldAnimate && !_subscribed) {
+      _subscribed = true;
+      SharedShimmerClock.rainbow.retain();
+    } else if (!shouldAnimate && _subscribed) {
+      _subscribed = false;
+      SharedShimmerClock.rainbow.release();
     }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    if (_subscribed) {
+      _subscribed = false;
+      SharedShimmerClock.rainbow.release();
+    }
     super.dispose();
   }
 
@@ -91,9 +86,11 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText>
       );
     }
 
+    final clock = SharedShimmerClock.rainbow;
+
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: _controller,
+        animation: clock,
         child: textWidget,
         builder: (context, child) {
           return ShaderMask(
@@ -112,7 +109,7 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText>
                   Color(0xFFFF2A2A), // Seamless loop back to Red
                 ],
                 stops: const [0.0, 0.16, 0.33, 0.5, 0.66, 0.83, 1.0],
-                transform: _SlantedGradientTransform(_controller.value),
+                transform: _SlantedGradientTransform(clock.value),
               ).createShader(bounds);
             },
             child: child,
