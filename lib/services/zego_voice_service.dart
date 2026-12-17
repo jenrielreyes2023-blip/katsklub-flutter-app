@@ -47,6 +47,8 @@ class ZegoVoiceService {
   String? _myStreamId;
   bool _isPublishing = false;
   bool _isMuted = false;
+  bool _isSpeakerMuted = false;
+  final Set<String> _remoteStreamIds = <String>{};
   ZegoMediaPlayer? _mediaPlayer;
   int _mediaPlayerTotalDurationMs = 0;
   int _pendingSeekPositionMs = 0;
@@ -196,13 +198,52 @@ class ZegoVoiceService {
           (String roomID, ZegoUpdateType updateType, List<ZegoStream> streamList,
               Map<String, dynamic> extendedData) {
         for (final stream in streamList) {
+          if (stream.streamID == _myStreamId) continue;
           if (updateType == ZegoUpdateType.Add) {
-            // Automatically play remote audio stream through HD loudspeaker
-            ZegoExpressEngine.instance.startPlayingStream(stream.streamID);
-            ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
+            _remoteStreamIds.add(stream.streamID);
+            // Automatically play remote audio stream (voice + Aux music) through HD loudspeaker
+            unawaited(() async {
+              try {
+                await ZegoExpressEngine.instance.startPlayingStream(stream.streamID);
+                await ZegoExpressEngine.instance.mutePlayStreamAudio(stream.streamID, false);
+                await ZegoExpressEngine.instance.setPlayVolume(stream.streamID, 100);
+                await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
+                await ZegoExpressEngine.instance.muteSpeaker(_isSpeakerMuted);
+              } catch (e) {
+                debugPrint('[ZegoVoiceService] startPlayingStream(${stream.streamID}) error: $e');
+              }
+            }());
           } else if (updateType == ZegoUpdateType.Delete) {
-            ZegoExpressEngine.instance.stopPlayingStream(stream.streamID);
+            _remoteStreamIds.remove(stream.streamID);
+            unawaited(ZegoExpressEngine.instance.stopPlayingStream(stream.streamID));
           }
+        }
+      };
+
+      ZegoExpressEngine.onRoomStateChanged =
+          (String roomID, ZegoRoomStateChangedReason reason, int errorCode,
+              Map<String, dynamic> extendedData) {
+        debugPrint('[ZegoVoiceService] onRoomStateChanged: room=$roomID reason=$reason errorCode=$errorCode');
+        if (reason == ZegoRoomStateChangedReason.Reconnected && roomID == _currentRoomId) {
+          unawaited(() async {
+            try {
+              await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
+              await ZegoExpressEngine.instance.muteSpeaker(_isSpeakerMuted);
+              if (_isPublishing && _myStreamId != null) {
+                await ZegoExpressEngine.instance.enableCamera(false);
+                await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
+                await ZegoExpressEngine.instance.startPublishingStream(_myStreamId!);
+                await ZegoExpressEngine.instance.muteMicrophone(_isMuted);
+              }
+              for (final sid in List<String>.from(_remoteStreamIds)) {
+                await ZegoExpressEngine.instance.startPlayingStream(sid);
+                await ZegoExpressEngine.instance.mutePlayStreamAudio(sid, false);
+                await ZegoExpressEngine.instance.setPlayVolume(sid, 100);
+              }
+            } catch (e) {
+              debugPrint('[ZegoVoiceService] Reconnect recovery error: $e');
+            }
+          }());
         }
       };
 
@@ -228,12 +269,25 @@ class ZegoVoiceService {
       return false;
     }
 
+    // Already logged into this exact Zego room -> re-assert speaker state cleanly
+    if (_currentRoomId == roomId) {
+      _isSpeakerMuted = initialSpeakerMuted;
+      try {
+        await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
+        await ZegoExpressEngine.instance.muteSpeaker(initialSpeakerMuted);
+      } catch (_) {}
+      return true;
+    }
+
     // Leave existing room if any
     if (_currentRoomId != null && _currentRoomId != roomId) {
       await leaveRoom();
     }
 
     try {
+      _isSpeakerMuted = initialSpeakerMuted;
+      _remoteStreamIds.clear();
+      await ZegoExpressEngine.instance.enableCamera(false);
       await ZegoExpressEngine.instance.muteSpeaker(initialSpeakerMuted);
       final user = ZegoUser(userId, userName);
       final roomConfig = ZegoRoomConfig.defaultConfig()
@@ -245,7 +299,7 @@ class ZegoVoiceService {
         config: roomConfig,
       );
 
-      if (result.errorCode == 0) {
+      if (result.errorCode == 0 || result.errorCode == 1002001) {
         _currentRoomId = roomId;
         // Ensure playback routes to device loudspeaker (not call receiver)
         await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
@@ -254,7 +308,7 @@ class ZegoVoiceService {
         await ZegoExpressEngine.instance.startSoundLevelMonitor(
           config: ZegoSoundLevelConfig(200, false),
         );
-        debugPrint('[ZegoVoiceService] Logged in to room $roomId successfully (speakerMuted: $initialSpeakerMuted)');
+        debugPrint('[ZegoVoiceService] Logged in to room $roomId successfully (code=${result.errorCode}, speakerMuted: $initialSpeakerMuted)');
         return true;
       } else {
         debugPrint('[ZegoVoiceService] loginRoom failed: code ${result.errorCode}');
@@ -284,6 +338,7 @@ class ZegoVoiceService {
 
     try {
       // Re-assert High-Fidelity 192kbps Stereo encoding before stream publishing begins
+      await ZegoExpressEngine.instance.enableCamera(false);
       await ZegoExpressEngine.instance.setAudioConfig(
         ZegoAudioConfig.preset(ZegoAudioConfigPreset.HighQualityStereo),
       );
@@ -293,8 +348,12 @@ class ZegoVoiceService {
       await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
 
       _myStreamId = 'stream_${_currentRoomId}_user_${userId}_seat_$seatIndex';
+      // Ensure publish stream audio channel is ALWAYS unmuted so Aux music reaches listeners
+      // even while the microphone itself is muted via muteMicrophone(true).
+      await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
       await ZegoExpressEngine.instance.muteMicrophone(!micGranted || _isMuted);
       await ZegoExpressEngine.instance.startPublishingStream(_myStreamId!);
+      await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
       await ZegoExpressEngine.instance.muteMicrophone(!micGranted || _isMuted);
       _isPublishing = true;
       if (_isMuted || !micGranted) {
@@ -375,6 +434,8 @@ class ZegoVoiceService {
         _mediaPlayer = null;
       }
       await stopSpeaking();
+      _remoteStreamIds.clear();
+      _isSpeakerMuted = false;
       await ZegoExpressEngine.instance.muteSpeaker(false);
       await ZegoExpressEngine.instance.stopSoundLevelMonitor();
       await ZegoExpressEngine.instance.logoutRoom(roomToLeave);
@@ -441,13 +502,14 @@ class ZegoVoiceService {
         }
       }
 
-      // Diagnostic 2: Verify active RTC stream publishing
+      // Diagnostic 2: Verify active RTC stream publishing BEFORE configuring Aux & loading resource
       debugPrint('[ZegoVoiceService] [DIAGNOSTIC 2] Stream publishing status: isPublishing=$_isPublishing, streamId=$_myStreamId');
       if (!_isPublishing) {
         if (_currentRoomId != null) {
           final streamId = _myStreamId ?? 'stream_${_currentRoomId}_host_stream';
           _myStreamId = streamId;
           debugPrint('[ZegoVoiceService] Auto-starting stream publishing ($streamId) so Aux audio can reach room guests!');
+          await ZegoExpressEngine.instance.enableCamera(false);
           await ZegoExpressEngine.instance.setAudioConfig(
             ZegoAudioConfig.preset(ZegoAudioConfigPreset.HighQualityStereo),
           );
@@ -455,15 +517,31 @@ class ZegoVoiceService {
             ZegoAudioCaptureStereoMode.Always,
           );
           await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
+          await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
+          await ZegoExpressEngine.instance.muteMicrophone(_isMuted);
           await ZegoExpressEngine.instance.startPublishingStream(streamId);
           _isPublishing = true;
         } else {
           debugPrint('[ZegoVoiceService] [DIAGNOSTIC 2] ⚠️ WARNING: Host is NOT currently publishing an RTC stream. enableAux mixes audio into the published stream — remote guests will not hear audio until a stream is published!');
         }
+      } else {
+        // Ensure publish audio channel is NOT muted (only mic may be muted via muteMicrophone)
+        await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
       }
 
       // Halt any active playback before calling loadResource (required by Zego SDK)
       await player.stop();
+
+      // Configure Aux mixing & volumes BEFORE loadResource() per Zego SDK guidelines
+      // (and never mutate setAudioConfig/setAudioCaptureStereoMode while already publishing).
+      final publishVol = (volume * 100).round().clamp(1, 100);
+      final playVol = playLocally ? publishVol : 0;
+      await player.enableRepeat(false);
+      await player.enableAux(true);
+      await player.setPublishVolume(publishVol);
+      await player.setPlayVolume(playVol);
+      await player.muteLocal(!playLocally);
+      await player.setProgressInterval(1000);
 
       // Diagnostic 1: Call loadResource and thoroughly log the return result
       debugPrint('[ZegoVoiceService] [DIAGNOSTIC 1] Calling player.loadResource($loadPath)...');
@@ -479,31 +557,12 @@ class ZegoVoiceService {
       }
       debugPrint('[ZegoVoiceService] [DIAGNOSTIC 1] ✅ loadResource SUCCEEDED (errorCode=0)');
 
-      // Enable Aux so Zego Express Engine mixes media player audio into the host's published RTC stream!
-      // This allows all room guests, audience members, and seated users to hear the music loud and clear!
-      final publishVol = (volume * 100).round().clamp(1, 100);
-      final playVol = playLocally ? publishVol : 0;
-
       debugPrint('[ZegoVoiceService] Configuring audio pipeline before start():');
       debugPrint('[ZegoVoiceService] - Host plays locally (volume: $playVol), Aux ENABLED with publishVolume: $publishVol to room guests');
 
-      // Enforce pristine 192kbps HD Stereo, loudspeaker routing and gentle acoustic filters
-      await ZegoExpressEngine.instance.setAudioConfig(
-        ZegoAudioConfig.preset(ZegoAudioConfigPreset.HighQualityStereo),
-      );
-      await ZegoExpressEngine.instance.setAudioCaptureStereoMode(
-        ZegoAudioCaptureStereoMode.Always,
-      );
       await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
       await ZegoExpressEngine.instance.setAECMode(ZegoAECMode.Soft);
       await ZegoExpressEngine.instance.setANSMode(ZegoANSMode.Soft);
-
-      await player.enableRepeat(false);
-      await player.enableAux(true);
-      await player.setPublishVolume(publishVol);
-      await player.setPlayVolume(playVol);
-      await player.muteLocal(!playLocally);
-      await player.setProgressInterval(1000);
 
       try {
         _mediaPlayerTotalDurationMs = await player.getTotalDuration();
@@ -539,7 +598,8 @@ class ZegoVoiceService {
         }
       }
 
-      // Re-apply aux and volumes after start() because native audio device init can reset routing
+      // Re-apply aux, publish unmute, and volumes after start()
+      await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
       await player.enableAux(true);
       await player.setPublishVolume(publishVol);
       await player.setPlayVolume(playVol);
@@ -672,13 +732,27 @@ class ZegoVoiceService {
     }
   }
 
+  /// Sets speaker mute state and keeps internal Zego state synchronized.
+  Future<void> setSpeakerMuted(bool muted) async {
+    _isSpeakerMuted = muted;
+    try {
+      await ZegoExpressEngine.instance.muteSpeaker(muted);
+      if (!muted) {
+        await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
+      }
+    } catch (e) {
+      debugPrint('[ZegoVoiceService] setSpeakerMuted error: $e');
+    }
+  }
+
   /// Sets publish volume for Aux background music.
   Future<void> setMusicPublishVolume(double volume) async {
     try {
       final publishVol = (volume * 100).round().clamp(0, 100);
+      final playVol = _isSpeakerMuted ? 0 : publishVol;
       await _mediaPlayer?.setPublishVolume(publishVol);
-      await _mediaPlayer?.setPlayVolume(publishVol);
-      debugPrint('[ZegoVoiceService] setMusicPublishVolume: publish=$publishVol, play=$publishVol');
+      await _mediaPlayer?.setPlayVolume(playVol);
+      debugPrint('[ZegoVoiceService] setMusicPublishVolume: publish=$publishVol, play=$playVol');
     } catch (e) {
       debugPrint('[ZegoVoiceService] setMusicPublishVolume error: $e');
     }

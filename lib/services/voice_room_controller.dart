@@ -224,8 +224,8 @@ class VoiceRoomController extends ChangeNotifier {
     _isSpeakerMuted = !_isSpeakerMuted;
     unawaited(_saveSpeakerPreference(_isSpeakerMuted));
     try {
-      await ZegoExpressEngine.instance.muteSpeaker(_isSpeakerMuted);
-      if (isHost) {
+      await ZegoVoiceService().setSpeakerMuted(_isSpeakerMuted);
+      if (isHost || isMusicBroadcaster) {
         await ZegoVoiceService().setMediaPlayerMuteLocal(_isSpeakerMuted);
         if (!_isSpeakerMuted) {
           await ZegoVoiceService().setMusicPublishVolume(_roomMusicVolume);
@@ -1693,6 +1693,33 @@ class VoiceRoomController extends ChangeNotifier {
             audienceCount: liveAudience,
             isHostInRoom: isHost ? true : refreshedRoom.isHostInRoom,
           );
+
+          // Re-sync Zego room if enterRoom started with an empty roomCode fallback ('room_<id>')
+          // while the authoritative server room has a canonical roomCode.
+          final canonicalZegoRoomId = refreshedRoom.roomCode.isNotEmpty
+              ? refreshedRoom.roomCode
+              : 'room_${refreshedRoom.id}';
+          if (ZegoVoiceService().currentRoomId != null &&
+              ZegoVoiceService().currentRoomId != canonicalZegoRoomId &&
+              _currentUser != null) {
+            debugPrint(
+              '[VoiceRoomController] Re-syncing Zego roomId ${ZegoVoiceService().currentRoomId} -> $canonicalZegoRoomId',
+            );
+            await ZegoVoiceService().joinRoom(
+              roomId: canonicalZegoRoomId,
+              userId: _currentUser!.id.toString(),
+              userName: _currentUser!.fullName ?? _currentUser!.username ?? 'User',
+              initialSpeakerMuted: _isSpeakerMuted,
+            );
+            if (_mySeatIndex != null) {
+              await ZegoVoiceService().setMuted(_isMuted);
+              await ZegoVoiceService().startSpeaking(
+                userId: _currentUser!.id.toString(),
+                seatIndex: _mySeatIndex!,
+              );
+              await ZegoVoiceService().setMuted(_isMuted);
+            }
+          }
 
           // Re-sync local seat state
           final myId = _currentUser?.id?.toString();
