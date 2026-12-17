@@ -369,7 +369,7 @@ class MessagesThreadListSliver extends StatelessWidget {
                                     thread.lastMessage!.seenByOther
                                         ? Icons.done_all_rounded
                                         : Icons.check_rounded,
-                                    size: 14.sp,
+                                    size: 13.sp,
                                     color: thread.lastMessage!.seenByOther
                                         ? const Color(0xFF3897F0)
                                         : (isDark
@@ -411,9 +411,10 @@ class MessagesThreadListSliver extends StatelessWidget {
                               color: thread.unreadCount > 0
                                   ? const Color(0xFFFF7A45)
                                   : const Color(0xFF9CA3AF),
-                              fontSize: 11.5.sp,
+                              fontSize: 10.5.sp,
+                              letterSpacing: -0.1,
                               fontWeight: thread.unreadCount > 0
-                                  ? FontWeight.w800
+                                  ? FontWeight.w700
                                   : FontWeight.w500,
                             ),
                           ),
@@ -541,7 +542,8 @@ class _ThreadInVoiceRoomLabelState extends State<_ThreadInVoiceRoomLabel> {
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: labelColor,
-                fontSize: 11.5.sp,
+                fontSize: 11.sp,
+                letterSpacing: -0.1,
                 fontWeight: FontWeight.normal,
                 height: 1.0,
               ),
@@ -1140,11 +1142,13 @@ class _ThreadTypingPreviewState extends State<ThreadTypingPreview>
       children: [
         Text(
           'typing',
-          style: TextStyle(fontFamily: 'SF Pro Rounded',
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
             color: accent,
-            fontSize: 13.sp,
+            fontSize: 11.5.sp,
+            letterSpacing: -0.15,
             fontStyle: FontStyle.italic,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
           ),
         ),
         const SizedBox(width: 4),

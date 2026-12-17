@@ -86,7 +86,8 @@ class KatsText {
         color: Theme.of(c).colorScheme.onSurface,
         fontSize: 13.sp,
         fontWeight: FontWeight.w600,
-        height: 1.33,
+        letterSpacing: -0.2,
+        height: 1.3,
       );
 
   static TextStyle threadPreview(BuildContext c, {bool unread = false}) {
@@ -96,9 +97,10 @@ class KatsText {
       color: unread
           ? (isDark ? Colors.white : const Color(0xFF111827))
           : const Color(0xFF6B7280),
-      fontSize: 12.5.sp,
+      fontSize: 11.5.sp,
       fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
-      height: 1.33,
+      letterSpacing: -0.15,
+      height: 1.3,
     );
   }
 

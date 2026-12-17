@@ -698,8 +698,9 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
                                     : '@${user.username}',
                                 style: TextStyle(
                                   fontFamily: 'SF Pro Rounded',
-                                  fontSize: 15.sp,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5.sp,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.2,
                                   color: primaryTextColor,
                                 ),
                               ),
@@ -708,7 +709,8 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
                                 '@${user.username}',
                                 style: TextStyle(
                                   fontFamily: 'SF Pro Rounded',
-                                  fontSize: 12.5.sp,
+                                  fontSize: 11.5.sp,
+                                  letterSpacing: -0.1,
                                   color: secondaryTextColor,
                                 ),
                               ),
