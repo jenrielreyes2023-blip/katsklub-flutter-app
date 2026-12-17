@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/user.dart';
 import 'push_notification_service.dart';
+import 'tencent_chat_service.dart';
 import 'voice_room_controller.dart';
 
 class AuthResult {
@@ -929,6 +930,13 @@ class AuthService {
       await VoiceRoomController().leaveRoom();
     } catch (e) {
       debugPrint('[AuthService] logout leaveRoom error: $e');
+    }
+
+    // 0b. Logout from Tencent Cloud Chat SDK
+    try {
+      await TencentChatService.instance.logout();
+    } catch (e) {
+      debugPrint('[AuthService] logout TencentChat error: $e');
     }
 
     // 1. Clear any active notifications from the status bar on logout

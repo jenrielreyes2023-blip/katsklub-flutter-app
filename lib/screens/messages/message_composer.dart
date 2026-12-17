@@ -16,6 +16,7 @@ import '../../models/post.dart';
 import '../../services/conversation_theme.dart';
 import '../../services/feed_service.dart';
 import '../../services/message_sound_service.dart';
+import '../../services/tencent_chat_service.dart';
 import '../../utils/emoji_presentation.dart';
 import '../../widgets/inapp_camera_sheet.dart';
 import '../../widgets/smooth_bottom_sheet.dart';
@@ -53,8 +54,6 @@ class MessageComposer extends StatefulWidget {
 }
 
 class _MessageComposerState extends State<MessageComposer> {
-  static const int _maxAttachmentBytes = 20 * 1024 * 1024;
-
   final TextEditingController _controller = TextEditingController();
   final ValueNotifier<bool> _hasTextNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<int> _recordingSecondsNotifier = ValueNotifier<int>(0);
@@ -218,12 +217,18 @@ class _MessageComposerState extends State<MessageComposer> {
     for (final file in result.files) {
       final path = file.path;
       if (path == null || path.isEmpty) continue;
+      final mime = lookupMimeType(path) ?? 'application/octet-stream';
+      final detectedType = mime.startsWith('image/')
+          ? 'image'
+          : (mime.startsWith('video/')
+              ? 'video'
+              : (mime.startsWith('audio/') ? 'audio' : 'file'));
       await _addPendingAttachment(
         path: path,
         name: file.name,
         size: file.size,
-        mime: lookupMimeType(path) ?? 'application/octet-stream',
-        type: 'file',
+        mime: mime,
+        type: detectedType,
       );
     }
   }
@@ -382,8 +387,9 @@ class _MessageComposerState extends State<MessageComposer> {
     required String mime,
     required String type,
   }) async {
-    if (size > _maxAttachmentBytes) {
-      _showComposerMessage('Attachment must be 20MB or smaller.');
+    final maxBytes = TencentChatService.maxBytesForType(type);
+    if (size > maxBytes) {
+      _showComposerMessage(TencentChatService.limitExceededMessage(type));
       return;
     }
     if (!mounted) return;
@@ -470,35 +476,160 @@ class _MessageComposerState extends State<MessageComposer> {
 
     final sentMessages = <DirectMessage>[];
     bool failed = false;
+    String? customError;
     final replyToId = widget.replyTarget?.id;
 
+    final peerUserId = (!thread.isGroup) ? (thread.otherUser.id ?? '').trim() : '';
+    final isBot =
+        (thread.otherUser.username ?? '').trim().toLowerCase() == 'katswipe';
+    final useTencentTransport =
+        TencentChatService.instance.isReady && peerUserId.isNotEmpty && !isBot;
+
     try {
-      if (attachments.isEmpty) {
-        final message = await widget.feedService.sendDirectMessage(
-          thread.id,
-          body,
-          replyToMessageId: replyToId,
-        );
-        if (message != null) {
-          sentMessages.add(message);
+      bool handledByTencent = false;
+
+      if (useTencentTransport) {
+        final bridgeMeta = <String, dynamic>{
+          'threadId': '${thread.id}',
+          if (replyToId != null && replyToId > 0) 'replyToId': '$replyToId',
+        };
+
+        if (attachments.isEmpty) {
+          final res = await TencentChatService.instance.sendTextMessage(
+            receiverUserId: peerUserId,
+            threadId: thread.id,
+            text: body,
+            cloudCustomData: bridgeMeta,
+          );
+          if (res.ok) {
+            handledByTencent = true;
+            DirectMessage? finalMsg = res.mappedMessage;
+            if ((res.tencentMsgId ?? '').isNotEmpty) {
+              final mirrored = await widget.feedService.mirrorTencentMessage(
+                threadId: thread.id,
+                recipientUserId: peerUserId,
+                tencentMsgId: res.tencentMsgId!,
+                body: body,
+                replyToMessageId: replyToId,
+              );
+              if (mirrored != null) finalMsg = mirrored;
+            }
+            if (finalMsg != null) sentMessages.add(finalMsg);
+          }
         } else {
-          failed = true;
+          // Upload each attachment directly through Tencent Cloud Chat SDK (NOT R2)
+          final uploadedAttachments = <Map<String, dynamic>>[];
+          String? firstTencentMsgId;
+          DirectMessage? fallbackMapped;
+          bool allUploadsOk = true;
+
+          for (final att in attachments) {
+            final t = att.type.trim().toLowerCase();
+            TencentSendResult res;
+            if (t == 'image') {
+              res = await TencentChatService.instance.sendImageMessage(
+                receiverUserId: peerUserId,
+                threadId: thread.id,
+                imagePath: att.path,
+                imageName: att.name,
+                cloudCustomData: bridgeMeta,
+              );
+            } else if (t == 'audio' || t == 'voice') {
+              final durMatch = RegExp(r'\((\d+)s\)').firstMatch(att.name);
+              final durSecs = int.tryParse(durMatch?.group(1) ?? '') ?? 1;
+              res = await TencentChatService.instance.sendVoiceMessage(
+                receiverUserId: peerUserId,
+                threadId: thread.id,
+                soundPath: att.path,
+                durationSeconds: durSecs,
+                displayName: att.name,
+                cloudCustomData: bridgeMeta,
+              );
+            } else if (t == 'video') {
+              res = await TencentChatService.instance.sendVideoMessage(
+                receiverUserId: peerUserId,
+                threadId: thread.id,
+                videoPath: att.path,
+                fileName: att.name,
+                cloudCustomData: bridgeMeta,
+              );
+            } else {
+              res = await TencentChatService.instance.sendFileMessage(
+                receiverUserId: peerUserId,
+                threadId: thread.id,
+                filePath: att.path,
+                fileName: att.name,
+                cloudCustomData: bridgeMeta,
+              );
+            }
+
+            if (!res.ok) {
+              allUploadsOk = false;
+              customError = res.error;
+              break;
+            }
+            firstTencentMsgId ??= res.tencentMsgId;
+            fallbackMapped ??= res.mappedMessage;
+            uploadedAttachments.addAll(res.uploadedAttachments);
+          }
+
+          if (allUploadsOk && body.isNotEmpty) {
+            await TencentChatService.instance.sendTextMessage(
+              receiverUserId: peerUserId,
+              threadId: thread.id,
+              text: body,
+              cloudCustomData: bridgeMeta,
+            );
+          }
+
+          if (allUploadsOk) {
+            handledByTencent = true;
+            DirectMessage? finalMsg = fallbackMapped;
+            if ((firstTencentMsgId ?? '').isNotEmpty) {
+              final mirrored = await widget.feedService.mirrorTencentMessage(
+                threadId: thread.id,
+                recipientUserId: peerUserId,
+                tencentMsgId: firstTencentMsgId!,
+                body: body,
+                attachments: uploadedAttachments,
+                replyToMessageId: replyToId,
+              );
+              if (mirrored != null) finalMsg = mirrored;
+            }
+            if (finalMsg != null) sentMessages.add(finalMsg);
+          }
         }
-      } else {
-        final attachmentItems = <Map<String, String>>[];
-        for (final attachment in attachments) {
-          attachmentItems.add(await attachment.toRequestMap());
-        }
-        final message = await widget.feedService.sendDirectMessage(
-          thread.id,
-          body,
-          attachmentItems: attachmentItems,
-          replyToMessageId: replyToId,
-        );
-        if (message != null) {
-          sentMessages.add(message);
+      }
+
+      // Automatic fallback to Socket.IO / REST DM if Tencent is disabled, not logged in, or failed
+      if (!handledByTencent) {
+        if (attachments.isEmpty) {
+          final message = await widget.feedService.sendDirectMessage(
+            thread.id,
+            body,
+            replyToMessageId: replyToId,
+          );
+          if (message != null) {
+            sentMessages.add(message);
+          } else {
+            failed = true;
+          }
         } else {
-          failed = true;
+          final attachmentItems = <Map<String, String>>[];
+          for (final attachment in attachments) {
+            attachmentItems.add(await attachment.toRequestMap());
+          }
+          final message = await widget.feedService.sendDirectMessage(
+            thread.id,
+            body,
+            attachmentItems: attachmentItems,
+            replyToMessageId: replyToId,
+          );
+          if (message != null) {
+            sentMessages.add(message);
+          } else {
+            failed = true;
+          }
         }
       }
     } catch (_) {
@@ -522,9 +653,10 @@ class _MessageComposerState extends State<MessageComposer> {
     }
     if (failed) {
       _showComposerMessage(
-        attachments.isNotEmpty
-            ? 'Unable to send attachment.'
-            : 'Unable to send message.',
+        customError ??
+            (attachments.isNotEmpty
+                ? 'Unable to send attachment.'
+                : 'Unable to send message.'),
       );
     }
   }

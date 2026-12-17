@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:tencent_cloud_chat_sdk/models/v2_tim_conversation.dart';
 
 import '../../config/api_config.dart';
 import '../../models/story.dart';
@@ -14,6 +15,7 @@ import '../../services/dynamic_bubble_skin_store.dart';
 import '../../services/feed_service.dart';
 import '../../services/message_sound_service.dart';
 import '../../services/presence_service.dart';
+import '../../services/tencent_chat_service.dart';
 import 'chat_thread_screen.dart';
 import 'group_management_screens.dart';
 import 'messages_thread_widgets.dart';
@@ -61,6 +63,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
   StreamSubscription<void>? _notesUpdatedSub;
   StreamSubscription<UserBubbleThemeEvent>? _userBubbleThemeSub;
   StreamSubscription<ThreadThemeUpdatedEvent>? _dmThreadThemeSub;
+  StreamSubscription<List<V2TimConversation>>? _tencentConvSub;
 
   final Map<int, Set<String>> _typingByThread = <int, Set<String>>{};
   final Map<String, Timer> _typingExpireTimers = <String, Timer>{};
@@ -83,6 +86,8 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
         FeedService.userBubbleThemeStream.listen(_onUserBubbleThemeUpdated);
     _dmThreadThemeSub =
         FeedService.dmThreadThemeUpdatedStream.listen(_onDmThreadThemeUpdated);
+    _tencentConvSub = TencentChatService.instance.conversationUpdatedStream
+        .listen(_onTencentConversationsUpdated);
 
     _loadCurrentUser();
 
@@ -126,6 +131,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     _notesUpdatedSub?.cancel();
     _userBubbleThemeSub?.cancel();
     _dmThreadThemeSub?.cancel();
+    _tencentConvSub?.cancel();
     _searchController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
@@ -173,6 +179,8 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
         _hasLoadedThreadsOnce = true;
       });
 
+      TencentChatService.instance.registerThreads(threads);
+
       final myId = _currentUser?.id ?? AuthService.currentUserIdSync;
       for (final th in threads) {
         unawaited(
@@ -197,6 +205,19 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
         _isLoadingThreads = false;
         _hasLoadedThreadsOnce = true;
       });
+    }
+  }
+
+  void _onTencentConversationsUpdated(List<V2TimConversation> conversations) {
+    if (!mounted || !widget.isTabActive) return;
+    // Sync thread list if a brand-new Tencent C2C conversation arrives that isn't mapped locally yet
+    for (final conv in conversations) {
+      final peerId = (conv.userID ?? '').trim();
+      if (peerId.isNotEmpty &&
+          TencentChatService.instance.threadIdForPeer(peerId) == null) {
+        unawaited(_loadThreads());
+        break;
+      }
     }
   }
 

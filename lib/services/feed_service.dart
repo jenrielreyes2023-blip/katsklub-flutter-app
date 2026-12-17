@@ -422,6 +422,7 @@ class DirectMessage {
     this.isEdited = false,
     this.editedAt,
     this.metadata,
+    this.externalMsgId,
   });
 
   final int id;
@@ -440,6 +441,7 @@ class DirectMessage {
   final bool isEdited;
   final String? editedAt;
   final Map<String, dynamic>? metadata;
+  final String? externalMsgId;
 
   bool get isRoomInvite =>
       metadata != null && metadata!['type']?.toString() == 'room_invite';
@@ -461,6 +463,7 @@ class DirectMessage {
     bool? isEdited,
     String? editedAt,
     Map<String, dynamic>? metadata,
+    String? externalMsgId,
   }) {
     return DirectMessage(
       id: id ?? this.id,
@@ -479,6 +482,7 @@ class DirectMessage {
       isEdited: isEdited ?? this.isEdited,
       editedAt: editedAt ?? this.editedAt,
       metadata: metadata ?? this.metadata,
+      externalMsgId: externalMsgId ?? this.externalMsgId,
     );
   }
 
@@ -594,6 +598,13 @@ class DirectMessage {
       isEdited: json['isEdited'] == true || json['is_edited'] == true,
       editedAt: json['editedAt']?.toString() ?? json['edited_at']?.toString(),
       metadata: parsedMetadata,
+      externalMsgId: _readStaticString(
+        json['externalMsgId'] ?? json['external_msg_id'],
+      ).isNotEmpty
+          ? _readStaticString(
+              json['externalMsgId'] ?? json['external_msg_id'],
+            )
+          : null,
     );
   }
 }
@@ -813,6 +824,61 @@ class FeedService {
   static final Map<int, int> _unreadByThread = <int, int>{};
   static final Set<int> _pendingReadThreadIds = <int>{};
   static final Map<int, DateTime> _recentlyReadThreadAt = <int, DateTime>{};
+  static final Set<String> _seenExternalDmMsgIds = <String>{};
+
+  static bool markExternalDmSeen(String? externalMsgId) {
+    final clean = (externalMsgId ?? '').trim();
+    if (clean.isEmpty) return true;
+    final added = _seenExternalDmMsgIds.add(clean);
+    if (_seenExternalDmMsgIds.length > 300) {
+      _seenExternalDmMsgIds.remove(_seenExternalDmMsgIds.first);
+    }
+    return added;
+  }
+
+  /// Injects a DM event from an external transport (Tencent Cloud Chat SDK)
+  /// into FeedService's shared dmMessageStream with deduplication.
+  static void emitExternalDirectMessage(DirectMessageEvent event) {
+    final msg = event.message;
+    if (msg.id > 0 && !_seenDmMessageIds.add(msg.id)) {
+      return;
+    }
+    if (_seenDmMessageIds.length > 200) {
+      _seenDmMessageIds.remove(_seenDmMessageIds.first);
+    }
+    if ((msg.externalMsgId ?? '').isNotEmpty &&
+        !markExternalDmSeen(msg.externalMsgId)) {
+      return;
+    }
+
+    final resolvedThreadId =
+        event.threadId > 0 ? event.threadId : msg.conversationId;
+    final isViewingThisThread = isAppInForeground &&
+        activeChatThreadId != null &&
+        activeChatThreadId == resolvedThreadId;
+
+    if (!msg.sentByMe && resolvedThreadId > 0) {
+      if (isViewingThisThread) {
+        _unreadByThread[resolvedThreadId] = 0;
+      } else {
+        _unreadByThread[resolvedThreadId] =
+            (_unreadByThread[resolvedThreadId] ?? 0) + 1;
+      }
+      _recomputeUnreadMessagesTotal();
+    }
+
+    _dmMessageController.add(event);
+
+    if (!msg.sentByMe && isAppInForeground) {
+      if (activeChatThreadId == resolvedThreadId) {
+        MessageSoundService.playIncoming();
+      }
+    }
+  }
+
+  static void emitExternalReadEvent(DirectMessageReadEvent event) {
+    _dmReadController.add(event);
+  }
 
   static void _recomputeUnreadMessagesTotal() {
     int total = 0;
@@ -1141,6 +1207,10 @@ class FeedService {
         ),
       );
       if (message.id > 0 && !_seenDmMessageIds.add(message.id)) {
+        return;
+      }
+      if ((message.externalMsgId ?? '').isNotEmpty &&
+          !markExternalDmSeen(message.externalMsgId)) {
         return;
       }
       if (_seenDmMessageIds.length > 200) {
@@ -3046,6 +3116,45 @@ class FeedService {
       return DirectMessage.fromJson(message);
     }
 
+    return null;
+  }
+
+  /// Mirrors a message already sent via Tencent Cloud Chat SDK into KatsKlub's
+  /// backend DB + Socket.IO + FCM so old-app users receive it seamlessly and
+  /// reactions/history/Dino AI stay unified. Media URLs are Tencent-hosted (not R2).
+  Future<DirectMessage?> mirrorTencentMessage({
+    required int threadId,
+    required String recipientUserId,
+    required String tencentMsgId,
+    required String body,
+    List<Map<String, dynamic>> attachments = const <Map<String, dynamic>>[],
+    int? replyToMessageId,
+    Map<String, dynamic>? metadata,
+  }) async {
+    final payload = <String, dynamic>{
+      'threadId': threadId,
+      'recipientUserId': recipientUserId,
+      'tencentMsgId': tencentMsgId,
+      'body': body,
+      if (attachments.isNotEmpty) 'attachments': attachments,
+      if (replyToMessageId != null && replyToMessageId > 0)
+        'replyToMessageId': replyToMessageId,
+      if (metadata != null && metadata.isNotEmpty) 'metadata': metadata,
+    };
+
+    try {
+      final data = await _authenticatedPost(
+        '/api/tencent-chat/mirror',
+        body: payload,
+      );
+      final message = data['message'];
+      if (data['ok'] == true && message is Map<String, dynamic>) {
+        final parsed = DirectMessage.fromJson(message);
+        if (parsed.id > 0) _seenDmMessageIds.add(parsed.id);
+        markExternalDmSeen(tencentMsgId);
+        return parsed;
+      }
+    } catch (_) {}
     return null;
   }
 

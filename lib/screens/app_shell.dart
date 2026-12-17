@@ -25,6 +25,7 @@ import 'user_profile_screen.dart';
 import 'notifications_screen.dart';
 import 'post_detail_screen.dart';
 import '../services/push_notification_service.dart';
+import '../services/tencent_chat_service.dart';
 import '../services/trtc_call_service.dart';
 import '../services/voice_room_controller.dart';
 import '../widgets/in_app_notification_banner.dart';
@@ -82,6 +83,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _liveNotificationSubscription =
         FeedService.notificationReceivedStream.listen(_showInAppNotificationBanner);
     TRTCCallService().initSocketListeners();
+    unawaited(
+      TencentChatService.instance.loginIfAuthenticated(user: _currentUser),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkDailyRewards();
     });
@@ -117,6 +121,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       });
       FeedService.clearUserFeedCache();
       unawaited(FeedService().loadFollowingCache(forceRefresh: true));
+      unawaited(
+        TencentChatService.instance.loginIfAuthenticated(
+          user: _currentUser,
+          forceRefresh: true,
+        ),
+      );
     }
   }
 
@@ -139,6 +149,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       FeedService.isAppInForeground = true;
       unawaited(FeedService.ensureRealtimeSync());
+      unawaited(
+        TencentChatService.instance.loginIfAuthenticated(user: _currentUser),
+      );
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {

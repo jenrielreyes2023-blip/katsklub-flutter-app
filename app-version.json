@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.22",
-  "latestBuildNumber": 2068,
+  "latestVersion": "1.0.23",
+  "latestBuildNumber": 2069,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New release v1.0.22: Xtream Codes API tab with Live/VOD & Relay/Direct (0 BW) toggle, smoother IPTV Live & VOD playback, animated green equalizer & mini host avatar in lobby cards, balanced room seats, cleaner gift sheet, aligned room tags with 2-step mode switch, and full seat/music cleanup on mode change.",
-  "forceUpdate": true
+  "releaseNotes": "New optional update v1.0.23: Faster, smoother Direct Messages powered by Tencent Cloud Chat (dual-transport compatible with older app versions), modular zero-lag chat screen & composer, upgraded DM media limits (28MB photos/voice, 100MB video/files), and preserved chat history.",
+  "forceUpdate": false
 }

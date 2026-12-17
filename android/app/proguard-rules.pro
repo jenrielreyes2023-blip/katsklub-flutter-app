@@ -11,9 +11,11 @@
 -keep class io.flutter.plugins.** { *; }
 -dontwarn io.flutter.**
 
-# 2. Tencent Cloud TRTC, LiteAV & Live Plugins
+# 2. Tencent Cloud TRTC, LiteAV, IM Chat SDK & Live Plugins
 -keep class com.tencent.** { *; }
 -dontwarn com.tencent.**
+-keep class com.tencent.imsdk.** { *; }
+-dontwarn com.tencent.imsdk.**
 -keep class com.tencent.liteav.** { *; }
 -dontwarn com.tencent.liteav.**
 -keep class com.tencent.trtcplugin.** { *; }

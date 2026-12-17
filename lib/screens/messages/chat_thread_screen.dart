@@ -15,6 +15,7 @@ import '../../services/conversation_theme.dart';
 import '../../services/dynamic_bubble_skin_store.dart';
 import '../../services/feed_service.dart';
 import '../../services/message_sound_service.dart';
+import '../../services/tencent_chat_service.dart';
 import '../../services/trtc_call_service.dart';
 import '../../widgets/smooth_bottom_sheet.dart';
 import '../../widgets/special_name_text.dart';
@@ -72,6 +73,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   String? _chatWallpaperPath;
   double _chatWallpaperDim = 0.35;
 
+  static const String _mediaRetentionNoticeKey =
+      'katsklub_dm_media_7day_notice_seen_v1';
+  bool _showMediaRetentionNotice = false;
+
   final Set<String> _typingUserIds = <String>{};
   final Map<String, Timer> _typingExpireTimers = <String, Timer>{};
 
@@ -111,8 +116,17 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
 
     _loadCurrentUser();
     _loadWallpaperSettings();
+    unawaited(_checkMediaRetentionNotice());
 
     if (widget.initialThread != null) {
+      if (!widget.initialThread!.isGroup &&
+          (widget.initialThread!.otherUser.id ?? '').isNotEmpty) {
+        TencentChatService.instance.registerThreadPeer(
+          widget.initialThread!.id,
+          widget.initialThread!.otherUser.id!,
+          peerUser: widget.initialThread!.otherUser,
+        );
+      }
       _loadThread();
     } else if (widget.initialThreadId != null) {
       _loadThreadById(widget.initialThreadId!);
@@ -342,12 +356,64 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     });
   }
 
+  Future<void> _checkMediaRetentionNotice() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final seen = prefs.getBool(_mediaRetentionNoticeKey) ?? false;
+      if (!seen && mounted) {
+        setState(() => _showMediaRetentionNotice = true);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _dismissMediaRetentionNotice() async {
+    if (mounted) {
+      setState(() => _showMediaRetentionNotice = false);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_mediaRetentionNoticeKey, true);
+    } catch (_) {}
+  }
+
+  Future<void> _mergeTencentHistoryForThread(MessageThread thread) async {
+    if (thread.isGroup || !TencentChatService.instance.isReady) return;
+    final peerId = (thread.otherUser.id ?? '').trim();
+    if (peerId.isEmpty) return;
+
+    TencentChatService.instance.registerThreadPeer(
+      thread.id,
+      peerId,
+      peerUser: thread.otherUser,
+    );
+    unawaited(TencentChatService.instance.markC2CAsRead(peerId));
+
+    final tencentMsgs =
+        await TencentChatService.instance.getC2CHistoryMessages(
+      peerUserId: peerId,
+      threadId: thread.id,
+      peerUser: thread.otherUser,
+      count: 30,
+    );
+    if (!mounted || _thread?.id != thread.id || tencentMsgs.isEmpty) return;
+
+    final merged = TencentChatService.mergeAndDeduplicateMessages(
+      dbMessages: _messages,
+      tencentMessages: tencentMsgs,
+    );
+    if (merged.length != _messages.length) {
+      setState(() {
+        _messages = merged;
+      });
+      _scrollToBottomSoon();
+    }
+  }
+
   void _onDmMessage(DirectMessageEvent event) {
     final t = _thread;
     if (t == null || event.threadId != t.id || !mounted) return;
 
-    final exists = _messages.any((m) => m.id == event.message.id);
-    if (exists) {
+    if (TencentChatService.isDuplicateMessage(_messages, event.message)) {
       if (event.thread != null) {
         setState(() => _thread = event.thread);
       }
@@ -539,6 +605,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         );
         _loadOtherUserProfile(page.thread);
         _ensureThreadSkinsLoaded(page);
+        unawaited(_mergeTencentHistoryForThread(page.thread));
       }
     } catch (_) {
       if (!mounted) return;
@@ -576,6 +643,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         _loadOtherUserProfile(page.thread);
         _loadWallpaperSettings(threadId);
         _ensureThreadSkinsLoaded(page);
+        unawaited(_mergeTencentHistoryForThread(page.thread));
       }
       _scheduleStaleCatchup(threadId);
     } catch (_) {
@@ -1579,13 +1647,13 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
       onMessagesSent: (sentMessages) {
         if (!mounted) return;
         setState(() {
-          final existingIds = _messages.map((m) => m.id).toSet();
-          final toAdd = sentMessages
-              .where((m) => !existingIds.contains(m.id))
-              .toList(growable: false);
-          if (toAdd.isNotEmpty) {
-            _messages = [..._messages, ...toAdd];
+          final next = List<DirectMessage>.from(_messages);
+          for (final m in sentMessages) {
+            if (!TencentChatService.isDuplicateMessage(next, m)) {
+              next.add(m);
+            }
           }
+          _messages = next;
           _replyTarget = null;
           _replyingGhostPost = null;
         });
@@ -2077,14 +2145,93 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
             const SizedBox(width: 4),
           ],
         ),
-        body: _isLoadingThread && !_hasLoadedThreadOnce && _messages.isEmpty
-            ? Column(
-                children: [
-                  const Expanded(child: MessageThreadSkeleton()),
-                  _buildComposer(theme),
-                ],
-              )
-            : _buildMessagesList(theme),
+        body: Column(
+          children: [
+            if (_showMediaRetentionNotice) _buildMediaRetentionNotice(isDark),
+            Expanded(
+              child: _isLoadingThread &&
+                      !_hasLoadedThreadOnce &&
+                      _messages.isEmpty
+                  ? Column(
+                      children: [
+                        const Expanded(child: MessageThreadSkeleton()),
+                        _buildComposer(theme),
+                      ],
+                    )
+                  : _buildMessagesList(theme),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMediaRetentionNotice(bool isDark) {
+    final langCode =
+        (Localizations.maybeLocaleOf(context)?.languageCode ?? 'en')
+            .toLowerCase();
+    final isTagalog = langCode == 'tl' || langCode == 'fil';
+    final noticeText = isTagalog
+        ? 'Ang mga media sa chat (larawan, video, voice, at file) ay naka-store sa Tencent Cloud at mananatili ng 7 araw sa kasalukuyang plan, pagkatapos ay maaaring mag-expire.'
+        : 'Chat media (photos, videos, voice, and files) is stored by Tencent Cloud and kept for 7 days on the current plan, then may expire.';
+    final dismissLabel = isTagalog ? 'Naiintindihan' : 'Got it';
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1F2430) : const Color(0xFFFFF7ED),
+        border: Border(
+          bottom: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : const Color(0xFFFED7AA),
+            width: 1,
+          ),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            size: 16,
+            color: isDark ? const Color(0xFFFDBA74) : const Color(0xFFEA580C),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              noticeText,
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                fontSize: 11.sp,
+                fontWeight: FontWeight.w500,
+                height: 1.3,
+                color:
+                    isDark ? const Color(0xFFE5E7EB) : const Color(0xFF7C2D12),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          TextButton(
+            onPressed: _dismissMediaRetentionNotice,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              dismissLabel,
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                fontSize: 11.5.sp,
+                fontWeight: FontWeight.w700,
+                color:
+                    isDark ? const Color(0xFFFDBA74) : const Color(0xFFEA580C),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
