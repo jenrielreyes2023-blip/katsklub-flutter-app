@@ -27,7 +27,7 @@ The `users` table contains both real human accounts and simulated persona accoun
 * **Default Password**: All personas use `katsklub2026` as their password hash.
 * **Adding New Personas**:
   * Always set `is_persona = TRUE` upon inserting into `users`.
-  * Upload avatars directly to Cloudflare R2 (`https://media.katsklub.top/avatars/...`).
+  * Upload avatars directly to Cloudflare R2 (`https://media.katsklub.co.uk/avatars/...`).
   * Set `role_title = 'Member'` (not 'Persona') for normal community personas.
 
 ### 3. How This Batch Was Created (2026-08-29 — Anime Board 83 personas)
@@ -35,7 +35,7 @@ The `users` table contains both real human accounts and simulated persona accoun
 * **Existing**: 54 personas → **Created 29 new** (ID 60 `yume.aiko` + IDs 61-88 bulk) → **Total 83 personas** (`is_persona=TRUE`)
 * **Direct-to-R2 Flow Used**:
   1. `gallery-dl -g "<board_url>" | sort -u > urls.txt` (29 URLs)
-  2. Per image: `fetch(url)` → RAM `Buffer` → `optimizeImage(buf, true)` (sharp 512x512 cover, WebP 85%, ~25-37KB) → `uploadBuffer(buffer, 'avatars/avatar-<uuid>-<ts>.webp', 'image/webp')` → `https://media.katsklub.top/avatars/...`
+  2. Per image: `fetch(url)` → RAM `Buffer` → `optimizeImage(buf, true)` (sharp 512x512 cover, WebP 85%, ~25-37KB) → `uploadBuffer(buffer, 'avatars/avatar-<uuid>-<ts>.webp', 'image/webp')` → `https://media.katsklub.co.uk/avatars/...`
   3. `password_hash = bcrypt.hash('katsklub2026', 10)` (reused hash for batch)
   4. `INSERT INTO users (username, email, password_hash, full_name, bio, location, avatar_url, is_persona, is_verified, role_title) VALUES ($1,$2,$3,$4,$5,$6,$7, TRUE, false, 'Member')` + `INSERT INTO wallets (user_id, 500.00)`
 * **Bio Diversity (no duplicates)**: taglish quotes, text-style `𝒮ℴ𝒻𝓉`, plain no-emoji, cute, mahaba, maikli, bisaya, ilokano, waray, korean `조용한 하루...`, chinese `喜欢安静...`, hindi `सादगी में...`, japanese `静かな毎日...` + variants — total 29 unique bios
@@ -74,7 +74,7 @@ INSERT INTO posts (
 ) VALUES (
   $1, -- Persona User ID
   $2, -- Styled Caption / Text
-  $3, -- JSON array string of R2 media URLs (e.g. '["https://media.katsklub.top/..."]')
+  $3, -- JSON array string of R2 media URLs (e.g. '["https://media.katsklub.co.uk/..."]')
   $4, -- 'image', 'multi_image', or 'video'
   $5, -- Poster/thumbnail URL (for video reels)
   $6, -- Location
@@ -129,7 +129,7 @@ INSERT INTO stories (
   ```bash
   flutter build apk --release --target-platform android-arm64 --split-per-abi --no-tree-shake-icons
   ```
-* **Auto-Deployment**: Built APK is automatically deployed to `https://katsklub.top/katsklub-latest.apk` (located at `/var/www/katsklub/katsklub-latest.apk`).
+* **Auto-Deployment**: Built APK is automatically deployed to `https://katsklub.co.uk/katsklub-latest.apk` (located at `/var/www/katsklub/katsklub-latest.apk`).
 
 ### 2. Code Analyze — Cloud CI
 * **No local `flutter analyze` required.**
@@ -150,7 +150,7 @@ INSERT INTO stories (
 ## 🛠️ Stack Overview
 * **Backend**: Express.js (`katsklub-backend/src/server.js`) running under PM2 (`pm2 list`).
 * **Database**: PostgreSQL (`katsklub` DB on localhost:5432).
-* **Storage**: Cloudflare R2 S3-compatible bucket (`https://media.katsklub.top`).
+* **Storage**: Cloudflare R2 S3-compatible bucket (`https://media.katsklub.co.uk`).
 * **Frontend**: Flutter Mobile App (`katsklub-flutter-app`).
 
 ---
