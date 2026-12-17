@@ -37,35 +37,35 @@ class ReactionRow extends StatelessWidget {
         children: [
           _ActionIcon(
             icon: post.likedByMe
-                ? CustomIcons.heartFilled(color: likedColor, size: 23)
-                : CustomIcons.heart(color: inactiveColor, size: 23),
+                ? CustomIcons.heartFilled(color: likedColor, size: 20)
+                : CustomIcons.heart(color: inactiveColor, size: 20),
             count: showCounts ? post.likeCount : 0,
             color: inactiveColor,
             onTap: onLike,
           ),
-          const SizedBox(width: 24),
+          const SizedBox(width: 16),
           _ActionIcon(
-            icon: CustomIcons.dm(color: inactiveColor, size: 23),
+            icon: CustomIcons.dm(color: inactiveColor, size: 20),
             count: showCounts ? post.commentCount : 0,
             color: inactiveColor,
             onTap: onComment,
           ),
-          const SizedBox(width: 24),
+          const SizedBox(width: 16),
           Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               CustomIcons.ghost(
                 color: const Color(0xFFFF7A59),
-                size: 20,
+                size: 18,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Text(
                 _getGhostTimeRemainingShort(post.createdAt),
                 style: const TextStyle(
                   color: Color(0xFFFF7A59),
                   fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -75,12 +75,12 @@ class ReactionRow extends StatelessWidget {
     }
 
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         _ActionIcon(
           icon: post.likedByMe
-              ? CustomIcons.heartFilled(color: likedColor, size: 23)
-              : CustomIcons.heart(color: inactiveColor, size: 23),
+              ? CustomIcons.heartFilled(color: likedColor, size: 20)
+              : CustomIcons.heart(color: inactiveColor, size: 20),
           count: showCounts ? post.likeCount : 0,
           color: inactiveColor,
           onTap: () {
@@ -88,9 +88,9 @@ class ReactionRow extends StatelessWidget {
             onLike();
           },
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 16),
         _ActionIcon(
-          icon: CustomIcons.comment(color: inactiveColor, size: 23),
+          icon: CustomIcons.comment(color: inactiveColor, size: 20),
           count: showCounts ? post.commentCount : 0,
           color: inactiveColor,
           onTap: () {
@@ -98,9 +98,9 @@ class ReactionRow extends StatelessWidget {
             onComment();
           },
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 16),
         _ActionIcon(
-          icon: CustomIcons.repost(color: inactiveColor, size: 23),
+          icon: CustomIcons.repost(color: inactiveColor, size: 20),
           count: showCounts ? post.repostCount : 0,
           color: inactiveColor,
           onTap: () {
@@ -108,9 +108,9 @@ class ReactionRow extends StatelessWidget {
             onRepost();
           },
         ),
-        const SizedBox(width: 24),
+        const SizedBox(width: 16),
         _StaticActionIcon(
-          icon: CustomIcons.share(color: inactiveColor, size: 23),
+          icon: CustomIcons.share(color: inactiveColor, size: 20),
           onTap: () {
             HapticFeedback.selectionClick();
             onShare();
@@ -122,7 +122,7 @@ class ReactionRow extends StatelessWidget {
             color: post.bookmarkedByMe
                 ? Theme.of(context).colorScheme.primary
                 : inactiveColor,
-            size: 23,
+            size: 20,
             isFilled: post.bookmarkedByMe,
           ),
           onTap: () {
@@ -164,7 +164,7 @@ class _StaticActionIcon extends StatelessWidget {
       borderRadius: BorderRadius.circular(999.r),
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
+        padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 4.h),
         child: icon,
       ),
     );
@@ -260,13 +260,13 @@ class _ActionIconState extends State<_ActionIcon>
       borderRadius: BorderRadius.circular(999.r),
       onTap: widget.onTap,
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 6.h),
+        padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 4.h),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             iconWidget,
             if (widget.count > 0) ...[
-              SizedBox(width: 5.w),
+              SizedBox(width: 4.w),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
                 transitionBuilder: (child, animation) {
@@ -280,7 +280,7 @@ class _ActionIconState extends State<_ActionIcon>
                   key: ValueKey<int>(widget.count),
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
-                    fontSize: 13.sp,
+                    fontSize: 12.sp,
                     fontWeight: FontWeight.w400,
                     color: effectiveColor,
                   ),

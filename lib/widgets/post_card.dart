@@ -1172,7 +1172,7 @@ class _PostCardState extends State<PostCard> {
     final ghostBorderColor = const Color(0xFFFF7A59);
 
     final cardBody = Padding(
-      padding: EdgeInsets.fromLTRB(0, 2.h, 0, 8.h),
+      padding: EdgeInsets.fromLTRB(0, 10.h, 0, 6.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1242,7 +1242,7 @@ class _PostCardState extends State<PostCard> {
                       ),
                     ),
                     if (displayTitle.isNotEmpty) ...[
-                      SizedBox(height: 12.h),
+                      SizedBox(height: 6.h),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: 16.w),
                         child: Text(
@@ -1251,14 +1251,14 @@ class _PostCardState extends State<PostCard> {
                             fontSize: 16.5.sp,
                             fontWeight: FontWeight.w700,
                             letterSpacing: -0.2,
-                            color: isPostCardDark ? Colors.white : const Color(0xFF1C1E21),
+                            color: isPostCardDark ? const Color(0xFFF7F8FA) : const Color(0xFF1C1E21),
                           ),
                         ),
                       ),
                     ],
                     if (_post.isDiscussion &&
                         _post.discussionAbout.trim().isNotEmpty) ...[
-                      SizedBox(height: 6.h),
+                      SizedBox(height: 4.h),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: 16.w),
                         child: Text(
@@ -1275,7 +1275,7 @@ class _PostCardState extends State<PostCard> {
                       ),
                     ],
                     if (showPostText && _post.cleanText.isNotEmpty) ...[
-                      SizedBox(height: 12.h),
+                      SizedBox(height: 6.h),
                       isGhost
                           ? Padding(
                               padding: EdgeInsets.symmetric(horizontal: 16.w),
@@ -1314,7 +1314,7 @@ class _PostCardState extends State<PostCard> {
                             ),
                     ],
                     if (_post.isPoll) ...[
-                      SizedBox(height: 12.h),
+                      SizedBox(height: 8.h),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: 16.w),
                         child: PostPoll(
@@ -1325,7 +1325,7 @@ class _PostCardState extends State<PostCard> {
                       ),
                     ],
                     if (_post.originalPost != null) ...[
-                      SizedBox(height: 12.h),
+                      SizedBox(height: 8.h),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: 16.w),
                         child: RepostSourcePreview(
@@ -1336,7 +1336,7 @@ class _PostCardState extends State<PostCard> {
                     ],
                     if (_post.resolvedLinkPreview != null &&
                         _post.imageUrls.isEmpty) ...[
-                      SizedBox(height: 12.h),
+                      SizedBox(height: 8.h),
                       if (_post.youtubeVideoId.trim().isNotEmpty)
                         YouTubePreviewCard(
                           preview: _post.resolvedLinkPreview!,
@@ -1362,7 +1362,7 @@ class _PostCardState extends State<PostCard> {
                         ),
                     ],
                     if (_post.imageUrls.isNotEmpty || _post.hasVideo) ...[
-                      SizedBox(height: 12.h),
+                      SizedBox(height: 8.h),
                       SensitiveContentWrapper(
                         isSensitive: _post.isSensitive,
                         child: Column(
@@ -1452,7 +1452,7 @@ class _PostCardState extends State<PostCard> {
                         ),
                       ),
                     ],
-                    SizedBox(height: 12.h),
+                    SizedBox(height: 4.h),
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: 16.w),
                       child: ReactionRow(
@@ -1517,9 +1517,9 @@ class _PostCardState extends State<PostCard> {
                 border: Border(
                   bottom: BorderSide(
                     color: Theme.of(context).brightness == Brightness.dark
-                        ? const Color(0xFF25272B)
-                        : const Color(0xFFD1D5DB),
-                    width: 2.5,
+                        ? const Color(0xFF23252A)
+                        : const Color(0xFFE5E7EB),
+                    width: 0.8,
                   ),
                 ),
               ),
