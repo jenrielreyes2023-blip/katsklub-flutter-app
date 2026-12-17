@@ -48,7 +48,7 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
   static TextStyle get _measureStyle => TextStyle(
         inherit: false,
         fontFamily: 'SF Pro Rounded',
-        fontSize: 13.sp,
+        fontSize: 13.5.sp,
         height: 1.33,
         letterSpacing: -0.2,
         fontWeight: FontWeight.w400,

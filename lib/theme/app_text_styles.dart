@@ -24,7 +24,7 @@ class KatsText {
   /// Post body — Home/Discover/Postpage (Feed + Post detail text)
   /// SF Pro Rounded alternative: Nunito (rounded, even spacing, clear like Facebook Optimistic)
   static TextStyle postBody(BuildContext c) => TextStyle(fontFamily: 'SF Pro Rounded', 
-        fontSize: 13.sp,
+        fontSize: 13.5.sp,
         height: 1.33,
         letterSpacing: -0.2,
         fontWeight: FontWeight.w400,
@@ -34,7 +34,7 @@ class KatsText {
   /// Post author name — Home/Discover/Postpage (parehas na)
   static TextStyle postAuthor(BuildContext c, {String themeKey = ''}) =>
       TextStyle(fontFamily: 'SF Pro Rounded', 
-        fontSize: 13.sp,
+        fontSize: 13.5.sp,
         height: 1.33,
         letterSpacing: -0.2,
         fontWeight: FontWeight.w500,
