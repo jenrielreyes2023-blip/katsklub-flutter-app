@@ -17,14 +17,40 @@ const Set<int> _kEmojiNeedsVs16 = <int>{
   0x2B07, 0x3030, 0x303D, 0x3297, 0x3299,
 };
 
+final RegExp _kEmojiSplitRegex = RegExp(
+  r'(\p{Emoji_Presentation}|\u2764|\u2665)\ufe0f?',
+  unicode: true,
+);
+
+bool _hasNonAsciiEmojiCandidate(String text) {
+  for (int i = 0; i < text.length; i++) {
+    if (text.codeUnitAt(i) >= 0x2000) return true;
+  }
+  return false;
+}
+
 String ensureEmojiPresentation(String text) {
-  if (text.isEmpty) return text;
-  
+  if (text.isEmpty || !_hasNonAsciiEmojiCandidate(text)) return text;
+
   // Convert black card suit heart (\u2665) to standard red heart (\u2764)
-  final replacedText = text.replaceAll('\u2665', '\u2764');
-  
+  final replacedText = text.contains('\u2665')
+      ? text.replaceAll('\u2665', '\u2764')
+      : text;
+
   const vs16 = 0xFE0F;
-  final codes = replacedText.runes.toList();
+  final codes = replacedText.runes.toList(growable: false);
+  bool changed = !identical(replacedText, text);
+  for (int i = 0; i < codes.length; i++) {
+    if (_kEmojiNeedsVs16.contains(codes[i])) {
+      final next = (i + 1 < codes.length) ? codes[i + 1] : -1;
+      if (next != vs16) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (!changed) return text;
+
   final out = StringBuffer();
   for (int i = 0; i < codes.length; i++) {
     final cp = codes[i];
@@ -78,11 +104,16 @@ class EmojiPresentationFormatter extends TextInputFormatter {
 }
 
 List<InlineSpan> splitTextByEmoji(String text, TextStyle style) {
+  if (text.isEmpty) return const <InlineSpan>[];
+  if (!_hasNonAsciiEmojiCandidate(text)) {
+    return <InlineSpan>[TextSpan(text: text, style: style)];
+  }
+
   final spans = <InlineSpan>[];
-  final regex = RegExp(r'(\p{Emoji_Presentation}|\u2764|\u2665)\ufe0f?', unicode: true);
   var lastIndex = 0;
-  
-  for (final match in regex.allMatches(text)) {
+  TextStyle? emojiStyle;
+
+  for (final match in _kEmojiSplitRegex.allMatches(text)) {
     if (match.start > lastIndex) {
       spans.add(
         TextSpan(
@@ -91,24 +122,30 @@ List<InlineSpan> splitTextByEmoji(String text, TextStyle style) {
         ),
       );
     }
-    
+
+    emojiStyle ??= style.copyWith(
+      fontFamily: '',
+      fontFamilyFallback: const [
+        'Apple Color Emoji',
+        'Noto Color Emoji',
+        'Segoe UI Emoji',
+        'EmojiOne Color',
+      ],
+    );
+
     spans.add(
       TextSpan(
         text: match.group(0),
-        style: style.copyWith(
-          fontFamily: '',
-          fontFamilyFallback: const [
-            'Apple Color Emoji',
-            'Noto Color Emoji',
-            'Segoe UI Emoji',
-            'EmojiOne Color',
-          ],
-        ),
+        style: emojiStyle,
       ),
     );
     lastIndex = match.end;
   }
-  
+
+  if (lastIndex == 0) {
+    return <InlineSpan>[TextSpan(text: text, style: style)];
+  }
+
   if (lastIndex < text.length) {
     spans.add(
       TextSpan(
@@ -117,6 +154,6 @@ List<InlineSpan> splitTextByEmoji(String text, TextStyle style) {
       ),
     );
   }
-  
+
   return spans;
 }

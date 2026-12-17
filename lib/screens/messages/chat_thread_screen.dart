@@ -17,6 +17,7 @@ import '../../services/feed_service.dart';
 import '../../services/message_sound_service.dart';
 import '../../services/tencent_chat_service.dart';
 import '../../services/trtc_call_service.dart';
+import '../../widgets/feed_momentum_scroll_physics.dart';
 import '../../widgets/smooth_bottom_sheet.dart';
 import '../../widgets/special_name_text.dart';
 import 'chat_customization_sheets.dart';
@@ -1815,7 +1816,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
       );
     }
 
-    final chatWidget = SfChat(
+    final chatWidget = ScrollConfiguration(
+      behavior: const _FastChatScrollBehavior(),
+      child: SfChat(
       key: ValueKey('sfchat_${t?.id}_${Theme.of(context).brightness}'),
       messages: chatMessages,
       outgoingUser: 'outgoing_me',
@@ -2025,6 +2028,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
       composer: ChatComposer.builder(
         builder: (BuildContext context) => _buildComposer(theme),
       ),
+    ),
     );
 
     if (_chatWallpaperPath != null &&
@@ -2249,6 +2253,47 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+/// High-momentum, low-friction scroll behavior for Chat Room (`SfChat`) so
+/// flinging through chat history glides fast and effortlessly like Telegram/Messenger.
+class _FastChatScrollBehavior extends ScrollBehavior {
+  const _FastChatScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    return const _FastChatScrollPhysics();
+  }
+}
+
+class _FastChatScrollPhysics extends FeedMomentumScrollPhysics {
+  const _FastChatScrollPhysics({super.parent})
+      : super(
+          downwardMaxBallisticVelocity: 16000,
+          upwardMaxBallisticVelocity: 16000,
+          downwardFriction: 0.009,
+          upwardFriction: 0.009,
+          downwardMomentumFactor: 0.92,
+          upwardMomentumFactor: 0.92,
+        );
+
+  static const double _flingVelocityBoost = 1.28;
+
+  @override
+  _FastChatScrollPhysics applyTo(ScrollPhysics? ancestor) {
+    return _FastChatScrollPhysics(parent: buildParent(ancestor));
+  }
+
+  @override
+  Simulation? createBallisticSimulation(
+    ScrollMetrics position,
+    double velocity,
+  ) {
+    return super.createBallisticSimulation(
+      position,
+      velocity * _flingVelocityBoost,
     );
   }
 }

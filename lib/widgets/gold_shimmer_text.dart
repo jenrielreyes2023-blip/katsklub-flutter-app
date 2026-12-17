@@ -41,37 +41,42 @@ class _GoldShimmerTextState extends State<GoldShimmerText>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (bounds) {
-            return LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: const [
-                Color(0xFFD4AF37), // Metallic Gold
-                Color(0xFFFFDF73), // Sparkling Golden Yellow
-                Color(0xFFFFD700), // Pure Gold
-                Color(0xFFFFDF73), // Sparkling Golden Yellow
-                Color(0xFFD4AF37), // Metallic Gold
-              ],
-              stops: const [0.0, 0.35, 0.5, 0.65, 1.0],
-              transform: _SlantedGradientTransform(_controller.value),
-            ).createShader(bounds);
-          },
-          child: Text(
-            widget.text,
-            maxLines: widget.maxLines,
-            overflow: widget.overflow,
-            textAlign: widget.textAlign,
-            style: widget.style.copyWith(
-              color: Colors.white, // Overridden by ShaderMask
-            ),
-          ),
-        );
-      },
+    final textWidget = Text(
+      widget.text,
+      maxLines: widget.maxLines,
+      overflow: widget.overflow,
+      textAlign: widget.textAlign,
+      style: widget.style.copyWith(
+        color: Colors.white, // Overridden by ShaderMask
+      ),
+    );
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        child: textWidget,
+        builder: (context, child) {
+          return ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (bounds) {
+              return LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: const [
+                  Color(0xFFD4AF37), // Metallic Gold
+                  Color(0xFFFFDF73), // Sparkling Golden Yellow
+                  Color(0xFFFFD700), // Pure Gold
+                  Color(0xFFFFDF73), // Sparkling Golden Yellow
+                  Color(0xFFD4AF37), // Metallic Gold
+                ],
+                stops: const [0.0, 0.35, 0.5, 0.65, 1.0],
+                transform: _SlantedGradientTransform(_controller.value),
+              ).createShader(bounds);
+            },
+            child: child,
+          );
+        },
+      ),
     );
   }
 }

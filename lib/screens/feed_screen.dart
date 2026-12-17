@@ -508,7 +508,7 @@ class _FeedScreenState extends State<FeedScreen>
               child: CustomScrollView(
                 key: const PageStorageKey<String>('feed-post-list'),
                 controller: _scrollController,
-                cacheExtent: 350,
+                cacheExtent: 1000,
                 physics: const FeedMomentumScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),

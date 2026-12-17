@@ -441,41 +441,37 @@ class MessageBubble extends StatelessWidget {
       decoratedBubble = Stack(
         clipBehavior: Clip.none,
         children: [
-          RepaintBoundary(child: bubble),
+          bubble,
           if (sentByMe) ...[
             Positioned(
               top: -14,
               right: -12,
-              child: RepaintBoundary(
-                child: IgnorePointer(
-                  child: Image.asset(
-                    isBoba
-                        ? 'assets/chatbubble/boba_top_right.png'
-                        : 'assets/chatbubble/sagittarius_top_right.webp',
-                    width: 38,
-                    height: 38,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.low,
-                  ),
+              child: IgnorePointer(
+                child: Image.asset(
+                  isBoba
+                      ? 'assets/chatbubble/boba_top_right.png'
+                      : 'assets/chatbubble/sagittarius_top_right.webp',
+                  width: 38,
+                  height: 38,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  filterQuality: FilterQuality.low,
                 ),
               ),
             ),
             Positioned(
               bottom: -10,
               left: -10,
-              child: RepaintBoundary(
-                child: IgnorePointer(
-                  child: Image.asset(
-                    isBoba
-                        ? 'assets/chatbubble/boba_bottom_left.png'
-                        : 'assets/chatbubble/sagittarius_bottom_left.webp',
-                    width: 30,
-                    height: 30,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.low,
-                  ),
+              child: IgnorePointer(
+                child: Image.asset(
+                  isBoba
+                      ? 'assets/chatbubble/boba_bottom_left.png'
+                      : 'assets/chatbubble/sagittarius_bottom_left.webp',
+                  width: 30,
+                  height: 30,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  filterQuality: FilterQuality.low,
                 ),
               ),
             ),
@@ -483,36 +479,32 @@ class MessageBubble extends StatelessWidget {
             Positioned(
               top: -14,
               left: -12,
-              child: RepaintBoundary(
-                child: IgnorePointer(
-                  child: Image.asset(
-                    isBoba
-                        ? 'assets/chatbubble/boba_top_left.png'
-                        : 'assets/chatbubble/sagittarius_top_left.webp',
-                    width: 38,
-                    height: 38,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.low,
-                  ),
+              child: IgnorePointer(
+                child: Image.asset(
+                  isBoba
+                      ? 'assets/chatbubble/boba_top_left.png'
+                      : 'assets/chatbubble/sagittarius_top_left.webp',
+                  width: 38,
+                  height: 38,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  filterQuality: FilterQuality.low,
                 ),
               ),
             ),
             Positioned(
               bottom: -10,
               right: -10,
-              child: RepaintBoundary(
-                child: IgnorePointer(
-                  child: Image.asset(
-                    isBoba
-                        ? 'assets/chatbubble/boba_bottom_right.png'
-                        : 'assets/chatbubble/sagittarius_bottom_right.webp',
-                    width: 30,
-                    height: 30,
-                    fit: BoxFit.contain,
-                    gaplessPlayback: true,
-                    filterQuality: FilterQuality.low,
-                  ),
+              child: IgnorePointer(
+                child: Image.asset(
+                  isBoba
+                      ? 'assets/chatbubble/boba_bottom_right.png'
+                      : 'assets/chatbubble/sagittarius_bottom_right.webp',
+                  width: 30,
+                  height: 30,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  filterQuality: FilterQuality.low,
                 ),
               ),
             ),
@@ -670,6 +662,10 @@ class LinkifiedText extends StatefulWidget {
 
 class _LinkifiedTextState extends State<LinkifiedText> {
   final List<TapGestureRecognizer> _recognizers = <TapGestureRecognizer>[];
+  List<InlineSpan>? _cachedSpans;
+  String? _lastText;
+  TextStyle? _lastStyle;
+  Brightness? _lastBrightness;
 
   @override
   void dispose() {
@@ -689,13 +685,37 @@ class _LinkifiedTextState extends State<LinkifiedText> {
     caseSensitive: false,
   );
 
-  List<InlineSpan> _buildSpans() {
+  static bool _isPlainAsciiWithoutLinks(String s) {
+    if (s.contains('http://') ||
+        s.contains('https://') ||
+        s.contains('HTTP://') ||
+        s.contains('HTTPS://')) {
+      return false;
+    }
+    for (int i = 0; i < s.length; i++) {
+      if (s.codeUnitAt(i) >= 0x2000) return false;
+    }
+    return true;
+  }
+
+  List<InlineSpan> _buildSpans(Brightness brightness) {
+    if (_cachedSpans != null &&
+        _lastText == widget.text &&
+        _lastStyle == widget.style &&
+        _lastBrightness == brightness) {
+      return _cachedSpans!;
+    }
+
     _disposeRecognizers();
+    _lastText = widget.text;
+    _lastStyle = widget.style;
+    _lastBrightness = brightness;
+
     final spans = <InlineSpan>[];
     var currentIndex = 0;
     final text = ensureEmojiPresentation(widget.text);
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = brightness == Brightness.dark;
     final linkColor = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
 
     for (final match in _urlPattern.allMatches(text)) {
@@ -762,14 +782,28 @@ class _LinkifiedTextState extends State<LinkifiedText> {
       spans.addAll(splitTextByEmoji(text, widget.style));
     }
 
+    _cachedSpans = spans;
     return spans;
   }
 
   @override
+  void didUpdateWidget(covariant LinkifiedText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text || oldWidget.style != widget.style) {
+      _cachedSpans = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // Ultra-fast path for regular ASCII chat messages (no URLs, no emojis)
+    if (_isPlainAsciiWithoutLinks(widget.text)) {
+      return Text(widget.text, style: widget.style);
+    }
+    final brightness = Theme.of(context).brightness;
     return RichText(
       text: TextSpan(
-        children: _buildSpans(),
+        children: _buildSpans(brightness),
         style: widget.style,
       ),
     );
@@ -1414,13 +1448,15 @@ class _SwipeToReplyState extends State<SwipeToReply>
 
   final ValueNotifier<double> _dxNotifier = ValueNotifier<double>(0);
   bool _triggered = false;
-  late final AnimationController _resetCtrl;
+  AnimationController? _resetCtrl;
   Animation<double>? _resetAnim;
 
-  @override
-  void initState() {
-    super.initState();
-    _resetCtrl = AnimationController(
+  /// Lazily creates AnimationController only on actual horizontal swipe
+  /// so scrolling past dozens of text bubbles allocates zero Tickers.
+  AnimationController _ensureController() {
+    final existing = _resetCtrl;
+    if (existing != null) return existing;
+    final created = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 180),
     )..addListener(() {
@@ -1429,11 +1465,13 @@ class _SwipeToReplyState extends State<SwipeToReply>
           _dxNotifier.value = anim.value;
         }
       });
+    _resetCtrl = created;
+    return created;
   }
 
   @override
   void dispose() {
-    _resetCtrl.dispose();
+    _resetCtrl?.dispose();
     _dxNotifier.dispose();
     super.dispose();
   }
@@ -1446,14 +1484,22 @@ class _SwipeToReplyState extends State<SwipeToReply>
       HapticFeedback.mediumImpact();
       widget.onSwipeReply();
     }
-    _dxNotifier.value = next;
+    if (next != _dxNotifier.value) {
+      _dxNotifier.value = next;
+    }
   }
 
   void _resetSwipe() {
+    if (_dxNotifier.value <= 0.1) {
+      _dxNotifier.value = 0;
+      _triggered = false;
+      return;
+    }
+    final ctrl = _ensureController();
     _resetAnim = Tween<double>(begin: _dxNotifier.value, end: 0).animate(
-      CurvedAnimation(parent: _resetCtrl, curve: Curves.easeOut),
+      CurvedAnimation(parent: ctrl, curve: Curves.easeOut),
     );
-    _resetCtrl.forward(from: 0);
+    ctrl.forward(from: 0);
     _triggered = false;
   }
 
@@ -1468,30 +1514,32 @@ class _SwipeToReplyState extends State<SwipeToReply>
         valueListenable: _dxNotifier,
         child: widget.child,
         builder: (context, dx, child) {
+          if (dx <= 0.1) {
+            return child!;
+          }
           final progress = (dx / _triggerDx).clamp(0.0, 1.0);
           return Stack(
             children: [
-              if (dx > 0.5)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Opacity(
-                        opacity: progress,
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            left: (dx / 2).clamp(0.0, 32.0),
-                          ),
-                          child: const Icon(
-                            Icons.reply_rounded,
-                            size: 20,
-                            color: Color(0xFF6B7280),
-                          ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Opacity(
+                      opacity: progress,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          left: (dx / 2).clamp(0.0, 32.0),
+                        ),
+                        child: const Icon(
+                          Icons.reply_rounded,
+                          size: 20,
+                          color: Color(0xFF6B7280),
                         ),
                       ),
                     ),
                   ),
                 ),
+              ),
               Transform.translate(
                 offset: Offset(dx, 0),
                 child: child,

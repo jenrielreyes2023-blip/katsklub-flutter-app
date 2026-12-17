@@ -6,6 +6,16 @@ import '../screens/user_profile_screen.dart';
 import '../theme/app_text_styles.dart';
 import 'hashtag_text.dart';
 
+class _CachedPostLayout {
+  const _CachedPostLayout({
+    required this.showSeeMore,
+    required this.collapsedText,
+  });
+
+  final bool showSeeMore;
+  final String collapsedText;
+}
+
 class ExpandablePostText extends StatefulWidget {
   const ExpandablePostText({
     required this.text,
@@ -28,142 +38,105 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
   static const int _collapsedMaxLines = 5;
   static const int _minHiddenCharsForSeeMore = 200;
   static const int _minHiddenLinesForSeeMore = 2;
+  static const int _maxCacheEntries = 250;
 
-  static final RegExp _sentenceEndRe = RegExp(r"""[.!?…]+["')\]]*\s+""");
-  static final RegExp _whitespaceRe = RegExp(r'\s+');
+  /// Static LRU layout cache so scrolling back up/down never re-runs TextPainter.layout().
+  static final Map<String, _CachedPostLayout> _layoutCache =
+      <String, _CachedPostLayout>{};
 
-  // Centralized via KatsText — kept for _fits measurement (color irrelevant)
-  static final TextStyle _textStyle = TextStyle(
-    inherit: false,
-    fontSize: 13.sp,
-    height: 1.33,
-    letterSpacing: -0.2,
-    fontWeight: FontWeight.w500,
-    color: const Color(0xFF050505),
-  );
+  // Centralized via KatsText — kept for single-pass measurement (color irrelevant)
+  static TextStyle get _measureStyle => TextStyle(
+        inherit: false,
+        fontFamily: 'SF Pro Rounded',
+        fontSize: 13.sp,
+        height: 1.33,
+        letterSpacing: -0.2,
+        fontWeight: FontWeight.w500,
+        color: const Color(0xFF050505),
+      );
 
-  String? _cachedText;
-  double? _cachedMaxWidth;
-  bool? _cachedShowSeeMore;
-  String? _cachedCollapsedText;
-
-  bool _fits({
-    required String value,
+  static _CachedPostLayout _measureOnce({
+    required String text,
     required double maxWidth,
     required TextDirection textDirection,
   }) {
+    final roundedWidth = maxWidth.round();
+    final cacheKey = '${text.length}_${text.hashCode}_${roundedWidth}_${textDirection.index}';
+    final existing = _layoutCache[cacheKey];
+    if (existing != null) {
+      return existing;
+    }
+
+    // Fast path for short posts without many newlines
+    if (text.length <= 130) {
+      int nl = 0;
+      for (int i = 0; i < text.length; i++) {
+        if (text.codeUnitAt(i) == 10 && ++nl >= _collapsedMaxLines) break;
+      }
+      if (nl < _collapsedMaxLines) {
+        return const _CachedPostLayout(showSeeMore: false, collapsedText: '');
+      }
+    }
+
+    // Single TextPainter pass (replaces 8-12x binary-search layout loop!)
+    final style = _measureStyle;
     final painter = TextPainter(
-      text: TextSpan(text: value, style: _textStyle),
+      text: TextSpan(text: text, style: style),
       textDirection: textDirection,
       maxLines: _collapsedMaxLines,
       textScaler: TextScaler.noScaling,
     )..layout(maxWidth: maxWidth);
 
-    return !painter.didExceedMaxLines;
-  }
+    _CachedPostLayout result;
+    if (!painter.didExceedMaxLines) {
+      result = _CachedPostLayout(showSeeMore: false, collapsedText: text);
+    } else {
+      // Find the exact character offset at the bottom-right of line 5 in O(1)
+      final endPos = painter.getPositionForOffset(
+        Offset(maxWidth, painter.height),
+      );
+      int cut = endPos.offset.clamp(0, text.length);
 
-  List<int> _candidateEnds(String text) {
-    final candidateEnds = <int>{};
-
-    for (final match in _sentenceEndRe.allMatches(text)) {
-      final end = match.end;
-      if (end > 0) {
-        candidateEnds.add(end);
+      // Snap back to the nearest whitespace / sentence boundary so words aren't chopped
+      if (cut > 0 && cut < text.length) {
+        final backLimit = (cut - 40).clamp(0, cut);
+        for (int i = cut; i > backLimit; i--) {
+          final cu = text.codeUnitAt(i - 1);
+          if (cu == 32 || cu == 10 || cu == 9) {
+            cut = i;
+            break;
+          }
+        }
       }
-    }
 
-    for (final match in _whitespaceRe.allMatches(text)) {
-      final end = match.start;
-      if (end > 0) {
-        candidateEnds.add(end);
+      final collapsed = text.substring(0, cut).trimRight();
+      final remainder = text.substring(collapsed.length).trimLeft();
+
+      bool showSeeMore = false;
+      if (remainder.length >= _minHiddenCharsForSeeMore) {
+        final remPainter = TextPainter(
+          text: TextSpan(text: remainder, style: style),
+          textDirection: textDirection,
+          maxLines: _minHiddenLinesForSeeMore,
+          textScaler: TextScaler.noScaling,
+        )..layout(maxWidth: maxWidth);
+        showSeeMore = remPainter.didExceedMaxLines ||
+            remPainter.computeLineMetrics().length >= _minHiddenLinesForSeeMore;
+        remPainter.dispose();
       }
+
+      result = _CachedPostLayout(
+        showSeeMore: showSeeMore,
+        collapsedText: showSeeMore ? collapsed : text,
+      );
     }
+    painter.dispose();
 
-    final sorted = candidateEnds.toList()..sort();
-    return sorted;
-  }
-
-  String _collapsedText({
-    required double maxWidth,
-    required TextDirection textDirection,
-  }) {
-    if (_fits(
-      value: widget.text,
-      maxWidth: maxWidth,
-      textDirection: textDirection,
-    )) {
-      return widget.text;
+    if (_layoutCache.length >= _maxCacheEntries) {
+      _layoutCache.remove(_layoutCache.keys.first);
     }
-
-    final candidateEnds = _candidateEnds(widget.text);
-    if (candidateEnds.isEmpty) {
-      return widget.text;
-    }
-
-    var low = 0;
-    var high = candidateEnds.length - 1;
-    var bestEnd = candidateEnds.first;
-
-    while (low <= high) {
-      final mid = (low + high) ~/ 2;
-      final end = candidateEnds[mid];
-      final candidate = widget.text.substring(0, end).trimRight();
-
-      if (_fits(
-        value: candidate,
-        maxWidth: maxWidth,
-        textDirection: textDirection,
-      )) {
-        bestEnd = end;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-
-    return widget.text.substring(0, bestEnd).trimRight();
-  }
-
-  int _lineCount({
-    required String value,
-    required double maxWidth,
-    required TextDirection textDirection,
-  }) {
-    final painter = TextPainter(
-      text: TextSpan(text: value, style: _textStyle),
-      textDirection: textDirection,
-      textScaler: TextScaler.noScaling,
-    )..layout(maxWidth: maxWidth);
-
-    return painter.computeLineMetrics().length;
-  }
-
-  bool _shouldShowSeeMore({
-    required String collapsedText,
-    required double maxWidth,
-    required TextDirection textDirection,
-  }) {
-    if (collapsedText == widget.text) {
-      return false;
-    }
-
-    final hiddenRemainder =
-        widget.text.substring(collapsedText.length).trimLeft();
-    if (hiddenRemainder.isEmpty) {
-      return false;
-    }
-
-    if (hiddenRemainder.length < _minHiddenCharsForSeeMore) {
-      return false;
-    }
-
-    final hiddenLineCount = _lineCount(
-      value: hiddenRemainder,
-      maxWidth: maxWidth,
-      textDirection: textDirection,
-    );
-
-    return hiddenLineCount >= _minHiddenLinesForSeeMore;
+    _layoutCache[cacheKey] = result;
+    return result;
   }
 
   void _openHashtag(BuildContext context, String tag) {
@@ -188,49 +161,17 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
       builder: (context, constraints) {
         final textDirection = Directionality.of(context);
         final currentText = widget.text;
-        final currentMaxWidth = constraints.maxWidth;
-
-        final bool showSeeMore;
-        final String collapsedText;
-
-        if (currentText.length <= 130 && '\n'.allMatches(currentText).length < 5) {
-          showSeeMore = false;
-          collapsedText = currentText;
-        } else if (_cachedText == currentText &&
-            _cachedMaxWidth == currentMaxWidth &&
-            _cachedShowSeeMore != null &&
-            _cachedCollapsedText != null) {
-          showSeeMore = _cachedShowSeeMore!;
-          collapsedText = _cachedCollapsedText!;
-        } else {
-          final overflowed = !_fits(
-            value: currentText,
-            maxWidth: currentMaxWidth,
-            textDirection: textDirection,
-          );
-
-          final measuredCollapsedText = overflowed
-              ? _collapsedText(
-                  maxWidth: currentMaxWidth,
-                  textDirection: textDirection,
-                )
-              : currentText;
-
-          showSeeMore = overflowed &&
-              _shouldShowSeeMore(
-                collapsedText: measuredCollapsedText,
-                maxWidth: currentMaxWidth,
-                textDirection: textDirection,
-              );
-          collapsedText = showSeeMore ? measuredCollapsedText : currentText;
-
-          _cachedText = currentText;
-          _cachedMaxWidth = currentMaxWidth;
-          _cachedShowSeeMore = showSeeMore;
-          _cachedCollapsedText = collapsedText;
-        }
-
-        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final measured = _measureOnce(
+          text: currentText,
+          maxWidth: constraints.maxWidth,
+          textDirection: textDirection,
+        );
+        final showSeeMore = measured.showSeeMore;
+        final displayText = widget.expanded
+            ? currentText
+            : (measured.collapsedText.isEmpty
+                ? currentText
+                : measured.collapsedText);
 
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
@@ -239,7 +180,7 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               HashtagText(
-                text: widget.expanded ? widget.text : collapsedText,
+                text: displayText,
                 style: KatsText.postBody(context),
                 textScaler: TextScaler.noScaling,
                 onHashtagTap: (tag) => _openHashtag(context, tag),

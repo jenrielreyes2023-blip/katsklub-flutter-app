@@ -41,39 +41,44 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: (bounds) {
-            return LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: const [
-                Color(0xFFFF2A2A), // Red
-                Color(0xFFFF7A00), // Orange
-                Color(0xFFFFD600), // Yellow
-                Color(0xFF00E575), // Green
-                Color(0xFF00B2FF), // Blue
-                Color(0xFF9E00FF), // Violet
-                Color(0xFFFF2A2A), // Seamless loop back to Red
-              ],
-              stops: const [0.0, 0.16, 0.33, 0.5, 0.66, 0.83, 1.0],
-              transform: _SlantedGradientTransform(_controller.value),
-            ).createShader(bounds);
-          },
-          child: Text(
-            widget.text,
-            maxLines: widget.maxLines,
-            overflow: widget.overflow,
-            textAlign: widget.textAlign,
-            style: widget.style.copyWith(
-              color: Colors.white, // Required for ShaderMask to apply fully
-            ),
-          ),
-        );
-      },
+    final textWidget = Text(
+      widget.text,
+      maxLines: widget.maxLines,
+      overflow: widget.overflow,
+      textAlign: widget.textAlign,
+      style: widget.style.copyWith(
+        color: Colors.white, // Required for ShaderMask to apply fully
+      ),
+    );
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        child: textWidget,
+        builder: (context, child) {
+          return ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (bounds) {
+              return LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: const [
+                  Color(0xFFFF2A2A), // Red
+                  Color(0xFFFF7A00), // Orange
+                  Color(0xFFFFD600), // Yellow
+                  Color(0xFF00E575), // Green
+                  Color(0xFF00B2FF), // Blue
+                  Color(0xFF9E00FF), // Violet
+                  Color(0xFFFF2A2A), // Seamless loop back to Red
+                ],
+                stops: const [0.0, 0.16, 0.33, 0.5, 0.66, 0.83, 1.0],
+                transform: _SlantedGradientTransform(_controller.value),
+              ).createShader(bounds);
+            },
+            child: child,
+          );
+        },
+      ),
     );
   }
 }
