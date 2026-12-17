@@ -1,31 +1,23 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
-import 'package:video_player/video_player.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../config/api_config.dart';
 import '../models/post.dart';
 import '../theme/app_text_styles.dart';
 import '../models/post_comment.dart';
 import '../models/user.dart';
 import '../services/feed_service.dart';
-import '../services/normal_video_inline_controls.dart';
-import '../services/normal_video_playback_session.dart';
-import '../utils/emoji_presentation.dart';
 import '../widgets/custom_icons.dart';
-import '../widgets/comment_content.dart';
 import '../widgets/gif_picker_modal.dart';
 import '../widgets/expandable_post_text.dart';
 import '../widgets/loading_skeletons.dart';
-import '../widgets/mention_autocomplete.dart';
 import '../config/postcard_nameplates_data.dart';
 import '../widgets/normal_video_overlay_host.dart';
+import '../widgets/post_detail_comments.dart';
 import '../widgets/post_image_grid.dart';
 import '../widgets/post_card.dart';
 import '../widgets/special_name_text.dart';
@@ -81,6 +73,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   StreamSubscription<ProfileStatsChange>? _profileStatsSubscription;
   _CommentSortMode _sortMode = _CommentSortMode.relevance;
   List<PostComment> _comments = const [];
+  List<PostComment> _cachedSortedComments = const [];
+  List<PostComment>? _lastSortedSource;
+  _CommentSortMode? _lastSortedMode;
   final Map<int, List<PostComment>> _repliesByComment =
       <int, List<PostComment>>{};
   final Set<int> _expandedReplyThreads = <int>{};
@@ -890,16 +885,18 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   }
 
   List<PostComment> get _sortedComments {
+    if (identical(_lastSortedSource, _comments) &&
+        _lastSortedMode == _sortMode) {
+      return _cachedSortedComments;
+    }
+    final sorted = List<PostComment>.from(_comments);
     if (_sortMode == _CommentSortMode.newest) {
-      final sorted = List<PostComment>.from(_comments);
       sorted.sort((a, b) {
         final dateA = a.createdAt ?? DateTime(1970);
         final dateB = b.createdAt ?? DateTime(1970);
         return dateB.compareTo(dateA);
       });
-      return sorted;
     } else {
-      final sorted = List<PostComment>.from(_comments);
       sorted.sort((a, b) {
         final scoreA = _calculateScore(a);
         final scoreB = _calculateScore(b);
@@ -910,8 +907,19 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         final dateB = b.createdAt ?? DateTime(1970);
         return dateB.compareTo(dateA);
       });
-      return sorted;
     }
+    _lastSortedSource = _comments;
+    _lastSortedMode = _sortMode;
+    _cachedSortedComments = sorted;
+    return sorted;
+  }
+
+  GlobalKey? _keyForComment(int commentId) {
+    final targetId = widget.targetCommentId;
+    if (targetId == null || targetId != commentId) {
+      return null;
+    }
+    return _commentKeys.putIfAbsent(commentId, () => GlobalKey());
   }
 
   int _calculateScore(PostComment comment) {
@@ -1251,7 +1259,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final post = _post;
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    final sortedComments = _sortedComments;
     final postcardTheme =
         (post?.authorPostcardTheme ?? '').trim().toLowerCase();
     final animatedPostcardUrl = PostcardThemeConfig.resolveUrl(postcardTheme);
@@ -1260,6 +1268,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
     return NormalVideoOverlayHost(
       child: Scaffold(
+        resizeToAvoidBottomInset: false,
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
           backgroundColor: colorScheme.surface,
@@ -1283,7 +1292,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           ],
         ),
         body: _isLoadingPost && post == null
-            ? const _PostDetailSkeleton()
+            ? const PostDetailSkeleton()
             : post == null
                 ? const Center(child: Text('Post unavailable.'))
                 : CustomScrollView(
@@ -1359,7 +1368,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 16),
-                                    child: _PostDetailPoll(
+                                    child: PostPoll(
                                       post: post,
                                       isBusy: _isVotingPoll,
                                       onVote: _votePoll,
@@ -1394,10 +1403,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                     Padding(
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 16),
-                                      child: _PostDetailLinkPreviewCard(
+                                      child: LinkPreviewCard(
                                         preview: post.resolvedLinkPreview!,
                                         isYouTube: false,
-                                        onTap: _copyLinkPreview,
+                                        onTap: () async => _copyLinkPreview(),
                                       ),
                                     ),
                                 ],
@@ -1431,7 +1440,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                         if (post.hasVideo) ...[
                                           if (post.imageUrls.isNotEmpty)
                                             SizedBox(height: 8.h),
-                                          _PostDetailVideoPreview(post: post),
+                                          VideoPreviewCard(
+                                            post: post,
+                                            autoplayEnabled: true,
+                                          ),
                                         ],
                                       ],
                                     ),
@@ -1459,7 +1471,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 16),
-                                  child: _PostDetailReactionRow(
+                                  child: ReactionRow(
                                     post: post,
                                     onLike: _toggleLike,
                                     onComment: _focusCommentComposer,
@@ -1472,7 +1484,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 16),
-                                  child: _CommentsSummaryHeader(
+                                  child: PostDetailCommentsSummaryHeader(
                                     commentCount: post.commentCount,
                                     isLoadingMore: _isLoadingMoreComments,
                                   ),
@@ -1511,7 +1523,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                         const SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(16, 0, 16, 28),
-                            child: _PostCommentsSkeletonList(),
+                            child: PostCommentsSkeletonList(),
                           ),
                         )
                       else if (_comments.isEmpty)
@@ -1523,7 +1535,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                               style: TextStyle(
                                 color: Color(0xFF6B7280),
                                 fontSize: 14,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
@@ -1532,11 +1544,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                         SliverPadding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
                           sliver: SliverList.separated(
-                            itemCount: _sortedComments.length,
+                            itemCount: sortedComments.length,
                             separatorBuilder: (_, __) =>
                                 const SizedBox(height: 16),
                             itemBuilder: (context, index) {
-                              final comment = _sortedComments[index];
+                              final comment = sortedComments[index];
                               final replies = _repliesByComment[comment.id] ??
                                   const <PostComment>[];
                               final isRepliesExpanded =
@@ -1544,12 +1556,13 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                               final isLoadingReplies =
                                   _loadingReplyThreads.contains(comment.id);
 
-                              return _CommentThreadBlock(
+                              return PostDetailCommentThreadBlock(
                                 comment: comment,
                                 replies: replies,
                                 isRepliesExpanded: isRepliesExpanded,
                                 isLoadingReplies: isLoadingReplies,
                                 onLike: () => _toggleLikeComment(comment),
+                                onLikeReply: _toggleLikeComment,
                                 onReply: () => _startReply(comment),
                                 onToggleReplies: comment.replyCount > 0
                                     ? () => _toggleReplies(comment)
@@ -1560,10 +1573,8 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                   c,
                                   onReply: () => _startReply(c),
                                 ),
-                                commentKey: _commentKeys.putIfAbsent(
-                                    comment.id, () => GlobalKey()),
-                                replyKeyResolver: (id) => _commentKeys
-                                    .putIfAbsent(id, () => GlobalKey()),
+                                commentKey: _keyForComment(comment.id),
+                                replyKeyResolver: _keyForComment,
                                 highlightedCommentId: _highlightedCommentId,
                               );
                             },
@@ -1573,356 +1584,24 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                         const SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(16, 0, 16, 28),
-                            child: _PostCommentSkeleton(compact: true),
+                            child: PostCommentSkeleton(compact: true),
                           ),
                         ),
                     ],
                   ),
         bottomNavigationBar: post == null
             ? null
-            : AnimatedPadding(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOut,
-                padding: EdgeInsets.only(bottom: keyboardInset),
-                child: SafeArea(
-                  top: false,
-                  bottom: keyboardInset <= 0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surface,
-                      border: Border(
-                        top: BorderSide(
-                          color: Theme.of(context).brightness == Brightness.dark
-                              ? const Color(0xFF2F3031)
-                              : const Color(0xFFE5E7EB),
-                        ),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_activeReplyTarget != null)
-                            _ReplyingToBar(
-                              name: _activeReplyTarget!.displayName,
-                              onClose: _clearReplyTarget,
-                            ),
-                          if (_attachedGifUrl != null)
-                            Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              alignment: Alignment.centerLeft,
-                              child: Stack(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: RepaintBoundary(
-                                      child: CachedNetworkImage(
-                                        imageUrl: _attachedGifUrl!,
-                                        height: 96.h,
-                                        width: 140.w,
-                                        memCacheHeight: (96.h * 2).round().clamp(100, 250),
-                                        fit: BoxFit.cover,
-                                        fadeInDuration: const Duration(milliseconds: 120),
-                                        placeholder: (_, __) => Container(
-                                          height: 96.h,
-                                          width: 140.w,
-                                          color: Theme.of(context).brightness == Brightness.dark
-                                              ? Colors.white10
-                                              : Colors.black12,
-                                        ),
-                                        errorWidget: (_, __, ___) => Container(
-                                          height: 96.h,
-                                          width: 140.w,
-                                          color: Colors.red.withValues(alpha: 0.1),
-                                          child: const Icon(Icons.broken_image_rounded, size: 20),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  Positioned(
-                                    top: 4,
-                                    right: 4,
-                                    child: GestureDetector(
-                                      onTap: () => setState(() => _attachedGifUrl = null),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: const BoxDecoration(
-                                          color: Colors.black54,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: const Icon(
-                                          Icons.close_rounded,
-                                          color: Colors.white,
-                                          size: 14,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    TextField(
-                                      controller: _commentController,
-                                      focusNode: _commentFocusNode,
-                                      minLines: 1,
-                                      maxLines: 4,
-                                      textInputAction: TextInputAction.send,
-                                      onSubmitted: (_) => _sendInlineComment(),
-                                      inputFormatters: [EmojiPresentationFormatter()],
-                                      style: TextStyle(
-                                        color: Theme.of(context).colorScheme.onSurface,
-                                      ),
-                                      decoration: InputDecoration(
-                                        hintText: _activeReplyTarget == null
-                                            ? 'Add a comment...'
-                                            : 'Reply to ${_activeReplyTarget!.displayName}...',
-                                        hintStyle: const TextStyle(
-                                          color: Color(0xFF9CA3AF),
-                                        ),
-                                        filled: true,
-                                        fillColor: Theme.of(context).brightness == Brightness.dark
-                                            ? const Color(0xFF2D2E30)
-                                            : const Color(0xFFF3F4F6),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 12,
-                                        ),
-                                        suffixIcon: IconButton(
-                                          icon: CustomIcons.gif(
-                                            size: 20,
-                                            color: Theme.of(context).brightness == Brightness.dark
-                                                ? const Color(0xFF9CA3AF)
-                                                : const Color(0xFF6B7280),
-                                          ),
-                                          splashRadius: 18,
-                                          tooltip: 'GIF',
-                                          onPressed: _isSendingComment ? null : _pickGif,
-                                        ),
-                                        border: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        enabledBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                          borderSide: const BorderSide(
-                                            color: Color(0xFFD1D5DB),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    MentionAutocomplete(
-                                      controller: _commentController,
-                                      focusNode: _commentFocusNode,
-                                      enabled: !_isSendingComment,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              ValueListenableBuilder<TextEditingValue>(
-                                valueListenable: _commentController,
-                                builder: (context, val, _) {
-                                  final canSend = !_isSendingComment &&
-                                      (val.text.trim().isNotEmpty || _attachedGifUrl != null);
-                                  return SizedBox(
-                                    height: 42,
-                                    child: FilledButton(
-                                      onPressed: canSend ? _sendInlineComment : null,
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: const Color(0xFFFF7A45),
-                                        disabledBackgroundColor: Theme.of(context).brightness == Brightness.dark
-                                            ? const Color(0xFF2D2E30)
-                                            : const Color(0xFFD1D5DB),
-                                        disabledForegroundColor: Theme.of(context).brightness == Brightness.dark
-                                            ? const Color(0xFF6B7280)
-                                            : const Color(0xFF9CA3AF),
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(999),
-                                        ),
-                                      ),
-                                      child: _isSendingComment
-                                          ? const SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: Colors.white,
-                                              ),
-                                            )
-                                          : const Text(
-                                              'Send',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+            : PostDetailComposerBar(
+                controller: _commentController,
+                focusNode: _commentFocusNode,
+                isSending: _isSendingComment,
+                onSend: _sendInlineComment,
+                onPickGif: _pickGif,
+                onClearReplyTarget: _clearReplyTarget,
+                onClearGif: () => setState(() => _attachedGifUrl = null),
+                replyTargetName: _activeReplyTarget?.displayName,
+                attachedGifUrl: _attachedGifUrl,
               ),
-      ),
-    );
-  }
-}
-
-class _PostDetailLinkPreviewCard extends StatelessWidget {
-  const _PostDetailLinkPreviewCard({
-    required this.preview,
-    required this.onTap,
-    this.isYouTube = false,
-  });
-
-  final LinkPreview preview;
-  final VoidCallback onTap;
-  final bool isYouTube;
-
-  @override
-  Widget build(BuildContext context) {
-    final imageUrl = preview.imageUrl.trim();
-    final title = preview.title.trim().isNotEmpty
-        ? preview.title.trim()
-        : preview.domain.trim();
-    final description = preview.description.trim();
-    final domain = preview.domain.trim().isNotEmpty
-        ? preview.domain.trim()
-        : preview.url.trim();
-
-    return Material(
-      color: const Color(0xFFF9FAFB),
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xFFE5E7EB)),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (imageUrl.isNotEmpty)
-                ClipRRect(
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(18)),
-                  child: AspectRatio(
-                    aspectRatio: 1.91,
-                    child: Image.network(
-                      imageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _fallback(),
-                    ),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        if (isYouTube) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEF2F2),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: const Text(
-                              'YouTube',
-                              style: TextStyle(
-                                color: Color(0xFFDC2626),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        Expanded(
-                          child: Text(
-                            domain,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFF6B7280),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF111827),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (description.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        description,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF4B5563),
-                          fontSize: 13,
-                          height: 1.3,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _fallback() {
-    return Container(
-      color: const Color(0xFFE5E7EB),
-      child: Center(
-        child: Icon(
-          isYouTube ? Icons.play_circle_outline_rounded : Icons.link_rounded,
-          color: const Color(0xFF6B7280),
-          size: 34,
-        ),
       ),
     );
   }
@@ -2089,1294 +1768,6 @@ class _PostMetaRow extends StatelessWidget {
   }
 }
 
-class _PostDetailVideoPreview extends StatefulWidget {
-  const _PostDetailVideoPreview({required this.post});
-
-  final Post post;
-
-  @override
-  State<_PostDetailVideoPreview> createState() =>
-      _PostDetailVideoPreviewState();
-}
-
-class _PostDetailVideoPreviewState extends State<_PostDetailVideoPreview> {
-  @override
-  void initState() {
-    super.initState();
-    normalVideoPlaybackSession.addListener(_handleSessionChanged);
-  }
-
-  @override
-  void dispose() {
-    normalVideoPlaybackSession.removeListener(_handleSessionChanged);
-    super.dispose();
-  }
-
-  void _handleSessionChanged() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final post = widget.post;
-    final posterUrl = post.primaryVideoPosterUrl.trim();
-    final ratio =
-        (post.mediaAspectRatio ?? post.aspectRatio ?? 1.0).clamp(0.65, 1.91);
-
-    final session = normalVideoPlaybackSession;
-    final controller = session.controller;
-    final showInlineVideo = session.isActivePost(post.id) &&
-        !session.viewerOpen &&
-        controller != null &&
-        controller.value.isInitialized;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (session.viewerOpen) {
-          session.setViewerOpen(false);
-        }
-        if (session.isActivePost(post.id) && controller != null && controller.value.isInitialized) {
-          if (session.isPlaying) {
-            session.pause();
-          } else {
-            session.play(muted: normalVideoMuted());
-          }
-          return;
-        }
-        session.activate(
-          post,
-          play: true,
-          muted: normalVideoMuted(),
-          reason: 'post detail inline tap',
-        );
-      },
-      child: AspectRatio(
-        aspectRatio: ratio,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (showInlineVideo)
-              IgnorePointer(
-                ignoring: true,
-                child: _PostDetailInlineVideoCover(controller: controller),
-              )
-            else if (posterUrl.isNotEmpty)
-              Image.network(
-                ApiConfig.assetUrl(posterUrl),
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _fallback(),
-              )
-            else
-              _fallback(),
-            if (!showInlineVideo)
-              Container(color: Colors.black.withValues(alpha: 0.18)),
-            if (!showInlineVideo || !session.isPlaying)
-              Center(
-                child: Container(
-                  width: 70,
-                  height: 70,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.56),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 40,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _fallback() {
-    return Container(
-      color: const Color(0xFFE5E7EB),
-      child: const Icon(
-        Icons.videocam_outlined,
-        color: Color(0xFF6B7280),
-        size: 44,
-      ),
-    );
-  }
-}
-
-class _PostDetailInlineVideoCover extends StatelessWidget {
-  const _PostDetailInlineVideoCover({required this.controller});
-
-  final VideoPlayerController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final size = controller.value.size;
-    if (size.width <= 0 || size.height <= 0) {
-      return VideoPlayer(controller);
-    }
-    return FittedBox(
-      fit: BoxFit.cover,
-      clipBehavior: Clip.hardEdge,
-      child: SizedBox(
-        width: size.width,
-        height: size.height,
-        child: VideoPlayer(controller),
-      ),
-    );
-  }
-}
-
-class _PostDetailPoll extends StatelessWidget {
-  const _PostDetailPoll({
-    required this.post,
-    required this.isBusy,
-    required this.onVote,
-  });
-
-  final Post post;
-  final bool isBusy;
-  final ValueChanged<int> onVote;
-
-  @override
-  Widget build(BuildContext context) {
-    final options = post.pollOptions;
-    if (options.length < 2) return const SizedBox.shrink();
-
-    final votes = [
-      for (var index = 0; index < options.length; index++)
-        index < post.pollOptionVotes.length ? post.pollOptionVotes[index] : 0,
-    ];
-    final totalVotes = post.pollVotes > 0
-        ? post.pollVotes
-        : votes.fold<int>(0, (sum, count) => sum + count);
-    final hasEnded =
-        post.pollEndTime != null && !post.pollEndTime!.isAfter(DateTime.now());
-    final showResults = post.hasVoted || hasEnded;
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            post.pollQuestion.isNotEmpty ? post.pollQuestion : 'Poll',
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF111827),
-            ),
-          ),
-          const SizedBox(height: 10),
-          for (var index = 0; index < options.length; index++) ...[
-            _PostDetailPollOption(
-              label: options[index],
-              votes: votes[index],
-              totalVotes: totalVotes,
-              selected: post.selectedOptionIndex == index,
-              showResults: showResults,
-              voters: post.pollVoters
-                  .where((voter) => voter.optionIndex == index)
-                  .toList(growable: false),
-              enabled: !isBusy && !hasEnded,
-              onTap: () => onVote(index),
-            ),
-            if (index != options.length - 1) const SizedBox(height: 8),
-          ],
-          const SizedBox(height: 10),
-          Text(
-            _meta(totalVotes, hasEnded),
-            style: const TextStyle(
-              color: Color(0xFF6B7280),
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _meta(int totalVotes, bool hasEnded) {
-    final voteText = totalVotes == 1 ? '1 vote' : '$totalVotes votes';
-    if (hasEnded) return '$voteText - Poll ended';
-    final endTime = post.pollEndTime;
-    if (endTime == null) return voteText;
-    final remaining = endTime.difference(DateTime.now());
-    if (remaining.inDays >= 1) return '$voteText - ${remaining.inDays}d left';
-    if (remaining.inHours >= 1) return '$voteText - ${remaining.inHours}h left';
-    final minutes = remaining.inMinutes.clamp(1, 59);
-    return '$voteText - ${minutes}m left';
-  }
-}
-
-class _PostDetailPollOption extends StatelessWidget {
-  const _PostDetailPollOption({
-    required this.label,
-    required this.votes,
-    required this.totalVotes,
-    required this.selected,
-    required this.showResults,
-    required this.voters,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final String label;
-  final int votes;
-  final int totalVotes;
-  final bool selected;
-  final bool showResults;
-  final List<PollVoterPreview> voters;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ratio = totalVotes <= 0 ? 0.0 : (votes / totalVotes).clamp(0.0, 1.0);
-    final percent = (ratio * 100).round();
-
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          height: showResults && voters.isNotEmpty ? 66 : 44,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color:
-                  selected ? const Color(0xFF2563EB) : const Color(0xFFE5E7EB),
-              width: selected ? 1.4 : 1,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AnimatedFractionallySizedBox(
-                duration: const Duration(milliseconds: 520),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.centerLeft,
-                widthFactor: showResults ? ratio : 0,
-                child: ColoredBox(
-                  color: selected
-                      ? const Color(0x332563EB)
-                      : const Color(0xFFEFF4FF),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                    12, 0, 12, showResults && voters.isNotEmpty ? 18 : 0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF111827),
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (selected) ...[
-                      const SizedBox(width: 8),
-                      const Icon(
-                        Icons.check_circle_rounded,
-                        size: 18,
-                        color: Color(0xFF2563EB),
-                      ),
-                    ],
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 260),
-                      switchInCurve: Curves.easeOut,
-                      switchOutCurve: Curves.easeIn,
-                      transitionBuilder: (child, animation) {
-                        return FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: const Offset(0.12, 0),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
-                          ),
-                        );
-                      },
-                      child: showResults
-                          ? Padding(
-                              key: const ValueKey('poll-percent'),
-                              padding: const EdgeInsets.only(left: 8),
-                              child: Text(
-                                '$percent%',
-                                style: const TextStyle(
-                                  color: Color(0xFF374151),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            )
-                          : const SizedBox.shrink(
-                              key: ValueKey('poll-percent-hidden'),
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-              if (showResults && voters.isNotEmpty)
-                Positioned(
-                  left: 12,
-                  bottom: 7,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 240),
-                    child: _PollVoterAvatarStack(
-                      key: ValueKey('poll-voters-${voters.length}'),
-                      voters: voters,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PollVoterAvatarStack extends StatelessWidget {
-  const _PollVoterAvatarStack({required this.voters, super.key});
-
-  final List<PollVoterPreview> voters;
-
-  @override
-  Widget build(BuildContext context) {
-    final visible = voters.take(5).toList(growable: false);
-    final extra = voters.length - visible.length;
-    const avatarSize = 22.0;
-    const overlap = 14.0;
-    final width = visible.isEmpty
-        ? 0.0
-        : avatarSize + ((visible.length - 1) * overlap) + (extra > 0 ? 30 : 0);
-
-    return SizedBox(
-      width: width,
-      height: avatarSize,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          for (var index = 0; index < visible.length; index++)
-            Positioned(
-              left: index * overlap,
-              child: _PollVoterAvatar(voter: visible[index], size: avatarSize),
-            ),
-          if (extra > 0)
-            Positioned(
-              left: visible.length * overlap,
-              child: Container(
-                width: 28,
-                height: avatarSize,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF111827),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: Colors.white, width: 1.5),
-                ),
-                child: Text(
-                  '+$extra',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PollVoterAvatar extends StatelessWidget {
-  const _PollVoterAvatar({required this.voter, required this.size});
-
-  final PollVoterPreview voter;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final avatarUrl = voter.avatarUrl.trim();
-    return Tooltip(
-      message: voter.displayName,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: const Color(0xFFE5E7EB),
-          border: Border.all(color: Colors.white, width: 1.5),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: avatarUrl.isEmpty
-            ? Center(
-                child: Text(
-                  voter.initials,
-                  style: const TextStyle(
-                    color: Color(0xFF111827),
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              )
-            : Image.network(
-                ApiConfig.assetUrl(avatarUrl),
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Center(
-                  child: Text(
-                    voter.initials,
-                    style: const TextStyle(
-                      color: Color(0xFF111827),
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ),
-      ),
-    );
-  }
-}
-
-class _PostDetailReactionRow extends StatelessWidget {
-  const _PostDetailReactionRow({
-    required this.post,
-    required this.onLike,
-    required this.onComment,
-    required this.onRepost,
-    required this.onShare,
-    required this.onBookmark,
-  });
-
-  final Post post;
-  final VoidCallback onLike;
-  final VoidCallback onComment;
-  final VoidCallback onRepost;
-  final VoidCallback onShare;
-  final VoidCallback onBookmark;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final inactiveColor = isDark ? const Color(0xFFD1D5DB) : const Color(0xFF4B5563);
-    const likedColor = Color(0xFFE11D48);
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        _PostDetailActionIcon(
-          icon: post.likedByMe
-              ? CustomIcons.heartFilled(color: likedColor, size: 20)
-              : CustomIcons.heart(color: inactiveColor, size: 20),
-          count: post.likeCount,
-          color: post.likedByMe ? likedColor : inactiveColor,
-          onTap: onLike,
-        ),
-        const SizedBox(width: 16),
-        _PostDetailActionIcon(
-          icon: CustomIcons.comment(color: inactiveColor, size: 20),
-          count: post.commentCount,
-          color: inactiveColor,
-          onTap: onComment,
-        ),
-        const SizedBox(width: 16),
-        _PostDetailActionIcon(
-          icon: CustomIcons.repost(color: inactiveColor, size: 20),
-          count: post.repostCount,
-          color: inactiveColor,
-          onTap: onRepost,
-        ),
-        const SizedBox(width: 16),
-        _PostDetailActionIcon(
-          icon: CustomIcons.share(color: inactiveColor, size: 20),
-          count: 0,
-          color: inactiveColor,
-          onTap: onShare,
-        ),
-        const Spacer(),
-        _PostDetailActionIcon(
-          icon: CustomIcons.bookmark(
-            color: post.bookmarkedByMe
-                ? Theme.of(context).colorScheme.primary
-                : inactiveColor,
-            size: 20,
-            isFilled: post.bookmarkedByMe,
-          ),
-          count: 0,
-          color: post.bookmarkedByMe
-              ? Theme.of(context).colorScheme.primary
-              : inactiveColor,
-          onTap: onBookmark,
-        ),
-      ],
-    );
-  }
-}
-
-class _PostDetailActionIcon extends StatelessWidget {
-  const _PostDetailActionIcon({
-    required this.icon,
-    required this.count,
-    required this.color,
-    required this.onTap,
-  });
-
-  final Widget icon;
-  final int count;
-  final Color color;
-  final VoidCallback onTap;
-
-  String _formatCount(int value) {
-    if (value >= 1000000) {
-      double val = value / 1000000.0;
-      String str = val.toStringAsFixed(1);
-      if (str.endsWith('.0')) str = str.substring(0, str.length - 2);
-      return '${str}M';
-    }
-    if (value >= 1000) {
-      double val = value / 1000.0;
-      String str = val.toStringAsFixed(1);
-      if (str.endsWith('.0')) str = str.substring(0, str.length - 2);
-      return '${str}K';
-    }
-    return value.toString();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 4.h),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            icon,
-            if (count > 0) ...[
-              SizedBox(width: 4.w),
-              Text(
-                _formatCount(count),
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  fontSize: 12.sp,
-                  fontWeight: FontWeight.w400,
-                  color: color,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CommentsSummaryHeader extends StatelessWidget {
-  const _CommentsSummaryHeader({
-    required this.commentCount,
-    required this.isLoadingMore,
-  });
-
-  final int commentCount;
-  final bool isLoadingMore;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = commentCount == 1 ? '1 comment' : '$commentCount comments';
-
-    return Row(
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurface,
-            fontSize: 13.5.sp,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const Spacer(),
-        if (isLoadingMore)
-          const SizedBox(
-            width: 16,
-            height: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-      ],
-    );
-  }
-}
-
-class _PostDetailSkeleton extends StatelessWidget {
-  const _PostDetailSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return SkeletonPulse(
-        child: CustomScrollView(
-      slivers: const [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: _PostDetailHeaderSkeleton(),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: _PostDetailTextSkeleton(),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.only(top: 14),
-            child: _PostDetailMediaSkeleton(),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: _PostDetailActionsSkeleton(),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 18, 16, 0),
-            child: _PostCommentsHeaderSkeleton(),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 14, 16, 28),
-            child: _PostCommentsSkeletonList(),
-          ),
-        ),
-      ],
-    ));
-  }
-}
-
-class _PostDetailHeaderSkeleton extends StatelessWidget {
-  const _PostDetailHeaderSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: const [
-        _SkeletonCircle(size: 36),
-        SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _SkeletonBox(width: 132, height: 13),
-              SizedBox(height: 8),
-              _SkeletonBox(width: 92, height: 10),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PostDetailTextSkeleton extends StatelessWidget {
-  const _PostDetailTextSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SkeletonBox(width: 154, height: 18),
-        SizedBox(height: 12),
-        _SkeletonBox(width: double.infinity, height: 12),
-        SizedBox(height: 8),
-        _SkeletonBox(width: 242, height: 12),
-        SizedBox(height: 8),
-        _SkeletonBox(width: 136, height: 12),
-      ],
-    );
-  }
-}
-
-class _PostDetailMediaSkeleton extends StatelessWidget {
-  const _PostDetailMediaSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      height: 340,
-      color: const Color(0xFFE6EBF2),
-      child: const Align(
-        alignment: Alignment.bottomLeft,
-        child: Padding(
-          padding: EdgeInsets.only(left: 14, bottom: 14),
-          child: SkeletonBox(width: 84, height: 18, radius: 9),
-        ),
-      ),
-    );
-  }
-}
-
-class _PostDetailActionsSkeleton extends StatelessWidget {
-  const _PostDetailActionsSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        _SkeletonBox(width: 28, height: 22, radius: 11),
-        _SkeletonBox(width: 30, height: 22, radius: 11),
-        _SkeletonBox(width: 27, height: 22, radius: 11),
-        _SkeletonCircle(size: 24),
-      ],
-    );
-  }
-}
-
-class _PostCommentsHeaderSkeleton extends StatelessWidget {
-  const _PostCommentsHeaderSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Row(
-      children: [
-        _SkeletonBox(width: 108, height: 14),
-      ],
-    );
-  }
-}
-
-class _PostCommentsSkeletonList extends StatelessWidget {
-  const _PostCommentsSkeletonList();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Column(
-      children: [
-        _PostCommentSkeleton(variant: 0),
-        SizedBox(height: 16),
-        _PostCommentSkeleton(variant: 1),
-        SizedBox(height: 16),
-        _PostCommentSkeleton(variant: 2),
-      ],
-    );
-  }
-}
-
-class _PostCommentSkeleton extends StatelessWidget {
-  const _PostCommentSkeleton({
-    this.compact = false,
-    this.variant = 0,
-  });
-
-  final bool compact;
-  final int variant;
-
-  @override
-  Widget build(BuildContext context) {
-    final avatarSize = compact ? 28.0 : 32.0;
-    final messageWidth = switch (variant % 3) {
-      0 => compact ? 98.0 : 132.0,
-      1 => compact ? 118.0 : 152.0,
-      _ => compact ? 86.0 : 116.0,
-    };
-    final secondLineWidth = switch (variant % 3) {
-      0 => 190.0,
-      1 => 228.0,
-      _ => 166.0,
-    };
-    final thirdLineWidth = switch (variant % 3) {
-      0 => 132.0,
-      1 => 176.0,
-      _ => 148.0,
-    };
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _SkeletonCircle(size: avatarSize),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _SkeletonBox(width: messageWidth, height: 12),
-              const SizedBox(height: 8),
-              const _SkeletonBox(width: double.infinity, height: 11),
-              const SizedBox(height: 7),
-              _SkeletonBox(width: secondLineWidth, height: 11),
-              const SizedBox(height: 7),
-              _SkeletonBox(width: thirdLineWidth, height: 10),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  const _SkeletonBox(width: 28, height: 10),
-                  SizedBox(width: 12),
-                  _SkeletonBox(width: variant == 1 ? 42 : 34, height: 10),
-                  SizedBox(width: 12),
-                  _SkeletonBox(width: variant == 2 ? 46 : 34, height: 10),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SkeletonCircle extends StatelessWidget {
-  const _SkeletonCircle({required this.size});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return SkeletonBox(width: size, height: size, radius: size / 2);
-  }
-}
-
-class _SkeletonBox extends StatelessWidget {
-  const _SkeletonBox({
-    required this.width,
-    required this.height,
-    this.radius = 999,
-  });
-
-  final double width;
-  final double height;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: SkeletonBox(
-        width: width,
-        height: height,
-        radius: radius,
-      ),
-    );
-  }
-}
-
-class _InlineCommentRow extends StatelessWidget {
-  const _InlineCommentRow({
-    required this.comment,
-    required this.onLike,
-    required this.onReply,
-    required this.onLongPress,
-  });
-
-  static const String _authorPenSvg =
-      '<svg width="800" height="800" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3 21h4.75L19.81 8.94003c.43-.43.43-1.12.0-1.55l-3.2-3.2c-.43-.43-1.12-.43-1.55.0L3 16.25V21z" stroke="#2563EB" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path opacity=".4" d="M13.5 5.5l5 5" stroke="#2563EB" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-  final PostComment comment;
-  final VoidCallback onLike;
-  final VoidCallback onReply;
-  final VoidCallback onLongPress;
-
-  void _openMention(BuildContext context, String username) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => UserProfileScreen(username: username),
-      ),
-    );
-  }
-
-  void _openAuthor(BuildContext context) {
-    final username = comment.authorUsername.trim();
-    if (username.isEmpty) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => UserProfileScreen(
-          username: username,
-          seedFullName: comment.authorFullName,
-          seedAvatarUrl: comment.authorAvatarUrl,
-          seedIsVerified: comment.authorIsVerified,
-          seedIsAdmin: comment.authorIsAdmin,
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        UserAvatarWithFrame(
-          avatarUrl: comment.authorAvatarUrl,
-          initials: comment.authorInitials,
-          radius: 16,
-          isAdmin: comment.authorIsAdmin,
-          framePath: comment.authorAvatarFrame,
-          preserveLayoutFootprint: true,
-          onTap: () => _openAuthor(context),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GestureDetector(
-                onLongPress: onLongPress,
-                child: _CommentMessageBlock(
-                  comment: comment,
-                  authorPenSvg: _authorPenSvg,
-                  onMentionTap: (username) => _openMention(context, username),
-                  onAuthorTap: () => _openAuthor(context),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  if (comment.timeAgo.isNotEmpty)
-                    Text(
-                      comment.timeAgo,
-                      style: TextStyle(
-                        color: const Color(0xFF6B7280),
-                        fontSize: 10.sp,
-                        fontWeight: FontWeight.w600,
-                        height: 1.33,
-                      ),
-                    ),
-                  const SizedBox(width: 14),
-                  GestureDetector(
-                    onTap: onReply,
-                    child: Text(
-                      'Reply',
-                      style: TextStyle(
-                        color: const Color(0xFF6B7280),
-                        fontSize: 10.sp,
-                        fontWeight: FontWeight.w700,
-                        height: 1.33,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        _CommentLikeButton(
-          comment: comment,
-          onLike: onLike,
-        ),
-      ],
-    );
-  }
-}
-
-class _CommentThreadBlock extends StatelessWidget {
-  const _CommentThreadBlock({
-    required this.comment,
-    required this.replies,
-    required this.isRepliesExpanded,
-    required this.isLoadingReplies,
-    required this.onLike,
-    required this.onReply,
-    required this.onReplyToReply,
-    required this.onLongPressComment,
-    this.onToggleReplies,
-    this.commentKey,
-    this.replyKeyResolver,
-    this.highlightedCommentId,
-  });
-
-  final PostComment comment;
-  final List<PostComment> replies;
-  final bool isRepliesExpanded;
-  final bool isLoadingReplies;
-  final VoidCallback onLike;
-  final VoidCallback onReply;
-  final ValueChanged<PostComment> onReplyToReply;
-  final ValueChanged<PostComment> onLongPressComment;
-  final VoidCallback? onToggleReplies;
-  final GlobalKey? commentKey;
-  final GlobalKey Function(int id)? replyKeyResolver;
-  final int? highlightedCommentId;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _CommentHighlightFrame(
-          key: commentKey,
-          isHighlighted: highlightedCommentId == comment.id,
-          child: _InlineCommentRow(
-            comment: comment,
-            onLike: onLike,
-            onReply: onReply,
-            onLongPress: () => onLongPressComment(comment),
-          ),
-        ),
-        if (comment.replyCount > 0 || replies.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.only(left: 42),
-            child: GestureDetector(
-              onTap: onToggleReplies,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 24,
-                    height: 1.5,
-                    color: const Color(0xFFD1D5DB),
-                    margin: const EdgeInsets.only(right: 8),
-                  ),
-                  Text(
-                    isLoadingReplies
-                        ? 'Loading replies...'
-                        : isRepliesExpanded
-                            ? 'Hide replies'
-                            : 'View ${comment.replyCount} ${comment.replyCount == 1 ? 'reply' : 'replies'}',
-                    style: KatsText.viewReplies(context,
-                            isLoading: isLoadingReplies)
-                        .copyWith(fontSize: 10.sp),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (isRepliesExpanded && replies.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.only(left: 42),
-            child: Column(
-              children: replies
-                  .map(
-                    (reply) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _CommentHighlightFrame(
-                        key: replyKeyResolver?.call(reply.id),
-                        isHighlighted: highlightedCommentId == reply.id,
-                        child: _InlineCommentRow(
-                          comment: reply,
-                          onLike: onLike,
-                          onReply: () => onReplyToReply(reply),
-                          onLongPress: () => onLongPressComment(reply),
-                        ),
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _CommentHighlightFrame extends StatelessWidget {
-  const _CommentHighlightFrame({
-    required this.isHighlighted,
-    required this.child,
-    super.key,
-  });
-
-  final bool isHighlighted;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 600),
-      curve: Curves.easeOut,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      decoration: BoxDecoration(
-        color: isHighlighted
-            ? (Theme.of(context).brightness == Brightness.dark
-                ? const Color(0xFF451A03)
-                : const Color(0xFFFEF3C7))
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _CommentMessageBlock extends StatelessWidget {
-  const _CommentMessageBlock({
-    required this.comment,
-    required this.authorPenSvg,
-    required this.onMentionTap,
-    required this.onAuthorTap,
-  });
-
-  final PostComment comment;
-  final String authorPenSvg;
-  final ValueChanged<String> onMentionTap;
-  final VoidCallback onAuthorTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onAuthorTap,
-                child: SpecialNameText(
-                  username: comment.authorUsername,
-                  displayName: comment.displayName,
-                  style: KatsText.commentAuthor(context),
-                ),
-              ),
-            ),
-            if (comment.authorIsAuthor) ...[
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 7,
-                  vertical: 3,
-                ),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF1E3A8A)
-                      : const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SvgPicture.string(
-                      authorPenSvg,
-                      width: 11,
-                      height: 11,
-                      colorFilter: ColorFilter.mode(
-                        Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF93C5FD)
-                            : const Color(0xFF2563EB),
-                        BlendMode.srcIn,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Author',
-                      style: TextStyle(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF93C5FD)
-                            : const Color(0xFF2563EB),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: 5),
-        CommentContent(
-          text: comment.body,
-          style: KatsText.commentBody(context),
-          onHashtagTap: (_) {},
-          onMentionTap: onMentionTap,
-          prefixSpans: [
-            if ((comment.replyToFullName ?? '').trim().isNotEmpty)
-              TextSpan(
-                text: '${comment.replyToFullName!.trim()} ',
-                style: TextStyle(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? const Color(0xFF60A5FA)
-                      : const Color(0xFF2563EB),
-                  fontWeight: FontWeight.w700,
-                ),
-                recognizer: (comment.replyToUsername ?? '').trim().isNotEmpty
-                    ? (TapGestureRecognizer()
-                      ..onTap = () {
-                        onMentionTap(comment.replyToUsername!.trim());
-                      })
-                    : null,
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _ReplyingToBar extends StatelessWidget {
-  const _ReplyingToBar({
-    required this.name,
-    required this.onClose,
-  });
-
-  final String name;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, right: 4, bottom: 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Replying to $name',
-              style: TextStyle(
-                color: const Color(0xFF6B7280),
-                fontSize: 12.sp,
-                fontWeight: FontWeight.w500,
-                height: 1.33,
-              ),
-            ),
-          ),
-          GestureDetector(
-            onTap: onClose,
-            child: Text(
-              'Cancel',
-              style: TextStyle(
-                color: const Color(0xFF6B7280),
-                fontSize: 12.sp,
-                fontWeight: FontWeight.w600,
-                height: 1.33,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _ReplyTarget {
   const _ReplyTarget({
@@ -3401,49 +1792,3 @@ IconData _getPrivacyIcon(String visibility) {
   }
 }
 
-class _CommentLikeButton extends StatelessWidget {
-  const _CommentLikeButton({
-    required this.comment,
-    required this.onLike,
-  });
-
-  final PostComment comment;
-  final VoidCallback onLike;
-
-  @override
-  Widget build(BuildContext context) {
-    final isLiked = comment.likedByMe;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const SizedBox(height: 12),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onLike,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.all(4),
-            child: Icon(
-              isLiked ? Icons.favorite : Icons.favorite_border,
-              size: 15,
-              color: isLiked ? Colors.redAccent : const Color(0xFF8E8E93),
-            ),
-          ),
-        ),
-        if (comment.likeCount > 0) ...[
-          const SizedBox(height: 2),
-          Text(
-            '${comment.likeCount}',
-            style: TextStyle(
-              color: const Color(0xFF8E8E93),
-              fontSize: 10.sp,
-              fontWeight: FontWeight.w500,
-              height: 1.33,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}

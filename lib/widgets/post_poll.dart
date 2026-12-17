@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import '../config/api_config.dart';
 import '../models/post.dart';
@@ -344,16 +345,18 @@ class _PollVoterAvatar extends StatelessWidget {
                   ),
                 ),
               )
-            : Image.network(
-                ApiConfig.assetUrl(avatarUrl),
+            : CachedNetworkImage(
+                imageUrl: ApiConfig.assetUrl(avatarUrl),
+                memCacheWidth: 48,
+                memCacheHeight: 48,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Center(
+                errorWidget: (_, __, ___) => Center(
                   child: Text(
                     voter.initials,
                     style: TextStyle(
                       color: isDark ? Colors.white : const Color(0xFF111827),
                       fontSize: 9,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
