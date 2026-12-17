@@ -41,21 +41,40 @@ class ChatThreadScreen extends StatefulWidget {
   final Post? initialGhostPost;
   final VoidCallback? onBack;
 
+  /// Clears in-memory per-thread DM message cache (called on logout).
+  static void clearMessageCache() {
+    _ChatThreadScreenState._threadMessagesCache.clear();
+  }
+
   @override
   State<ChatThreadScreen> createState() => _ChatThreadScreenState();
 }
 
 class _ChatThreadScreenState extends State<ChatThreadScreen>
     with WidgetsBindingObserver {
+  static final Map<int, List<DirectMessage>> _threadMessagesCache =
+      <int, List<DirectMessage>>{};
+  static const int _maxCachedThreads = 40;
+
   final FeedService _feedService = FeedService();
   final ScrollController _scrollController = ScrollController();
 
   MessageThread? _thread;
   List<DirectMessage> _messages = const <DirectMessage>[];
-  bool _isLoadingThread = false;
-  bool _hasLoadedThreadOnce = false;
   bool _hasMoreMessages = true;
   bool _isLoadingMoreMessages = false;
+
+  void _cacheCurrentMessages(int? threadId, List<DirectMessage> msgs) {
+    if (threadId == null || threadId <= 0) return;
+    _threadMessagesCache.remove(threadId);
+    if (_threadMessagesCache.length >= _maxCachedThreads) {
+      _threadMessagesCache.remove(_threadMessagesCache.keys.first);
+    }
+    _threadMessagesCache[threadId] = List<DirectMessage>.unmodifiable(msgs);
+  }
+
+  bool get _allowReactionsModal =>
+      (_thread?.isGroup == true) || ((_thread?.members.length ?? 0) >= 3);
 
   DirectMessage? _replyTarget;
   DirectMessage? _editingTarget;
@@ -95,6 +114,14 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     super.initState();
     _thread = widget.initialThread;
     _replyingGhostPost = widget.initialGhostPost;
+    final initialId = widget.initialThread?.id ?? widget.initialThreadId;
+    if (initialId != null && initialId > 0) {
+      final cached = _threadMessagesCache[initialId];
+      if (cached != null && cached.isNotEmpty) {
+        _messages = cached;
+        _hasMoreMessages = cached.length >= 30;
+      }
+    }
     WidgetsBinding.instance.addObserver(this);
     ConversationThemeStore.ensureInitialized();
     ConversationThemeStore.selections.addListener(_onThemeChanged);
@@ -126,6 +153,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
           widget.initialThread!.otherUser.id!,
           peerUser: widget.initialThread!.otherUser,
         );
+        // Kick off fast local Tencent C2C history read immediately in parallel with DB load
+        unawaited(_mergeTencentHistoryForThread(widget.initialThread!));
       }
       _loadThread();
     } else if (widget.initialThreadId != null) {
@@ -326,6 +355,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         reactionSummary: event.reactionSummary,
       );
       _messages = next;
+      _cacheCurrentMessages(t.id, next);
     });
   }
 
@@ -335,6 +365,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
 
     setState(() {
       _messages = _messages.where((m) => m.id != event.messageId).toList();
+      _cacheCurrentMessages(t.id, _messages);
     });
   }
 
@@ -353,6 +384,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         editedAt: event.editedAt,
       );
       _messages = next;
+      _cacheCurrentMessages(t.id, next);
     });
   }
 
@@ -404,6 +436,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     if (merged.length != _messages.length) {
       setState(() {
         _messages = merged;
+        _cacheCurrentMessages(thread.id, merged);
       });
       _scrollToBottomSoon();
     }
@@ -422,6 +455,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
 
     setState(() {
       _messages = [..._messages, event.message];
+      _cacheCurrentMessages(t.id, _messages);
       if (event.thread != null) {
         _thread = event.thread;
       }
@@ -569,25 +603,24 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
 
     _feedService.joinThread(thread.id);
     unawaited(_feedService.markThreadRead(thread.id));
-
-    setState(() {
-      _isLoadingThread = !_hasLoadedThreadOnce && _messages.isEmpty;
-      _otherUserProfile = null;
-    });
+    _otherUserProfile = null;
 
     try {
       final page = await _feedService.loadMessageThread(thread.id);
       if (!mounted) return;
 
-      setState(() {
-        if (page != null) {
+      if (page != null) {
+        final merged = TencentChatService.mergeAndDeduplicateMessages(
+          dbMessages: page.messages,
+          tencentMessages: _messages.where((m) => m.id < 0).toList(),
+        );
+        setState(() {
           _thread = page.thread;
-          _messages = page.messages;
+          _messages = merged;
           _hasMoreMessages = page.messages.length >= 30;
-        }
-        _isLoadingThread = false;
-        _hasLoadedThreadOnce = true;
-      });
+          _cacheCurrentMessages(page.thread.id, merged);
+        });
+      }
 
       _loadWallpaperSettings(thread.id);
       _scrollToBottomSoon();
@@ -607,36 +640,30 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         _ensureThreadSkinsLoaded(page);
         unawaited(_mergeTencentHistoryForThread(page.thread));
       }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoadingThread = false;
-        _hasLoadedThreadOnce = true;
-      });
-    }
+    } catch (_) {}
   }
 
   Future<void> _loadThreadById(int threadId) async {
     _feedService.joinThread(threadId);
     unawaited(_feedService.markThreadRead(threadId));
-    setState(() {
-      _isLoadingThread = true;
-      _otherUserProfile = null;
-    });
+    _otherUserProfile = null;
 
     try {
       final page = await _feedService.loadMessageThread(threadId);
       if (!mounted) return;
 
-      setState(() {
-        if (page != null) {
+      if (page != null) {
+        final merged = TencentChatService.mergeAndDeduplicateMessages(
+          dbMessages: page.messages,
+          tencentMessages: _messages.where((m) => m.id < 0).toList(),
+        );
+        setState(() {
           _thread = page.thread;
-          _messages = page.messages;
+          _messages = merged;
           _hasMoreMessages = page.messages.length >= 30;
-        }
-        _isLoadingThread = false;
-        _hasLoadedThreadOnce = true;
-      });
+          _cacheCurrentMessages(page.thread.id, merged);
+        });
+      }
       _scrollToBottomSoon();
       if (page != null) {
         _feedService.markThreadRead(threadId);
@@ -646,13 +673,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         unawaited(_mergeTencentHistoryForThread(page.thread));
       }
       _scheduleStaleCatchup(threadId);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoadingThread = false;
-        _hasLoadedThreadOnce = true;
-      });
-    }
+    } catch (_) {}
   }
 
   void _ensureThreadSkinsLoaded(MessageThreadPage page) {
@@ -909,6 +930,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   }
 
   void _showReactionsListModal(DirectMessage message, {String? initialEmoji}) {
+    if (!_allowReactionsModal) return;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -923,6 +945,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
           message: message,
           initialEmoji: initialEmoji,
           feedService: _feedService,
+          members: _thread?.members ?? const <User>[],
         );
       },
     );
@@ -1654,6 +1677,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
             }
           }
           _messages = next;
+          _cacheCurrentMessages(_thread?.id, next);
           _replyTarget = null;
           _replyingGhostPost = null;
         });
@@ -2033,6 +2057,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return ChatThreadScope(
+      allowReactionsModal: _allowReactionsModal,
       onShowReactionsModal: _showReactionsListModal,
       consumePendingReactionEffect: _consumePendingReactionEffect,
       child: Scaffold(
@@ -2149,16 +2174,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
           children: [
             if (_showMediaRetentionNotice) _buildMediaRetentionNotice(isDark),
             Expanded(
-              child: _isLoadingThread &&
-                      !_hasLoadedThreadOnce &&
-                      _messages.isEmpty
-                  ? Column(
-                      children: [
-                        const Expanded(child: MessageThreadSkeleton()),
-                        _buildComposer(theme),
-                      ],
-                    )
-                  : _buildMessagesList(theme),
+              child: _buildMessagesList(theme),
             ),
           ],
         ),

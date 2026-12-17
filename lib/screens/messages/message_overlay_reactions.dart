@@ -1,9 +1,13 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../config/api_config.dart';
+import '../../models/user.dart';
+import '../../services/auth_service.dart';
 import '../../services/conversation_theme.dart';
 import '../../services/feed_service.dart';
 import '../../utils/emoji_presentation.dart';
@@ -14,11 +18,13 @@ import 'message_bubble.dart';
 class ChatThreadScope extends InheritedWidget {
   const ChatThreadScope({
     super.key,
+    required this.allowReactionsModal,
     required this.onShowReactionsModal,
     required this.consumePendingReactionEffect,
     required super.child,
   });
 
+  final bool allowReactionsModal;
   final void Function(DirectMessage message, {String? initialEmoji})
       onShowReactionsModal;
   final bool Function(int messageId, String emoji) consumePendingReactionEffect;
@@ -28,7 +34,8 @@ class ChatThreadScope extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(ChatThreadScope oldWidget) => false;
+  bool updateShouldNotify(ChatThreadScope oldWidget) =>
+      oldWidget.allowReactionsModal != allowReactionsModal;
 }
 
 class MessengerOverlayContent extends StatefulWidget {
@@ -681,8 +688,11 @@ class MessageReactionBadges extends StatelessWidget {
                   textColor: textColor,
                   borderColor: borderColor,
                   onTap: () {
-                    HapticFeedback.lightImpact();
-                    ChatThreadScope.maybeOf(context)?.onShowReactionsModal(message, initialEmoji: s.emoji);
+                    final scope = ChatThreadScope.maybeOf(context);
+                    if (scope != null && scope.allowReactionsModal) {
+                      HapticFeedback.lightImpact();
+                      scope.onShowReactionsModal(message, initialEmoji: s.emoji);
+                    }
                   },
                 );
               }),
@@ -698,8 +708,11 @@ class MessageReactionBadges extends StatelessWidget {
                   textColor: textColor,
                   borderColor: borderColor,
                   onTap: () {
-                    HapticFeedback.lightImpact();
-                    ChatThreadScope.maybeOf(context)?.onShowReactionsModal(message, initialEmoji: 'All');
+                    final scope = ChatThreadScope.maybeOf(context);
+                    if (scope != null && scope.allowReactionsModal) {
+                      HapticFeedback.lightImpact();
+                      scope.onShowReactionsModal(message, initialEmoji: 'All');
+                    }
                   },
                 ),
             ],
@@ -887,17 +900,21 @@ class _MessengerReactionChipState extends State<_MessengerReactionChip> {
 
 class ReactionsListModalContent extends StatefulWidget {
   const ReactionsListModalContent({
+    super.key,
     required this.message,
     required this.initialEmoji,
     required this.feedService,
+    this.members = const <User>[],
   });
 
   final DirectMessage message;
   final String? initialEmoji;
   final FeedService feedService;
+  final List<User> members;
 
   @override
-  State<ReactionsListModalContent> createState() => _ReactionsListModalContentState();
+  State<ReactionsListModalContent> createState() =>
+      _ReactionsListModalContentState();
 }
 
 class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
@@ -911,10 +928,68 @@ class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
     _reactionsFuture = widget.feedService.getMessageReactions(widget.message.id);
   }
 
+  User? _findMemberById(String userId) {
+    if (userId.isEmpty) return null;
+    final me = AuthService.currentMemoryUser;
+    if (me != null && me.id == userId) return me;
+    for (final m in widget.members) {
+      if (m.id == userId) return m;
+    }
+    if (widget.message.sender.id == userId) return widget.message.sender;
+    return null;
+  }
+
+  ({String userId, String emoji, String displayName, String username, String avatarUrl})
+      _resolveReactionItem(dynamic item) {
+    String userId = '';
+    String emoji = '';
+    String fullName = '';
+    String username = '';
+    String avatarUrl = '';
+
+    if (item is MessageReaction) {
+      userId = item.userId.trim();
+      emoji = item.emoji;
+      fullName = (item.fullName ?? '').trim();
+      username = (item.username ?? '').trim();
+      avatarUrl = (item.avatarUrl ?? '').trim();
+    } else if (item is Map) {
+      userId = (item['userId'] ?? item['user_id'] ?? '').toString().trim();
+      emoji = (item['emoji'] ?? '').toString();
+      fullName = (item['fullName'] ?? item['full_name'] ?? '').toString().trim();
+      username = (item['username'] ?? '').toString().trim();
+      avatarUrl = (item['avatarUrl'] ?? item['avatar_url'] ?? '').toString().trim();
+    }
+
+    if (fullName.isEmpty || username.isEmpty || avatarUrl.isEmpty) {
+      final matched = _findMemberById(userId);
+      if (matched != null) {
+        if (fullName.isEmpty) fullName = matched.displayName.trim();
+        if (username.isEmpty) username = (matched.username ?? '').trim();
+        if (avatarUrl.isEmpty) avatarUrl = (matched.avatarUrl ?? '').trim();
+      }
+    }
+
+    final displayName = fullName.isNotEmpty
+        ? fullName
+        : (username.isNotEmpty ? '@$username' : 'Member');
+
+    return (
+      userId: userId,
+      emoji: emoji,
+      displayName: displayName,
+      username: username,
+      avatarUrl: avatarUrl,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final textColor = isDark ? const Color(0xFFE4E6EB) : const Color(0xFF050505);
+    final subTextColor =
+        isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+    final myId = AuthService.currentUserIdSync;
 
     final summary = widget.message.reactionSummary;
     final tabs = ['All', ...summary.map((s) => s.emoji)];
@@ -922,9 +997,12 @@ class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
     return FutureBuilder<Map<String, dynamic>>(
       future: _reactionsFuture,
       builder: (context, snapshot) {
-        final rawList = snapshot.hasData && snapshot.data!['reactions'] is List
+        final fetchedList = snapshot.hasData &&
+                snapshot.data!['reactions'] is List &&
+                (snapshot.data!['reactions'] as List).isNotEmpty
             ? (snapshot.data!['reactions'] as List)
-            : widget.message.reactions;
+            : null;
+        final rawList = fetchedList ?? widget.message.reactions;
 
         final filteredList = _selectedTab == 'All'
             ? rawList
@@ -938,7 +1016,7 @@ class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
         return SafeArea(
           child: Container(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height * 0.55,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.55,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -956,7 +1034,8 @@ class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: Text(
                     'Reactions',
-                    style: TextStyle(fontFamily: 'SF Pro Rounded',
+                    style: TextStyle(
+                      fontFamily: 'SF Pro Rounded',
                       fontSize: 16.sp,
                       fontWeight: FontWeight.bold,
                       color: textColor,
@@ -976,11 +1055,20 @@ class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
                           child: ChoiceChip(
                             label: Text(tab),
                             selected: isSelected,
-                            selectedColor: isDark ? const Color(0xFF3A3B3C) : const Color(0xFFE4E6EB),
-                            backgroundColor: isDark ? const Color(0xFF18191A) : const Color(0xFFF0F2F5),
-                            labelStyle: TextStyle(fontFamily: 'SF Pro Rounded',
-                              color: isSelected ? textColor : textColor.withValues(alpha: 0.7),
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            selectedColor: isDark
+                                ? const Color(0xFF3A3B3C)
+                                : const Color(0xFFE4E6EB),
+                            backgroundColor: isDark
+                                ? const Color(0xFF18191A)
+                                : const Color(0xFFF0F2F5),
+                            labelStyle: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              color: isSelected
+                                  ? textColor
+                                  : textColor.withValues(alpha: 0.7),
+                              fontWeight: isSelected
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
                             ),
                             onSelected: (val) {
                               if (val) setState(() => _selectedTab = tab);
@@ -993,7 +1081,8 @@ class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
                 ],
                 const SizedBox(height: 8),
                 const Divider(height: 1),
-                if (snapshot.connectionState == ConnectionState.waiting)
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    filteredList.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(24),
                     child: CircularProgressIndicator.adaptive(),
@@ -1003,7 +1092,10 @@ class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
                     padding: const EdgeInsets.all(24),
                     child: Text(
                       'No reactions yet',
-                      style: TextStyle(fontFamily: 'SF Pro Rounded',color: textColor.withValues(alpha: 0.6)),
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        color: textColor.withValues(alpha: 0.6),
+                      ),
                     ),
                   )
                 else
@@ -1012,22 +1104,72 @@ class _ReactionsListModalContentState extends State<ReactionsListModalContent> {
                       shrinkWrap: true,
                       itemCount: filteredList.length,
                       itemBuilder: (context, index) {
-                        final item = filteredList[index];
-                        final emoji = item is MessageReaction
-                            ? item.emoji
-                            : (item['emoji']?.toString() ?? '');
-                        final name = item is MessageReaction
-                            ? 'User ${item.userId.substring(0, item.userId.length > 8 ? 8 : item.userId.length)}'
-                            : (item['fullName']?.toString() ?? item['username']?.toString() ?? 'User');
+                        final r = _resolveReactionItem(filteredList[index]);
+                        final resolvedAvatar = ApiConfig.assetUrl(r.avatarUrl);
+                        final isMe = myId.isNotEmpty && r.userId == myId;
+                        final initials = r.displayName.isNotEmpty
+                            ? r.displayName[0].toUpperCase()
+                            : '?';
 
                         return ListTile(
-                          leading: Text(emoji, style: TextStyle(fontFamily: 'SF Pro Rounded',fontSize: 22.sp)),
+                          leading: CircleAvatar(
+                            radius: 19,
+                            backgroundColor: isDark
+                                ? const Color(0xFF2D2E30)
+                                : const Color(0xFFE5E7EB),
+                            backgroundImage: resolvedAvatar.isNotEmpty
+                                ? CachedNetworkImageProvider(
+                                    resolvedAvatar,
+                                    maxWidth: 100,
+                                    maxHeight: 100,
+                                  )
+                                : null,
+                            child: resolvedAvatar.isEmpty
+                                ? Text(
+                                    initials,
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      fontSize: 13.sp,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF4B5563),
+                                    ),
+                                  )
+                                : null,
+                          ),
                           title: Text(
-                            name,
-                            style: TextStyle(fontFamily: 'SF Pro Rounded',
-                              fontSize: 13.sp,
-                              fontWeight: FontWeight.w600,
+                            r.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              fontSize: 13.5.sp,
+                              fontWeight: FontWeight.w700,
                               color: textColor,
+                            ),
+                          ),
+                          subtitle: (isMe || r.username.isNotEmpty)
+                              ? Text(
+                                  isMe
+                                      ? (r.username.isNotEmpty
+                                          ? '@${r.username} • You'
+                                          : 'You')
+                                      : '@${r.username}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    fontSize: 11.5.sp,
+                                    color: subTextColor,
+                                  ),
+                                )
+                              : null,
+                          trailing: Text(
+                            r.emoji,
+                            style: TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              fontSize: 22.sp,
                             ),
                           ),
                         );

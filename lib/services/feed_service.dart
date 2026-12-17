@@ -374,15 +374,35 @@ class MessageReaction {
   const MessageReaction({
     required this.userId,
     required this.emoji,
+    this.username,
+    this.fullName,
+    this.avatarUrl,
   });
 
   final String userId;
   final String emoji;
+  final String? username;
+  final String? fullName;
+  final String? avatarUrl;
+
+  String get displayName {
+    final fn = (fullName ?? '').trim();
+    if (fn.isNotEmpty) return fn;
+    final un = (username ?? '').trim();
+    if (un.isNotEmpty) return un;
+    return '';
+  }
 
   factory MessageReaction.fromJson(Map<String, dynamic> json) {
+    final fn = (json['fullName'] ?? json['full_name'])?.toString().trim();
+    final un = json['username']?.toString().trim();
+    final av = (json['avatarUrl'] ?? json['avatar_url'])?.toString().trim();
     return MessageReaction(
       userId: json['userId']?.toString() ?? json['user_id']?.toString() ?? '',
       emoji: json['emoji']?.toString() ?? '',
+      username: (un != null && un.isNotEmpty) ? un : null,
+      fullName: (fn != null && fn.isNotEmpty) ? fn : null,
+      avatarUrl: (av != null && av.isNotEmpty) ? av : null,
     );
   }
 }

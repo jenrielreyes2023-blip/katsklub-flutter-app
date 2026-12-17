@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/api_config.dart';
 import '../models/user.dart';
+import '../screens/messages/chat_thread_screen.dart';
 import 'push_notification_service.dart';
 import 'tencent_chat_service.dart';
 import 'voice_room_controller.dart';
@@ -932,7 +933,8 @@ class AuthService {
       debugPrint('[AuthService] logout leaveRoom error: $e');
     }
 
-    // 0b. Logout from Tencent Cloud Chat SDK
+    // 0b. Logout from Tencent Cloud Chat SDK & clear in-memory DM cache
+    ChatThreadScreen.clearMessageCache();
     try {
       await TencentChatService.instance.logout();
     } catch (e) {
