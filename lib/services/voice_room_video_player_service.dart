@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../models/voice_room_video_state.dart';
@@ -31,6 +33,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   String? _errorMessage;
   bool _localMuted = false;
   bool _speakerMuted = false;
+  bool _captionsEnabled = true;
+  bool _hasLoadedCaptions = false;
   bool _resolvedIsLive = false;
   bool _isDraggingSeek = false;
   bool _isSeeking = false;
@@ -53,6 +57,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   bool get isLocalMuted => _localMuted;
   bool get isSpeakerMuted => _speakerMuted;
   bool get isEffectivelyMuted => _speakerMuted || _localMuted;
+  bool get captionsEnabled => _captionsEnabled;
+  bool get hasCaptions => _hasLoadedCaptions || _state.subtitleUrl.isNotEmpty;
   bool get isResolvedLive => _resolvedIsLive || _state.isLive;
   bool get isInitialized => _player?.value.isInitialized == true;
   bool get _isRemoteProgressiveVod =>
@@ -113,6 +119,11 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   void toggleLocalMute() {
     _localMuted = !_localMuted;
     _applyCurrentVolume();
+    notifyListeners();
+  }
+
+  void toggleCaptions() {
+    _captionsEnabled = !_captionsEnabled;
     notifyListeners();
   }
 
@@ -186,6 +197,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _lastLiveCatchupAt = null;
     _lastVodSeekAt = null;
     _localMuted = false;
+    _hasLoadedCaptions = false;
     notifyListeners();
   }
 
@@ -194,6 +206,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _player = null;
     _ytWebFallback = null;
     _loadedMediaKey = null;
+    _hasLoadedCaptions = false;
     if (old != null) {
       old.removeListener(_onPlayerTick);
       old.dispose();
@@ -365,27 +378,52 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         resolvedLive = resolved.isLive || _state.isLive;
       }
 
-      if (playableUrl.isEmpty) {
+      final candidateUrls = <String>[
+        if (playableUrl.isNotEmpty) playableUrl,
+        for (final fb in state.fallbackUrls)
+          if (fb.trim().isNotEmpty && fb.trim() != playableUrl) fb.trim(),
+      ];
+
+      if (candidateUrls.isEmpty) {
+        if (state.embedUrl.isNotEmpty) {
+          _activateEmbedWebFallback(_state.isActive ? _state : state);
+          return;
+        }
         _isLoading = false;
         _errorMessage = 'Invalid stream URL.';
         notifyListeners();
         return;
       }
 
-      final uri = Uri.parse(playableUrl);
-      final player = VideoPlayerController.networkUrl(
-        uri,
-        httpHeaders: state.headers,
-        videoPlayerOptions: VideoPlayerOptions(
-          mixWithOthers: true,
-          allowBackgroundPlayback: true,
-        ),
-      );
+      VideoPlayerController? player;
+      Object? lastInitErr;
+      for (final candidate in candidateUrls) {
+        final attempt = VideoPlayerController.networkUrl(
+          Uri.parse(candidate),
+          httpHeaders: state.headers,
+          videoPlayerOptions: VideoPlayerOptions(
+            mixWithOthers: true,
+            allowBackgroundPlayback: true,
+          ),
+        );
+        try {
+          await attempt.initialize();
+          if (gen != _loadGeneration) {
+            await attempt.dispose();
+            return;
+          }
+          player = attempt;
+          break;
+        } catch (err) {
+          lastInitErr = err;
+          debugPrint('[VoiceRoomVideoPlayerService] Candidate failed ($candidate): $err');
+          await attempt.dispose();
+          if (gen != _loadGeneration) return;
+        }
+      }
 
-      await player.initialize();
-      if (gen != _loadGeneration) {
-        await player.dispose();
-        return;
+      if (player == null) {
+        throw lastInitErr ?? Exception('All stream candidates failed');
       }
 
       final playerDurMs = player.value.duration.inMilliseconds;
@@ -428,6 +466,10 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       _ensureDriftSyncTimer();
       notifyListeners();
 
+      if (state.subtitleUrl.isNotEmpty) {
+        unawaited(_loadSubtitlesAsync(player, state, gen));
+      }
+
       // ExoPlayer HLS VOD streams occasionally reset to 0:00 once the first
       // media segment decodes; recheck at 800ms & 2000ms and snap to live time.
       // Skip for progressive MP4/MKV relay VODs so initial buffering is never aborted.
@@ -450,10 +492,77 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
         _activateYouTubeWebFallback(_state.isActive ? _state : state);
         return;
       }
+      if (state.embedUrl.isNotEmpty) {
+        _activateEmbedWebFallback(_state.isActive ? _state : state);
+        return;
+      }
       _isLoading = false;
       _errorMessage = 'Unable to play this stream. Check if link is online.';
       notifyListeners();
     }
+  }
+
+  Future<void> _loadSubtitlesAsync(
+    VideoPlayerController player,
+    VoiceRoomVideoState state,
+    int gen,
+  ) async {
+    final primary = state.subtitleUrl.trim();
+    if (primary.isEmpty) return;
+
+    final subCandidates = <String>[primary];
+    try {
+      final subUri = Uri.parse(primary);
+      for (final fb in state.fallbackUrls) {
+        final fbUri = Uri.tryParse(fb);
+        if (fbUri != null && fbUri.host.isNotEmpty && fbUri.host != subUri.host) {
+          final alt = subUri
+              .replace(scheme: fbUri.scheme, host: fbUri.host, port: fbUri.port)
+              .toString();
+          if (!subCandidates.contains(alt)) subCandidates.add(alt);
+        }
+      }
+    } catch (_) {}
+
+    for (final subUrl in subCandidates) {
+      try {
+        final resp = await http
+            .get(Uri.parse(subUrl), headers: state.headers)
+            .timeout(const Duration(seconds: 10));
+        if (gen != _loadGeneration || _player != player) return;
+        if (resp.statusCode == 200 && resp.bodyBytes.isNotEmpty) {
+          var vttText = utf8.decode(resp.bodyBytes, allowMalformed: true);
+          if (vttText.startsWith('\uFEFF')) {
+            vttText = vttText.substring(1);
+          }
+          if (vttText.trim().isEmpty) continue;
+          final captionFile = WebVTTCaptionFile(vttText);
+          await player.setClosedCaptionFile(Future.value(captionFile));
+          if (gen != _loadGeneration || _player != player) return;
+          _hasLoadedCaptions = true;
+          notifyListeners();
+          return;
+        }
+      } catch (e) {
+        debugPrint('[VoiceRoomVideoPlayerService] Subtitle fetch failed ($subUrl): $e');
+      }
+    }
+  }
+
+  void _activateEmbedWebFallback(VoiceRoomVideoState state) {
+    final embedUrl = state.embedUrl.trim();
+    if (embedUrl.isEmpty) return;
+    final webCtrl = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.black)
+      ..loadRequest(
+        Uri.parse(embedUrl),
+        headers: const {'Referer': 'https://hianime.fm/'},
+      );
+    _ytWebFallback = webCtrl;
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
   }
 
   void _activateYouTubeWebFallback(VoiceRoomVideoState state) {

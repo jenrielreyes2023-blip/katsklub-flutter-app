@@ -184,6 +184,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                         fit: StackFit.expand,
                         children: [
                           _buildVideoSurface(state),
+                          _buildSubtitleOverlay(bottomOffset: _showControls ? 38.h : 10.h),
                           if (isLoading) _buildLoadingOverlay(state),
                           if (errorMessage != null) _buildErrorOverlay(errorMessage),
                           if (_showControls || errorMessage != null)
@@ -237,7 +238,7 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
             SizedBox(height: 3.h),
             Text(
               _canControl
-                  ? 'Play YouTube, M3U playlists, or HLS live streams together'
+                  ? 'Play YouTube, Anime, M3U playlists, or HLS live streams together'
                   : 'Waiting for the room owner or admin to start a video...',
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -354,6 +355,48 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
       );
     }
     return const ColoredBox(color: Color(0xFF0B0D14));
+  }
+
+  Widget _buildSubtitleOverlay({required double bottomOffset}) {
+    if (!_playerService.captionsEnabled) return const SizedBox.shrink();
+    final p = _playerService.player;
+    if (p == null || !p.value.isInitialized) return const SizedBox.shrink();
+    final captionText = p.value.caption.text.trim();
+    if (captionText.isEmpty) return const SizedBox.shrink();
+
+    return Positioned(
+      left: 14.w,
+      right: 14.w,
+      bottom: bottomOffset,
+      child: IgnorePointer(
+        child: Center(
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(5.r),
+            ),
+            child: Text(
+              captionText,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 10.5.sp,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
+                shadows: const [
+                  Shadow(
+                    color: Colors.black,
+                    blurRadius: 3,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildLoadingOverlay(VoiceRoomVideoState state) {
@@ -683,6 +726,28 @@ class _VoiceRoomVideoStageState extends State<VoiceRoomVideoStage> {
                     ),
                   ),
                 SizedBox(width: 8.w),
+                if (_playerService.hasCaptions) ...[
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _playerService.toggleCaptions();
+                      _scheduleHideControls();
+                    },
+                    child: Padding(
+                      padding: EdgeInsets.all(4.r),
+                      child: Icon(
+                        _playerService.captionsEnabled
+                            ? Icons.closed_caption_rounded
+                            : Icons.closed_caption_disabled_rounded,
+                        color: _playerService.captionsEnabled
+                            ? const Color(0xFF1DBBFF)
+                            : Colors.white70,
+                        size: 16.r,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 2.w),
+                ],
                 GestureDetector(
                   onTap: _toggleLocalMute,
                   child: Padding(
@@ -789,6 +854,38 @@ class _VoiceRoomVideoFullscreenPageState
                   const Center(
                     child: CircularProgressIndicator(color: Color(0xFF1DBBFF)),
                   ),
+                if (isInitialized &&
+                    widget.playerService.captionsEnabled &&
+                    p.value.caption.text.trim().isNotEmpty)
+                  Positioned(
+                    left: 36,
+                    right: 36,
+                    bottom: 28,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.74),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            p.value.caption.text.trim(),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (_showOverlay)
                   Positioned(
                     top: 16,
@@ -812,6 +909,18 @@ class _VoiceRoomVideoFullscreenPageState
                             ),
                           ),
                         ),
+                        if (widget.playerService.hasCaptions)
+                          IconButton(
+                            onPressed: widget.playerService.toggleCaptions,
+                            icon: Icon(
+                              widget.playerService.captionsEnabled
+                                  ? Icons.closed_caption_rounded
+                                  : Icons.closed_caption_disabled_rounded,
+                              color: widget.playerService.captionsEnabled
+                                  ? const Color(0xFF1DBBFF)
+                                  : Colors.white70,
+                            ),
+                          ),
                         IconButton(
                           onPressed: widget.onToggleLocalMute,
                           icon: Icon(

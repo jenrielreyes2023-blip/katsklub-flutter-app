@@ -13,12 +13,14 @@ import '../services/auth_service.dart';
 import '../services/voice_room_controller.dart';
 import '../services/youtube_service.dart';
 import 'smooth_bottom_sheet.dart';
+import 'voice_room_anime_tab.dart';
 
 /// Host & Admin picker sheet for Video Mode (Watch Party).
 /// Supports:
 /// - Tab 1: YouTube Search & YouTube URL / Live link
-/// - Tab 2: Open M3U Playlist URL / Local .m3u file / Direct .m3u8 & .mp4 streams
-/// - Tab 3: Xtream Codes API Login (Server URL, Username, Password, Live TV / Movies)
+/// - Tab 2: Anime Search, Episodes & Sub/Dub Watch Party
+/// - Tab 3: Open M3U Playlist URL / Local .m3u file / Direct .m3u8 & .mp4 streams
+/// - Tab 4: Xtream Codes API Login (Server URL, Username, Password, Live TV / Movies)
 class VoiceRoomVideoPickerSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context,
@@ -116,9 +118,9 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 3,
+      length: 4,
       vsync: this,
-      initialIndex: _memLastTabIndex.clamp(0, 2),
+      initialIndex: _memLastTabIndex.clamp(0, 3),
     );
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging) {
@@ -932,9 +934,11 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
             indicatorWeight: 2.5,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white54,
-            labelStyle: TextStyle(fontSize: 11.5.sp, fontWeight: FontWeight.w700),
+            labelStyle: TextStyle(fontSize: 11.sp, fontWeight: FontWeight.w700),
+            labelPadding: EdgeInsets.symmetric(horizontal: 6.w),
             tabs: const [
               Tab(text: 'YouTube'),
+              Tab(text: 'Anime'),
               Tab(text: 'M3U / HLS'),
               Tab(text: 'Xtream API'),
             ],
@@ -944,6 +948,12 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
               controller: _tabController,
               children: [
                 _buildYouTubeTab(),
+                VoiceRoomAnimeTab(
+                  controller: widget.controller,
+                  onVideoStarted: () {
+                    if (mounted) Navigator.of(context).pop();
+                  },
+                ),
                 _buildM3uTab(),
                 _buildXtreamTab(),
               ],

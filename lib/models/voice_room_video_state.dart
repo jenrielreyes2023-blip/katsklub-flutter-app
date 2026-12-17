@@ -1,10 +1,13 @@
 class VoiceRoomVideoState {
   final bool isActive;
-  final String sourceType; // 'youtube' | 'hls' | 'mp4' | 'm3u_channel'
+  final String sourceType; // 'youtube' | 'anime' | 'hls' | 'mp4' | 'm3u_channel'
   final String url;
   final String title;
   final String thumbnailUrl;
   final String youtubeId;
+  final String subtitleUrl;
+  final String embedUrl;
+  final List<String> fallbackUrls;
   final bool isLive;
   final bool isPlaying;
   final int positionMs;
@@ -21,6 +24,9 @@ class VoiceRoomVideoState {
     this.title = '',
     this.thumbnailUrl = '',
     this.youtubeId = '',
+    this.subtitleUrl = '',
+    this.embedUrl = '',
+    this.fallbackUrls = const [],
     this.isLive = false,
     this.isPlaying = false,
     this.positionMs = 0,
@@ -34,9 +40,12 @@ class VoiceRoomVideoState {
   static const VoiceRoomVideoState empty = VoiceRoomVideoState();
 
   bool get isYoutube => sourceType == 'youtube' && youtubeId.isNotEmpty;
+  bool get isAnime => sourceType == 'anime';
 
   /// Unique key identifying the currently loaded media stream.
-  String get mediaKey => isYoutube ? 'yt:$youtubeId' : '$sourceType:$url';
+  String get mediaKey => isYoutube
+      ? 'yt:$youtubeId'
+      : '$sourceType:${url.isNotEmpty ? url : embedUrl}';
 
   /// Estimated live playback position accounting for elapsed time since server sync.
   int get livePositionMs {
@@ -64,6 +73,14 @@ class VoiceRoomVideoState {
       });
     }
 
+    final rawFallbacks = json['fallbackUrls'];
+    final parsedFallbacks = rawFallbacks is List
+        ? rawFallbacks
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : const <String>[];
+
     return VoiceRoomVideoState(
       isActive: true,
       sourceType: (json['sourceType'] ?? '').toString(),
@@ -71,6 +88,9 @@ class VoiceRoomVideoState {
       title: (json['title'] ?? '').toString(),
       thumbnailUrl: (json['thumbnailUrl'] ?? '').toString(),
       youtubeId: (json['youtubeId'] ?? '').toString(),
+      subtitleUrl: (json['subtitleUrl'] ?? '').toString(),
+      embedUrl: (json['embedUrl'] ?? '').toString(),
+      fallbackUrls: parsedFallbacks,
       isLive: json['isLive'] == true,
       isPlaying: json['isPlaying'] == true,
       positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
