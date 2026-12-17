@@ -342,20 +342,31 @@ class MessagesThreadListSliver extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          thread.isGroup == true
-                              ? Text(
-                                  thread.name.isNotEmpty
-                                      ? thread.name
-                                      : 'Group chat',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: KatsText.threadName(context),
-                                )
-                              : SpecialNameText(
-                                  username: thread.otherUser.username ?? '',
-                                  displayName: thread.otherUser.displayName,
-                                  style: KatsText.threadName(context),
-                                ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: thread.isGroup == true
+                                    ? Text(
+                                        thread.name.isNotEmpty
+                                            ? thread.name
+                                            : 'Group chat',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: KatsText.threadName(context),
+                                      )
+                                    : SpecialNameText(
+                                        username:
+                                            thread.otherUser.username ?? '',
+                                        displayName:
+                                            thread.otherUser.displayName,
+                                        style: KatsText.threadName(context),
+                                      ),
+                              ),
+                              if (!thread.isGroup && otherId.isNotEmpty)
+                                _ThreadInVoiceRoomLabel(userId: otherId),
+                            ],
+                          ),
                           const SizedBox(height: 3),
                           if (isTyping)
                             const ThreadTypingPreview()
@@ -390,8 +401,6 @@ class MessagesThreadListSliver extends StatelessWidget {
                                 ),
                               ],
                             ),
-                          if (!thread.isGroup && otherId.isNotEmpty)
-                            _ThreadInVoiceRoomLabel(userId: otherId),
                         ],
                       ),
                     ),
@@ -530,7 +539,7 @@ class _ThreadInVoiceRoomLabelState extends State<_ThreadInVoiceRoomLabel> {
           behavior: HitTestBehavior.opaque,
           onTap: () => _openVoiceRoom(roomId),
           child: Padding(
-            padding: const EdgeInsets.only(top: 3, right: 12, bottom: 2),
+            padding: const EdgeInsets.only(left: 8, top: 2, bottom: 2),
             child: Text(
               'In a voiceroom',
               maxLines: 1,
