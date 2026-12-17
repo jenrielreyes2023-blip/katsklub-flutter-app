@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../utils/motion_prefs.dart';
+
 class RainbowShimmerText extends StatefulWidget {
   const RainbowShimmerText({
     super.key,
@@ -24,13 +26,29 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
 
+  bool _reduceMotion = false;
+
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3000), // Slower, smoother rainbow shift
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = shouldReduceMotion(context);
+    _reduceMotion = nextReduce;
+    if (_reduceMotion) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
   }
 
   @override
@@ -50,6 +68,28 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText>
         color: Colors.white, // Required for ShaderMask to apply fully
       ),
     );
+
+    if (_reduceMotion) {
+      return ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (bounds) {
+          return const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFFFF2A2A), // Red
+              Color(0xFFFF7A00), // Orange
+              Color(0xFFFFD600), // Yellow
+              Color(0xFF00E575), // Green
+              Color(0xFF00B2FF), // Blue
+              Color(0xFF9E00FF), // Violet
+            ],
+            stops: [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
+          ).createShader(bounds);
+        },
+        child: textWidget,
+      );
+    }
 
     return RepaintBoundary(
       child: AnimatedBuilder(

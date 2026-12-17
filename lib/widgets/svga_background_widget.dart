@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svga/flutter_svga.dart';
 
+import '../utils/motion_prefs.dart';
+
 /// A reusable background widget supporting both static images and SVGA animations.
 class DynamicBackgroundWidget extends StatefulWidget {
   final String? bgImagePath;
@@ -21,13 +23,28 @@ class DynamicBackgroundWidget extends StatefulWidget {
 class _DynamicBackgroundWidgetState extends State<DynamicBackgroundWidget>
     with SingleTickerProviderStateMixin {
   SVGAAnimationController? _animationController;
+  bool _reduceMotion = false;
+  bool _loadedSvga = false;
 
   @override
   void initState() {
     super.initState();
     _animationController = SVGAAnimationController(vsync: this);
-    if (widget.svgaPath != null) {
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = shouldReduceMotion(context);
+    _reduceMotion = nextReduce;
+    if (_reduceMotion) {
+      _animationController?.stop();
+    } else if (!_loadedSvga && widget.svgaPath != null) {
+      _loadedSvga = true;
       _loadSvga(widget.svgaPath!);
+    } else if (_animationController?.videoItem != null &&
+        !(_animationController?.isAnimating ?? false)) {
+      _animationController?.repeat();
     }
   }
 
@@ -35,7 +52,12 @@ class _DynamicBackgroundWidgetState extends State<DynamicBackgroundWidget>
   void didUpdateWidget(covariant DynamicBackgroundWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.svgaPath != oldWidget.svgaPath && widget.svgaPath != null) {
-      _loadSvga(widget.svgaPath!);
+      if (_reduceMotion) {
+        _loadedSvga = false;
+      } else {
+        _loadedSvga = true;
+        _loadSvga(widget.svgaPath!);
+      }
     }
   }
 
@@ -45,7 +67,9 @@ class _DynamicBackgroundWidgetState extends State<DynamicBackgroundWidget>
       if (mounted) {
         setState(() {
           _animationController?.videoItem = videoItem;
-          _animationController?.repeat();
+          if (!_reduceMotion) {
+            _animationController?.repeat();
+          }
         });
       }
     } catch (e) {
@@ -73,7 +97,9 @@ class _DynamicBackgroundWidgetState extends State<DynamicBackgroundWidget>
           ),
 
         // 2. SVGA Animation Layer
-        if (widget.svgaPath != null && _animationController?.videoItem != null)
+        if (!_reduceMotion &&
+            widget.svgaPath != null &&
+            _animationController?.videoItem != null)
           Positioned.fill(
             child: SVGAImage(
               _animationController!,

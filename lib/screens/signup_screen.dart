@@ -2412,6 +2412,12 @@ class _SignupScreenState extends State<SignupScreen> {
                 controller: _otpController,
                 enabled: !_isLoading && !_didCompleteSignup,
                 keyboardType: TextInputType.number,
+                autofillHints: _isPhoneSignup
+                    ? const [AutofillHints.oneTimeCode]
+                    : const [
+                        AutofillHints.emailOTPCode,
+                        AutofillHints.oneTimeCode,
+                      ],
                 maxLength: 6,
                 style: TextStyle(fontSize: 13.5.sp, color: primaryText),
                 decoration: _inputDecoration(

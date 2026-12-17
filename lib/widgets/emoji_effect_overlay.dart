@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../services/emoji_effect_service.dart';
+import '../utils/motion_prefs.dart';
 
 /// Manages a single full-screen Telegram-style animated WebP emoji effect
 /// overlay at a time.
@@ -45,6 +46,8 @@ class EmojiEffectOverlay {
     Offset? anchor,
     double? maxSize,
   }) async {
+    if (shouldReduceMotion(context)) return;
+
     final emoji = EmojiEffectService.extractSingleEmoji(rawText);
     if (emoji == null) return;
 

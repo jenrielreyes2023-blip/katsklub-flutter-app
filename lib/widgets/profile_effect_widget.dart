@@ -7,6 +7,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
+import '../utils/motion_prefs.dart';
 
 /// Configuration definition for a profile effect.
 class ProfileEffectConfig {
@@ -5043,7 +5044,11 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _prefetchIfNeeded();
+    if (!shouldReduceMotion(context)) {
+      _prefetchIfNeeded();
+    } else {
+      _cleanupTimers();
+    }
   }
 
   @override
@@ -5055,8 +5060,8 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
 
   @override
   Widget build(BuildContext context) {
-    // When scrolled offscreen, unmount images completely to pause decode loop and eliminate GPU raster load
-    if (!widget.isActive) {
+    // When scrolled offscreen or OS Reduce Motion is enabled, skip heavy WebP effects
+    if (!widget.isActive || shouldReduceMotion(context)) {
       return const SizedBox.shrink();
     }
 

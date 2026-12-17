@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:lottie/lottie.dart';
 import 'package:flutter_svga/flutter_svga.dart';
 import '../config/api_config.dart';
+import '../utils/motion_prefs.dart';
 
 final ValueNotifier<String> equippedAdminFrameNotifier = ValueNotifier<String>('none');
 
@@ -382,6 +383,8 @@ class _LottieFrameOverlay extends StatefulWidget {
 class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  bool _loaded = false;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
@@ -390,9 +393,20 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = shouldReduceMotion(context);
+    if (nextReduce != _reduceMotion) {
+      _reduceMotion = nextReduce;
+      _syncPlayback();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _LottieFrameOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.framePath != widget.framePath) {
+      _loaded = false;
       _controller.stop();
       _controller.reset();
     }
@@ -404,17 +418,29 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
     super.dispose();
   }
 
+  void _syncPlayback() {
+    if (!_loaded) return;
+    final pathLower = widget.framePath.toLowerCase();
+    final isWing = pathLower.contains('wing_frame');
+    if (_reduceMotion) {
+      _controller.stop();
+      _controller.value = isWing ? 0.5 : 0.0;
+    } else if (!_controller.isAnimating) {
+      if (isWing) {
+        // Wing frame skips initial circle morph state and continuously loops expanded wings segment
+        _controller.repeat(min: 0.35, max: 1.0);
+      } else {
+        // Full uncut animation loop for standard Lottie frames
+        _controller.repeat();
+      }
+    }
+  }
+
   void _onLoaded(LottieComposition composition) {
     if (!mounted) return;
+    _loaded = true;
     _controller.duration = composition.duration;
-    final pathLower = widget.framePath.toLowerCase();
-    if (pathLower.contains('wing_frame')) {
-      // Wing frame skips initial circle morph state and continuously loops expanded wings segment
-      _controller.repeat(min: 0.35, max: 1.0);
-    } else {
-      // Full uncut animation loop for standard Lottie frames
-      _controller.repeat();
-    }
+    _syncPlayback();
   }
 
   @override
@@ -521,12 +547,34 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
   SVGAAnimationController? _controller;
   String? _loadedPath;
   String? _acquiredPath;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
     super.initState();
     _controller = SVGAAnimationController(vsync: this);
     _loadSvga(fromInitState: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = shouldReduceMotion(context);
+    if (nextReduce != _reduceMotion) {
+      _reduceMotion = nextReduce;
+      _syncSvgaPlayback();
+    }
+  }
+
+  void _syncSvgaPlayback() {
+    final controller = _controller;
+    if (controller == null || controller.videoItem == null) return;
+    if (_reduceMotion) {
+      controller.stop();
+      controller.value = 0.0;
+    } else if (!controller.isAnimating) {
+      controller.repeat();
+    }
   }
 
   @override
@@ -547,7 +595,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
       _acquiredPath = path;
     }
     _controller?.videoItem = videoItem;
-    _controller?.repeat();
+    _syncSvgaPlayback();
   }
 
   void _detachCurrentItem() {

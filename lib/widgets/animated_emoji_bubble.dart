@@ -7,6 +7,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import '../services/emoji_effect_service.dart';
 import '../utils/emoji_presentation.dart';
+import '../utils/motion_prefs.dart';
 
 /// Renders a single-emoji DM chat message using Google Noto Emoji Lottie
 /// (`fonts.gstatic.com/s/e/notoemoji/latest/<CODE>/lottie.json`).
@@ -155,8 +156,10 @@ class _AnimatedEmojiBubbleState extends State<AnimatedEmojiBubble>
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = shouldReduceMotion(context);
     final file = _file;
-    final mountLottie = _isVisible && file != null && !_hasError;
+    final mountLottie =
+        !reduceMotion && _isVisible && file != null && !_hasError;
 
     return VisibilityDetector(
       key: widget.visibilityKey,
@@ -324,8 +327,9 @@ class _AnimatedEmojiGlyphState extends State<AnimatedEmojiGlyph> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = shouldReduceMotion(context);
     final file = _file;
-    final showAnimated = _isPlaying && file != null;
+    final showAnimated = !reduceMotion && _isPlaying && file != null;
     return SizedBox(
       width: widget.size,
       height: widget.size,
@@ -506,9 +510,10 @@ class _AnimatedEmojiLottieGlyphState extends State<AnimatedEmojiLottieGlyph>
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = shouldReduceMotion(context);
     final file = _file;
     final mountLottie =
-        _activated && _isVisible && file != null && !_hasError;
+        !reduceMotion && _activated && _isVisible && file != null && !_hasError;
 
     return VisibilityDetector(
       key: widget.visibilityKey,

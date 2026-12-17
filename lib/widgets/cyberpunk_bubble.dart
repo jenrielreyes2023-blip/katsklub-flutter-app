@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../utils/motion_prefs.dart';
+
 /// Single shared animation clock for all visible [CyberpunkBubble] widgets.
 /// Uses one lightweight [Ticker] throttled to ~30fps so multiple chat bubbles
 /// never spawn dozens of independent tickers or rebuild widget subtrees.
@@ -81,7 +83,8 @@ class _CyberpunkBubbleState extends State<CyberpunkBubble> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final enabled = TickerMode.valuesOf(context).enabled;
+    final enabled =
+        TickerMode.valuesOf(context).enabled && !shouldReduceMotion(context);
     if (enabled && !_subscribed) {
       _subscribed = true;
       _CyberpunkClock.instance.retain();

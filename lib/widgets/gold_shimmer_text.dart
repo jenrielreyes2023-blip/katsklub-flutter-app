@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../utils/motion_prefs.dart';
+
 class GoldShimmerText extends StatefulWidget {
   const GoldShimmerText({
     super.key,
@@ -24,13 +26,29 @@ class _GoldShimmerTextState extends State<GoldShimmerText>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
 
+  bool _reduceMotion = false;
+
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2500),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = shouldReduceMotion(context);
+    _reduceMotion = nextReduce;
+    if (_reduceMotion) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+      }
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
   }
 
   @override
@@ -50,6 +68,26 @@ class _GoldShimmerTextState extends State<GoldShimmerText>
         color: Colors.white, // Overridden by ShaderMask
       ),
     );
+
+    if (_reduceMotion) {
+      return ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (bounds) {
+          return const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFFD4AF37), // Metallic Gold
+              Color(0xFFFFDF73), // Sparkling Golden Yellow
+              Color(0xFFFFD700), // Pure Gold
+              Color(0xFFD4AF37), // Metallic Gold
+            ],
+            stops: [0.0, 0.35, 0.65, 1.0],
+          ).createShader(bounds);
+        },
+        child: textWidget,
+      );
+    }
 
     return RepaintBoundary(
       child: AnimatedBuilder(

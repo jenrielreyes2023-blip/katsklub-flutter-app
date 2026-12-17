@@ -567,6 +567,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   controller: _otpController,
                                   enabled: !_isLoading,
                                   keyboardType: TextInputType.number,
+                                  autofillHints: const [AutofillHints.oneTimeCode],
                                   maxLength: 6,
                                   style: TextStyle(
                                     fontSize: 13.5.sp,
@@ -1290,6 +1291,12 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
                 controller: _otpController,
                 enabled: !_isLoading,
                 keyboardType: TextInputType.number,
+                autofillHints: _method == 'phone'
+                    ? const [AutofillHints.oneTimeCode]
+                    : const [
+                        AutofillHints.emailOTPCode,
+                        AutofillHints.oneTimeCode,
+                      ],
                 maxLength: 6,
                 style: TextStyle(fontSize: 13.5.sp, color: primaryText),
                 decoration: InputDecoration(
@@ -1314,6 +1321,7 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
                 controller: _passwordController,
                 enabled: !_isLoading,
                 obscureText: true,
+                autofillHints: const [AutofillHints.newPassword],
                 style: TextStyle(fontSize: 12.5.sp, color: primaryText),
                 decoration: InputDecoration(
                   isDense: true,

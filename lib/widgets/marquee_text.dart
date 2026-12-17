@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../utils/motion_prefs.dart';
+
 /// Reusable lightweight marquee text widget that smoothly scrolls text horizontally
 /// when it exceeds [maxWidth].
 class MarqueeText extends StatefulWidget {
@@ -27,12 +29,23 @@ class _MarqueeTextState extends State<MarqueeText>
   late final AnimationController _controller;
   double _textWidth = 0.0;
   bool _needsMarquee = false;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(vsync: this);
     _calculateWidth();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextReduce = shouldReduceMotion(context);
+    if (nextReduce != _reduceMotion) {
+      _reduceMotion = nextReduce;
+      _calculateWidth();
+    }
   }
 
   @override
@@ -55,7 +68,7 @@ class _MarqueeTextState extends State<MarqueeText>
     _textWidth = painter.width;
     _needsMarquee = _textWidth > widget.maxWidth;
 
-    if (_needsMarquee && widget.isPlaying) {
+    if (_needsMarquee && widget.isPlaying && !_reduceMotion) {
       final totalSpan = _textWidth + 24.0;
       final durationMs = (totalSpan / widget.scrollSpeed * 1000).toInt().clamp(2500, 24000);
       _controller.duration = Duration(milliseconds: durationMs);
@@ -76,7 +89,7 @@ class _MarqueeTextState extends State<MarqueeText>
 
   @override
   Widget build(BuildContext context) {
-    if (!_needsMarquee) {
+    if (!_needsMarquee || _reduceMotion) {
       return Text(
         widget.text,
         style: widget.style,
