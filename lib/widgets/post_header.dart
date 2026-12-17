@@ -239,40 +239,17 @@ class PostHeader extends StatelessWidget {
                               },
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(vertical: 2),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 6.5,
-                                      height: 6.5,
-                                      decoration: const BoxDecoration(
-                                        color: Color(0xFF4ADE80),
-                                        shape: BoxShape.circle,
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: Color(0x664ADE80),
-                                            blurRadius: 4,
-                                            spreadRadius: 1,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        'In a voice room',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontFamily: 'SF Pro Rounded',
-                                          color: const Color(0xFF4ADE80),
-                                          fontSize: 11.5.sp,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: -0.1,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                child: Text(
+                                  'In a voice room',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: const Color(0xFF4ADE80),
+                                    fontSize: 10.5.sp,
+                                    fontWeight: FontWeight.w400,
+                                    letterSpacing: -0.15,
+                                  ),
                                 ),
                               ),
                             ),

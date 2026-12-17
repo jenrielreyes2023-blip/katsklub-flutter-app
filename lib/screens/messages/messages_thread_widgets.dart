@@ -929,43 +929,19 @@ class _ConversationPresenceLabelState
 
         final isOnline = state?.isOnline == true;
 
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isOnline) ...[
-              Container(
-                width: 6,
-                height: 6,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF22C55E),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x6622C55E),
-                      blurRadius: 4,
-                      spreadRadius: 1,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 4),
-            ],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: 'SF Pro Rounded',
-                  color: isOnline
-                      ? const Color(0xFF22C55E)
-                      : const Color(0xFF6B7280),
-                  fontSize: 11.5.sp,
-                  fontWeight: isOnline ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
-            ),
-          ],
+        return Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            color: isOnline
+                ? const Color(0xFF22C55E)
+                : const Color(0xFF6B7280),
+            fontSize: 11.5.sp,
+            fontWeight: FontWeight.w400,
+            letterSpacing: -0.15,
+          ),
         );
       },
     );
