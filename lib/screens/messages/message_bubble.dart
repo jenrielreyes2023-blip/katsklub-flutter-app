@@ -322,7 +322,8 @@ class MessageBubble extends StatelessWidget {
                         ? const Color(0xFFF0FDFA)
                         : (useCustomAsset ? customAssetTextColor : bubbleTextColor),
                     fontSize: 13.sp,
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: -0.15,
                     height: 1.33,
                   ),
                 ),
@@ -357,7 +358,8 @@ class MessageBubble extends StatelessWidget {
                     ? const Color(0xFFF0FDFA)
                     : (useCustomAsset ? customAssetTextColor : bubbleTextColor),
                 fontSize: 13.sp,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
+                letterSpacing: -0.15,
                 height: 1.33,
               ),
             ),

@@ -921,7 +921,8 @@ class _MessageComposerState extends State<MessageComposer> {
                                   color:
                                       Theme.of(context).colorScheme.onSurface,
                                   fontSize: 13.sp,
-                                  fontWeight: FontWeight.w500,
+                                  fontWeight: FontWeight.w400,
+                                  letterSpacing: -0.15,
                                   height: 1.33,
                                 ),
                                 decoration: InputDecoration(
@@ -929,7 +930,8 @@ class _MessageComposerState extends State<MessageComposer> {
                                   hintStyle: TextStyle(
                                     fontFamily: 'SF Pro Rounded',
                                     fontSize: 13.sp,
-                                    fontWeight: FontWeight.w500,
+                                    fontWeight: FontWeight.w400,
+                                    letterSpacing: -0.15,
                                     color: isDarkComposer
                                         ? const Color(0xFF9CA3AF)
                                         : const Color(0xFF94A3B8),

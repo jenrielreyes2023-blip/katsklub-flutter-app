@@ -2121,8 +2121,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
                           color: isDark
                               ? const Color(0xFF9CA3AF)
                               : const Color(0xFF6B7280),
-                          fontSize: 12.5.sp,
-                          fontWeight: FontWeight.w600,
+                          fontSize: 11.5.sp,
+                          fontWeight: FontWeight.w500,
                         ),
                       )
                     else if (_thread?.otherUser.id != null)
