@@ -60,8 +60,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   late User _currentUser;
   int _selectedIndex = 0;
+  final Set<int> _mountedTabs = <int>{0};
   DateTime? _lastBackPressTime;
-  int _previousIndex = 0;
   int _feedRefreshToken = 0;
   StreamSubscription<Map<String, dynamic>>? _notificationClickSubscription;
   StreamSubscription<Map<String, dynamic>>? _liveNotificationSubscription;
@@ -115,8 +115,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void didUpdateWidget(AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.user.id != widget.user.id) {
+      MessagesInboxScreen.clearCache();
       setState(() {
         _currentUser = widget.user;
+        _selectedIndex = 0;
+        _mountedTabs
+          ..clear()
+          ..add(0);
         _feedRefreshToken++;
       });
       FeedService.clearUserFeedCache();
@@ -162,10 +167,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void _handleActiveTabChanged() {
     if (!mounted) return;
     final target = AppShell.activeTabNotifier.value;
+    if (target == 2) {
+      _showCreateMenu();
+      return;
+    }
+    if (target == 3) {
+      _openMessagesPage();
+      return;
+    }
     if (_selectedIndex != target) {
       _pauseNormalVideoForTabChange();
       setState(() {
-        _previousIndex = _selectedIndex;
+        _mountedTabs.add(target);
         _selectedIndex = target;
       });
     }
@@ -379,15 +392,54 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       return;
     }
 
+    if (index == 3) {
+      _openMessagesPage();
+      return;
+    }
+
     if (index == _selectedIndex) {
       return;
     }
 
     _pauseNormalVideoForTabChange();
     setState(() {
-      _previousIndex = _selectedIndex;
+      _mountedTabs.add(index);
       _selectedIndex = index;
     });
+  }
+
+  void _openMessagesPage() {
+    _pauseNormalVideoForTabChange();
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 190),
+        reverseTransitionDuration: const Duration(milliseconds: 160),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const MessagesScreen(),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          final slide = Tween<Offset>(
+            begin: const Offset(0.06, 0.0),
+            end: Offset.zero,
+          ).animate(
+            CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeInCubic,
+            ),
+          );
+          return FadeTransition(
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOut,
+            ),
+            child: SlideTransition(
+              position: slide,
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _showCreateMenu() {
@@ -445,10 +497,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  void _closeMessagesTab() {
-    _selectTab(_previousIndex == 3 ? 0 : _previousIndex);
-  }
-
   void _openProfileTab() {
     _selectTab(4);
   }
@@ -493,6 +541,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    // Persistent lazy tabs:
+    // - 0: Home (built immediately)
+    // - 1: Discover / Feed (lazy-built on first visit)
+    // - 2: Create (+) -> pushed modal/page (never mounted in shell)
+    // - 3: Messages -> pushed full-screen page with instant cache (disposed on pop)
+    // - 4: Profile (lazy-built on first visit)
     final screens = [
       HomeScreen(
         key: const PageStorageKey<String>('home-tab'),
@@ -503,47 +557,39 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         onOpenCurrentUserProfile: _openProfileTab,
         onOpenUserProfile: _openUserProfile,
       ),
-      FeedScreen(
-        key: const PageStorageKey<String>('feed-tab'),
-        user: _currentUser,
-        refreshToken: _feedRefreshToken,
-        isTabActive: _selectedIndex == 1,
-        onOpenCurrentUserProfile: _openProfileTab,
-        onOpenUserProfile: _openUserProfile,
-      ),
-      CreatePostScreen(
-        user: _currentUser,
-        onPostCreated: () {
-          _pauseNormalVideoForTabChange();
-          setState(() {
-            _selectedIndex = 0;
-            _feedRefreshToken++;
-          });
-        },
-      ),
-      MessagesScreen(
-        key: const PageStorageKey<String>('messages-tab'),
-        isTabActive: _selectedIndex == 3,
-        onBack: _closeMessagesTab,
-      ),
-      ProfileScreen(
-        user: _currentUser,
-        refreshToken: _feedRefreshToken,
-        isTabActive: _selectedIndex == 4,
-        onLogout: widget.onLogout,
-        onOpenCurrentUserProfile: _openProfileTab,
-        onOpenUserProfile: _openUserProfile,
-        onOpenNotifications: _openNotifications,
-        onUserUpdated: (updatedUser) {
-          final navNeedsRebuild = _currentUser.avatarUrl != updatedUser.avatarUrl ||
-              _currentUser.username != updatedUser.username ||
-              _currentUser.displayName != updatedUser.displayName;
-          _currentUser = updatedUser;
-          if (navNeedsRebuild && mounted) {
-            setState(() {});
-          }
-        },
-      ),
+      _mountedTabs.contains(1)
+          ? FeedScreen(
+              key: const PageStorageKey<String>('feed-tab'),
+              user: _currentUser,
+              refreshToken: _feedRefreshToken,
+              isTabActive: _selectedIndex == 1,
+              onOpenCurrentUserProfile: _openProfileTab,
+              onOpenUserProfile: _openUserProfile,
+            )
+          : const SizedBox.shrink(),
+      const SizedBox.shrink(),
+      const SizedBox.shrink(),
+      _mountedTabs.contains(4)
+          ? ProfileScreen(
+              user: _currentUser,
+              refreshToken: _feedRefreshToken,
+              isTabActive: _selectedIndex == 4,
+              onLogout: widget.onLogout,
+              onOpenCurrentUserProfile: _openProfileTab,
+              onOpenUserProfile: _openUserProfile,
+              onOpenNotifications: _openNotifications,
+              onUserUpdated: (updatedUser) {
+                final navNeedsRebuild =
+                    _currentUser.avatarUrl != updatedUser.avatarUrl ||
+                        _currentUser.username != updatedUser.username ||
+                        _currentUser.displayName != updatedUser.displayName;
+                _currentUser = updatedUser;
+                if (navNeedsRebuild && mounted) {
+                  setState(() {});
+                }
+              },
+            )
+          : const SizedBox.shrink(),
     ];
 
     final isDark = Theme.of(context).brightness == Brightness.dark;

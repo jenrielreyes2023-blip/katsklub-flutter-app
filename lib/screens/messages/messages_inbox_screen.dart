@@ -32,6 +32,36 @@ class MessagesInboxScreen extends StatefulWidget {
   final bool isTabActive;
   final VoidCallback? onBack;
 
+  static String? _cachedUserId;
+  static List<MessageThread> _cachedThreads = const <MessageThread>[];
+  static List<UserNote> _cachedNotes = const <UserNote>[];
+  static List<Story> _cachedStories = const <Story>[];
+
+  static void clearCache() {
+    _cachedUserId = null;
+    _cachedThreads = const <MessageThread>[];
+    _cachedNotes = const <UserNote>[];
+    _cachedStories = const <Story>[];
+  }
+
+  static void _saveCache({
+    required String userId,
+    List<MessageThread>? threads,
+    List<UserNote>? notes,
+    List<Story>? stories,
+  }) {
+    if (userId.isEmpty) return;
+    if (_cachedUserId != userId) {
+      _cachedUserId = userId;
+      _cachedThreads = const <MessageThread>[];
+      _cachedNotes = const <UserNote>[];
+      _cachedStories = const <Story>[];
+    }
+    if (threads != null) _cachedThreads = threads;
+    if (notes != null) _cachedNotes = notes;
+    if (stories != null) _cachedStories = stories;
+  }
+
   @override
   State<MessagesInboxScreen> createState() => _MessagesInboxScreenState();
 }
@@ -91,6 +121,20 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
 
     _loadCurrentUser();
 
+    // Hydrate instantly from in-memory cache so opening Messages as a pushed
+    // page feels completely seamless (no loading skeleton flash), then refresh
+    // silently in the background.
+    final cachedUid = AuthService.currentUserIdSync;
+    if (cachedUid.isNotEmpty &&
+        MessagesInboxScreen._cachedUserId == cachedUid &&
+        MessagesInboxScreen._cachedThreads.isNotEmpty) {
+      _threads = List<MessageThread>.from(MessagesInboxScreen._cachedThreads);
+      _notes = List<UserNote>.from(MessagesInboxScreen._cachedNotes);
+      _stories = List<Story>.from(MessagesInboxScreen._cachedStories);
+      _hasLoadedThreadsOnce = true;
+      _isLoadingThreads = false;
+    }
+
     if (widget.isTabActive) {
       _hasTriggeredInboxLoad = true;
       _loadThreads();
@@ -146,6 +190,18 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     }
   }
 
+  void _syncCache() {
+    final uid = _currentUser?.id ?? AuthService.currentUserIdSync;
+    if (uid.isNotEmpty) {
+      MessagesInboxScreen._saveCache(
+        userId: uid,
+        threads: _threads,
+        notes: _notes,
+        stories: _stories,
+      );
+    }
+  }
+
   Future<void> _reloadNotesOnly() async {
     if (!mounted) return;
     try {
@@ -154,6 +210,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
         setState(() {
           _notes = notes;
         });
+        _syncCache();
       }
     } catch (_) {}
   }
@@ -170,6 +227,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
           _notes = results[0] as List<UserNote>;
           _stories = results[1] as List<Story>;
         });
+        _syncCache();
       }
     } catch (_) {}
   }
@@ -186,10 +244,11 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
       if (!mounted) return;
 
       setState(() {
-        _threads = threads;
+        _threads = _sortThreadsPinnedFirst(threads);
         _isLoadingThreads = false;
         _hasLoadedThreadsOnce = true;
       });
+      _syncCache();
 
       TencentChatService.instance.registerThreads(threads);
 
@@ -261,6 +320,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
           .toList();
       _threads = _sortThreadsPinnedFirst(updated);
     });
+    _syncCache();
 
     final ok = await _feedService.setMessageThreadPinned(
       thread.id,
@@ -269,6 +329,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     if (!mounted) return;
     if (!ok) {
       setState(() => _threads = previous);
+      _syncCache();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -352,11 +413,13 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     setState(() {
       _threads = _threads.where((t) => t.id != thread.id).toList();
     });
+    _syncCache();
 
     final ok = await _feedService.deleteMessageThread(thread.id);
     if (!mounted) return;
     if (!ok) {
       setState(() => _threads = previous);
+      _syncCache();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Failed to delete conversation.')),
       );
@@ -395,6 +458,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
         needsReloadThreads = true;
       }
     });
+    _syncCache();
 
     if (needsReloadThreads && (widget.isTabActive || _hasTriggeredInboxLoad)) {
       _loadThreads();
