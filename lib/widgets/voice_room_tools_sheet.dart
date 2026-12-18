@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import '../screens/jackaroo_game_screen.dart';
 import '../services/voice_room_controller.dart';
 import 'voice_room_chat_toast.dart';
 
@@ -8,6 +9,7 @@ import 'voice_room_chat_toast.dart';
 /// Replace any `null` value with a local asset path (e.g. `'assets/images/games/red_packet.png'`)
 /// to swap out the built-in 3D icon for a custom asset without layout changes.
 const Map<String, String?> kVoiceRoomGameIconAssets = {
+  'jackaroo': null,
   'red_packet': null,
   'draw': null,
   'big_winner': null,
@@ -50,6 +52,14 @@ class _RoomToolItem {
 }
 
 const List<_GameItem> _kGameEntertainmentItems = [
+  _GameItem(
+    id: 'jackaroo',
+    label: 'Jackaroo',
+    topColor: Color(0xFFFFC145),
+    bottomColor: Color(0xFFD97706),
+    bevelColor: Color(0xFF78350F),
+    isNew: true,
+  ),
   _GameItem(
     id: 'red_packet',
     label: 'Red Packet',
@@ -184,6 +194,57 @@ class VoiceRoomToolsSheet extends StatelessWidget {
     VoiceRoomChatToast.show(context, 'Coming soon');
   }
 
+  void _launchJackaroo(BuildContext context) {
+    HapticFeedback.lightImpact();
+    final currentUser = controller.currentUser;
+    if (currentUser == null) {
+      VoiceRoomChatToast.show(context, 'Sign in required to play Jackaroo');
+      return;
+    }
+
+    final room = controller.currentRoom;
+    final peers = <JackarooPeerInfo>[];
+    final seenIds = <String>{currentUser.id.toString()};
+
+    if (room != null) {
+      // Populate Partner & Opponents from live room host + seated members
+      if (!seenIds.contains(room.host.id.toString())) {
+        seenIds.add(room.host.id.toString());
+        peers.add(JackarooPeerInfo(
+          name: room.host.fullName.isNotEmpty
+              ? room.host.fullName
+              : room.host.username,
+          avatarUrl: room.host.avatarUrl,
+          avatarFrame: room.host.avatarFrame,
+        ));
+      }
+      for (final seat in room.seats) {
+        final u = seat.user;
+        if (u == null) continue;
+        if (seenIds.contains(u.id.toString())) continue;
+        seenIds.add(u.id.toString());
+        peers.add(JackarooPeerInfo(
+          name: u.fullName.isNotEmpty ? u.fullName : u.username,
+          avatarUrl: u.avatarUrl,
+          avatarFrame: u.avatarFrame,
+        ));
+        if (peers.length >= 3) break;
+      }
+    }
+
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => JackarooGameScreen(
+          user: currentUser,
+          voiceRoomTitle: room?.title,
+          voiceRoomPeers: peers,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.of(context).size.height * 0.65;
@@ -291,7 +352,13 @@ class VoiceRoomToolsSheet extends StatelessWidget {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _showComingSoon(context),
+      onTap: () {
+        if (item.id == 'jackaroo') {
+          _launchJackaroo(context);
+        } else {
+          _showComingSoon(context);
+        }
+      },
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 2.w),
         child: Column(
@@ -579,6 +646,68 @@ class _Glossy3DGameBadge extends StatelessWidget {
 
   Widget _build3DEmblem(String id, double s) {
     switch (id) {
+      case 'jackaroo':
+        final dot = s * 0.22;
+        Widget marble(Color c) => Container(
+              width: dot,
+              height: dot,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  center: const Alignment(-0.35, -0.35),
+                  colors: [Color.lerp(c, Colors.white, 0.55)!, c],
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  width: 0.8,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    blurRadius: 2,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+            );
+        return SizedBox(
+          width: s * 0.64,
+          height: s * 0.64,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned(top: 1, left: 1, child: marble(const Color(0xFFEF4444))),
+              Positioned(top: 1, right: 1, child: marble(const Color(0xFF3B82F6))),
+              Positioned(bottom: 1, left: 1, child: marble(const Color(0xFF10B981))),
+              Positioned(bottom: 1, right: 1, child: marble(const Color(0xFFFDE047))),
+              Container(
+                width: s * 0.24,
+                height: s * 0.30,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(3),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.3),
+                      blurRadius: 3,
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  'J',
+                  style: TextStyle(
+                    color: const Color(0xFFB91C1C),
+                    fontWeight: FontWeight.w900,
+                    fontSize: s * 0.19,
+                    height: 1.0,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
       case 'red_packet':
         return SizedBox(
           width: s * 0.62,

@@ -6,6 +6,7 @@ import 'flappy_kat_game_screen.dart';
 import 'connect_four_game_screen.dart';
 import 'uno_game_screen.dart';
 import 'guess_the_song_screen.dart';
+import 'jackaroo_game_screen.dart';
 
 
 class GameRoomScreen extends StatefulWidget {
@@ -23,6 +24,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   int _connect4HighScore = 0;
   int _unoWins = 0;
   int _guessSongHighScore = 0;
+  int _jackarooWins = 0;
   bool _isLoading = true;
 
   @override
@@ -41,6 +43,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         _connect4HighScore = prefs.getInt('connect4_max_streak_$username') ?? 0;
         _unoWins = prefs.getInt('uno_wins_$username') ?? 0;
         _guessSongHighScore = prefs.getInt('guess_song_highscore_$username') ?? 0;
+        _jackarooWins = prefs.getInt('jackaroo_wins_$username') ?? 0;
         _isLoading = false;
       });
     } catch (_) {
@@ -109,6 +112,19 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
+
+                    // Featured Game: Kats Jackaroo 2v2
+                    _buildGameCard(
+                      title: 'Kats Jackaroo 2v2',
+                      description: 'Classic 4-player card & marble board game! Team up with your partner and race all 8 marbles Home.',
+                      icon: Icons.casino_rounded,
+                      color: const Color(0xFFF59E0B),
+                      statLabel: 'Total Wins: $_jackarooWins wins',
+                      statIcon: Icons.emoji_events_rounded,
+                      onTap: () => _navigateToGame(JackarooGameScreen(user: widget.user)),
+                    ),
+
+                    const SizedBox(height: 20),
 
                     // Game 1: Memory Match
                     _buildGameCard(
