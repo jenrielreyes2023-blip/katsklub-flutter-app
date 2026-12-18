@@ -233,6 +233,144 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     }
   }
 
+  List<MessageThread> _sortThreadsPinnedFirst(List<MessageThread> list) {
+    final pinned = list.where((t) => t.isPinned).toList();
+    final unpinned = list.where((t) => !t.isPinned).toList();
+    pinned.sort((a, b) {
+      final at = DateTime.tryParse(a.pinnedAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bt = DateTime.tryParse(b.pinnedAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return bt.compareTo(at);
+    });
+    return [...pinned, ...unpinned];
+  }
+
+  Future<void> _togglePinThread(MessageThread thread) async {
+    final nextPinned = !thread.isPinned;
+    final previous = _threads;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    setState(() {
+      final updated = _threads
+          .map((t) => t.id == thread.id
+              ? t.copyWith(
+                  isPinned: nextPinned,
+                  pinnedAt: nextPinned ? nowIso : null,
+                  clearPinnedAt: !nextPinned,
+                )
+              : t)
+          .toList();
+      _threads = _sortThreadsPinnedFirst(updated);
+    });
+
+    final ok = await _feedService.setMessageThreadPinned(
+      thread.id,
+      pinned: nextPinned,
+    );
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _threads = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nextPinned
+                ? 'Failed to pin conversation.'
+                : 'Failed to unpin conversation.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          nextPinned ? 'Conversation pinned.' : 'Conversation unpinned.',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _confirmAndDeleteThread(MessageThread thread) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final title = thread.isGroup
+        ? (thread.name.isNotEmpty ? thread.name : 'this group chat')
+        : thread.otherUser.displayName;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E1E22) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          'Delete conversation?',
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            fontWeight: FontWeight.w800,
+            fontSize: 16.sp,
+            color: isDark ? Colors.white : const Color(0xFF111827),
+          ),
+        ),
+        content: Text(
+          'This removes your chat history with $title from your inbox. The other person will still keep their copy.',
+          style: TextStyle(
+            fontFamily: 'SF Pro Rounded',
+            fontSize: 13.sp,
+            color: isDark ? const Color(0xFFA1A1AA) : const Color(0xFF4B5563),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text(
+              'Cancel',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                fontWeight: FontWeight.w600,
+                color: isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text(
+              'Delete',
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFFEF4444),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final previous = _threads;
+    setState(() {
+      _threads = _threads.where((t) => t.id != thread.id).toList();
+    });
+
+    final ok = await _feedService.deleteMessageThread(thread.id);
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _threads = previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to delete conversation.')),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Conversation deleted.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
   void _onDmMessage(DirectMessageEvent event) {
     if (!mounted) return;
     var needsReloadThreads = false;
@@ -252,7 +390,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
                   : (existing.unreadCount + 1)),
         );
         next.insert(0, updated);
-        _threads = next;
+        _threads = _sortThreadsPinnedFirst(next);
       } else {
         needsReloadThreads = true;
       }
@@ -784,6 +922,8 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
               threads: groupThreads,
               typingThreadIds: _typingThreadIds,
               onOpenThread: _openThread,
+              onTogglePinThread: _togglePinThread,
+              onDeleteThread: _confirmAndDeleteThread,
             ),
         ];
 
@@ -849,6 +989,8 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
             threads: arThreads,
             typingThreadIds: _typingThreadIds,
             onOpenThread: _openThread,
+            onTogglePinThread: _togglePinThread,
+            onDeleteThread: _confirmAndDeleteThread,
           ),
         ];
 
@@ -897,6 +1039,8 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
               threads: directThreads,
               typingThreadIds: _typingThreadIds,
               onOpenThread: _openThread,
+              onTogglePinThread: _togglePinThread,
+              onDeleteThread: _confirmAndDeleteThread,
             ),
         ];
     }

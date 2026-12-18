@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
 
 import '../../config/api_config.dart';
@@ -249,18 +251,233 @@ class MessagesTabPicker extends StatelessWidget {
   }
 }
 
+const String _kPinOutlineSvg =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M12 17v5"/>'
+    '<path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>'
+    '</svg>';
+
+const String _kPinFilledSvg =
+    '<svg viewBox="0 0 24 24" fill="currentColor">'
+    '<path d="M16 3a2 2 0 0 1 1.41 3.41l-.41.42v3.93a1 1 0 0 0 .55.89l1.79.9A3 3 0 0 1 21 15.24V16a2 2 0 0 1-2 2h-6v3a1 1 0 1 1-2 0v-3H5a2 2 0 0 1-2-2v-.76a3 3 0 0 1 1.66-2.69l1.79-.9a1 1 0 0 0 .55-.89V6.83l-.41-.42A2 2 0 0 1 8 3h8z"/>'
+    '</svg>';
+
+const String _kDeleteTrashSvg =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M3 6h18"/>'
+    '<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>'
+    '<path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'
+    '<line x1="10" y1="11" x2="10" y2="17"/>'
+    '<line x1="14" y1="11" x2="14" y2="17"/>'
+    '</svg>';
+
 /// True lazy-loading Sliver for conversation threads (replaces shrinkWrap ListView).
 class MessagesThreadListSliver extends StatelessWidget {
   const MessagesThreadListSliver({
     super.key,
     required this.threads,
     required this.onOpenThread,
+    this.onTogglePinThread,
+    this.onDeleteThread,
     this.typingThreadIds = const <int>{},
   });
 
   final List<MessageThread> threads;
   final ValueChanged<MessageThread> onOpenThread;
+  final ValueChanged<MessageThread>? onTogglePinThread;
+  final ValueChanged<MessageThread>? onDeleteThread;
   final Set<int> typingThreadIds;
+
+  static Future<void> _showThreadActionBubble({
+    required BuildContext context,
+    required Rect anchorRect,
+    required MessageThread thread,
+    ValueChanged<MessageThread>? onTogglePin,
+    ValueChanged<MessageThread>? onDelete,
+  }) async {
+    if (onTogglePin == null && onDelete == null) return;
+    HapticFeedback.mediumImpact();
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final media = MediaQuery.of(context);
+    final screenW = media.size.width;
+    final topSafe = media.padding.top + 12;
+    const bubbleHeight = 56.0;
+    const bubbleWidth = 228.0;
+
+    final showAbove = anchorRect.top - bubbleHeight - 10 >= topSafe;
+    final bubbleTop = showAbove
+        ? (anchorRect.top - bubbleHeight - 8)
+        : (anchorRect.bottom + 8).clamp(
+            topSafe,
+            media.size.height - media.padding.bottom - bubbleHeight - 12,
+          );
+    final bubbleLeft = ((screenW - bubbleWidth) / 2).clamp(
+      14.0,
+      screenW - bubbleWidth - 14.0,
+    );
+
+    final action = await showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Thread actions',
+      barrierColor: Colors.black.withValues(alpha: isDark ? 0.45 : 0.25),
+      transitionDuration: const Duration(milliseconds: 170),
+      pageBuilder: (dialogContext, _, __) {
+        final bubbleBg =
+            isDark ? const Color(0xFF1F2026) : Colors.white;
+        final borderColor = isDark
+            ? Colors.white.withValues(alpha: 0.12)
+            : const Color(0xFFE5E7EB);
+        final dividerColor = isDark
+            ? Colors.white.withValues(alpha: 0.10)
+            : const Color(0xFFE5E7EB);
+        final pinColor = thread.isPinned
+            ? const Color(0xFFFF7A45)
+            : (isDark ? const Color(0xFFF3F4F6) : const Color(0xFF111827));
+        const deleteColor = Color(0xFFEF4444);
+
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.of(dialogContext).pop(),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            Positioned(
+              left: bubbleLeft,
+              top: bubbleTop,
+              width: bubbleWidth,
+              height: bubbleHeight,
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: bubbleBg,
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: borderColor, width: 1),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black
+                            .withValues(alpha: isDark ? 0.55 : 0.16),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Row(
+                    children: [
+                      if (onTogglePin != null)
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              Navigator.of(dialogContext).pop('pin');
+                            },
+                            child: Center(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SvgPicture.string(
+                                    thread.isPinned
+                                        ? _kPinFilledSvg
+                                        : _kPinOutlineSvg,
+                                    width: 18,
+                                    height: 18,
+                                    colorFilter: ColorFilter.mode(
+                                      pinColor,
+                                      BlendMode.srcIn,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Text(
+                                    thread.isPinned ? 'Unpin' : 'Pinned',
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      fontSize: 13.sp,
+                                      fontWeight: FontWeight.w700,
+                                      color: pinColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (onTogglePin != null && onDelete != null)
+                        Container(
+                          width: 1,
+                          height: 26,
+                          color: dividerColor,
+                        ),
+                      if (onDelete != null)
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              Navigator.of(dialogContext).pop('delete');
+                            },
+                            child: Center(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SvgPicture.string(
+                                    _kDeleteTrashSvg,
+                                    width: 18,
+                                    height: 18,
+                                    colorFilter: const ColorFilter.mode(
+                                      deleteColor,
+                                      BlendMode.srcIn,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Text(
+                                    'Delete',
+                                    style: TextStyle(
+                                      fontFamily: 'SF Pro Rounded',
+                                      fontSize: 13.sp,
+                                      fontWeight: FontWeight.w700,
+                                      color: deleteColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+      transitionBuilder: (_, animation, __, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutBack,
+          reverseCurve: Curves.easeIn,
+        );
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.90, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+
+    if (action == 'pin' && onTogglePin != null) {
+      onTogglePin(thread);
+    } else if (action == 'delete' && onDelete != null) {
+      onDelete(thread);
+    }
+  }
 
   static String _previewFor(DirectMessage? message) {
     if (message == null) return 'No messages yet';
@@ -329,109 +546,145 @@ class MessagesThreadListSliver extends StatelessWidget {
           key: ValueKey('thread_tile_${thread.id}'),
           child: ColoredBox(
             color: surface,
-            child: InkWell(
-              onTap: () => onOpenThread(thread),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                child: Row(
-                  children: [
-                    MessagesThreadAvatar(thread: thread),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          thread.isGroup == true
-                              ? Text(
-                                  thread.name.isNotEmpty
-                                      ? thread.name
-                                      : 'Group chat',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: KatsText.threadName(context),
-                                )
-                              : SpecialNameText(
-                                  username: thread.otherUser.username ?? '',
-                                  displayName: thread.otherUser.displayName,
-                                  style: KatsText.threadName(context),
-                                ),
-                          const SizedBox(height: 3),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              if (isTyping)
-                                const Expanded(child: ThreadTypingPreview())
-                              else ...[
-                                if (thread.lastMessage != null &&
-                                    thread.lastMessage!.sentByMe) ...[
-                                  Icon(
-                                    thread.lastMessage!.seenByOther
-                                        ? Icons.done_all_rounded
-                                        : Icons.check_rounded,
-                                    size: 13.sp,
-                                    color: thread.lastMessage!.seenByOther
-                                        ? const Color(0xFF3897F0)
-                                        : (isDark
-                                            ? const Color(0xFF9CA3AF)
-                                            : const Color(0xFF6B7280)),
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    _previewFor(thread.lastMessage),
+            child: Builder(
+              builder: (tileContext) => InkWell(
+                onTap: () => onOpenThread(thread),
+                onLongPress:
+                    (onTogglePinThread != null || onDeleteThread != null)
+                        ? () {
+                            final box = tileContext.findRenderObject()
+                                as RenderBox?;
+                            if (box == null || !box.hasSize) return;
+                            final topLeft = box.localToGlobal(Offset.zero);
+                            final rect = topLeft & box.size;
+                            _showThreadActionBubble(
+                              context: tileContext,
+                              anchorRect: rect,
+                              thread: thread,
+                              onTogglePin: onTogglePinThread,
+                              onDelete: onDeleteThread,
+                            );
+                          }
+                        : null,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      MessagesThreadAvatar(thread: thread),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            thread.isGroup == true
+                                ? Text(
+                                    thread.name.isNotEmpty
+                                        ? thread.name
+                                        : 'Group chat',
                                     maxLines: 1,
-                                    softWrap: false,
                                     overflow: TextOverflow.ellipsis,
-                                    style: KatsText.threadPreview(
-                                      context,
-                                      unread: thread.unreadCount > 0,
+                                    style: KatsText.threadName(context),
+                                  )
+                                : SpecialNameText(
+                                    username: thread.otherUser.username ?? '',
+                                    displayName: thread.otherUser.displayName,
+                                    style: KatsText.threadName(context),
+                                  ),
+                            const SizedBox(height: 3),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                if (isTyping)
+                                  const Expanded(child: ThreadTypingPreview())
+                                else ...[
+                                  if (thread.lastMessage != null &&
+                                      thread.lastMessage!.sentByMe) ...[
+                                    Icon(
+                                      thread.lastMessage!.seenByOther
+                                          ? Icons.done_all_rounded
+                                          : Icons.check_rounded,
+                                      size: 13.sp,
+                                      color: thread.lastMessage!.seenByOther
+                                          ? const Color(0xFF3897F0)
+                                          : (isDark
+                                              ? const Color(0xFF9CA3AF)
+                                              : const Color(0xFF6B7280)),
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      _previewFor(thread.lastMessage),
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: KatsText.threadPreview(
+                                        context,
+                                        unread: thread.unreadCount > 0,
+                                      ),
                                     ),
                                   ),
-                                ),
+                                ],
+                                if (!thread.isGroup && otherId.isNotEmpty)
+                                  _ThreadInVoiceRoomLabel(userId: otherId),
                               ],
-                              if (!thread.isGroup && otherId.isNotEmpty)
-                                _ThreadInVoiceRoomLabel(userId: otherId),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (thread.isPinned) ...[
+                                SvgPicture.string(
+                                  _kPinFilledSvg,
+                                  width: 11.5,
+                                  height: 11.5,
+                                  colorFilter: const ColorFilter.mode(
+                                    Color(0xFFFF7A45),
+                                    BlendMode.srcIn,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              if (timeLabel.isNotEmpty)
+                                Text(
+                                  timeLabel,
+                                  style: TextStyle(
+                                    fontFamily: 'SF Pro Rounded',
+                                    color: thread.unreadCount > 0
+                                        ? const Color(0xFFFF7A45)
+                                        : const Color(0xFF9CA3AF),
+                                    fontSize: 10.5.sp,
+                                    letterSpacing: -0.1,
+                                    fontWeight: thread.unreadCount > 0
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
                             ],
                           ),
+                          const SizedBox(height: 4),
+                          if (thread.unreadCount > 0)
+                            UnreadBadge(count: thread.unreadCount)
+                          else
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: isDark
+                                  ? const Color(0xFF4B5563)
+                                  : const Color(0xFFD1D5DB),
+                            ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (timeLabel.isNotEmpty)
-                          Text(
-                            timeLabel,
-                            style: TextStyle(
-                              fontFamily: 'SF Pro Rounded',
-                              color: thread.unreadCount > 0
-                                  ? const Color(0xFFFF7A45)
-                                  : const Color(0xFF9CA3AF),
-                              fontSize: 10.5.sp,
-                              letterSpacing: -0.1,
-                              fontWeight: thread.unreadCount > 0
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                        const SizedBox(height: 4),
-                        if (thread.unreadCount > 0)
-                          UnreadBadge(count: thread.unreadCount)
-                        else
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 18,
-                            color: isDark
-                                ? const Color(0xFF4B5563)
-                                : const Color(0xFFD1D5DB),
-                          ),
-                      ],
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -955,26 +1208,44 @@ class MessagesThreadAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     if (thread.isGroup) {
-      return const CircleAvatar(
+      return CircleAvatar(
         radius: 21,
-        backgroundColor: Color(0xFFE5E7EB),
+        backgroundColor: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB),
         child: Icon(
           Icons.group_rounded,
-          color: Color(0xFF111827),
+          color: isDark ? const Color(0xFFE4E6EB) : const Color(0xFF111827),
           size: 22,
         ),
       );
     }
 
     final avatarUrl = thread.otherUser.avatarUrl?.trim() ?? '';
+    final resolvedUrl = avatarUrl.isNotEmpty ? ApiConfig.assetUrl(avatarUrl) : '';
 
-    final avatar = UserAvatarWithFrame(
-      avatarUrl: avatarUrl,
-      initials: thread.otherUser.initials,
+    // Clean frameless circular avatar in Messages Inbox (frames apply inside conversations only)
+    final avatar = CircleAvatar(
       radius: 21,
-      isAdmin: false,
-      avatarFrame: thread.otherUser.avatarFrame,
+      backgroundColor: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB),
+      backgroundImage: resolvedUrl.isNotEmpty
+          ? CachedNetworkImageProvider(
+              resolvedUrl,
+              maxWidth: 120,
+              maxHeight: 120,
+            )
+          : null,
+      child: resolvedUrl.isEmpty
+          ? Text(
+              thread.otherUser.initials,
+              style: TextStyle(
+                fontFamily: 'SF Pro Rounded',
+                fontSize: 14.sp,
+                fontWeight: FontWeight.w800,
+                color: isDark ? const Color(0xFFD1D5DB) : const Color(0xFF4B5563),
+              ),
+            )
+          : null,
     );
 
     return RepaintBoundary(

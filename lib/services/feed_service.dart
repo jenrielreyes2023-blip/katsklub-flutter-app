@@ -162,6 +162,8 @@ class MessageThread {
     this.createdBy = '',
     this.members = const <User>[],
     this.state = 'active',
+    this.isPinned = false,
+    this.pinnedAt,
     this.wallpaperPath,
     this.wallpaperDim = 0.35,
     this.themeId,
@@ -179,6 +181,8 @@ class MessageThread {
   final String createdBy;
   final List<User> members;
   final String state;
+  final bool isPinned;
+  final String? pinnedAt;
   final String? wallpaperPath;
   final double wallpaperDim;
   final String? themeId;
@@ -227,6 +231,11 @@ class MessageThread {
       name: json['name']?.toString() ?? '',
       createdBy: json['createdBy']?.toString() ?? '',
       members: members,
+      state: json['state']?.toString().trim().isNotEmpty == true
+          ? json['state'].toString().trim()
+          : (json['isArchived'] == true ? 'archived' : 'active'),
+      isPinned: json['isPinned'] == true || json['is_pinned'] == true,
+      pinnedAt: (json['pinnedAt'] ?? json['pinned_at'])?.toString(),
       wallpaperPath: (json['wallpaperPath']?.toString() == 'none' ||
               json['wallpaperPath']?.toString().isEmpty == true)
           ? null
@@ -251,6 +260,9 @@ class MessageThread {
     String? createdBy,
     List<User>? members,
     String? state,
+    bool? isPinned,
+    String? pinnedAt,
+    bool clearPinnedAt = false,
     String? wallpaperPath,
     double? wallpaperDim,
     String? themeId,
@@ -268,6 +280,8 @@ class MessageThread {
       createdBy: createdBy ?? this.createdBy,
       members: members ?? this.members,
       state: state ?? this.state,
+      isPinned: isPinned ?? this.isPinned,
+      pinnedAt: clearPinnedAt ? null : (pinnedAt ?? this.pinnedAt),
       wallpaperPath: wallpaperPath ?? this.wallpaperPath,
       wallpaperDim: wallpaperDim ?? this.wallpaperDim,
       themeId: themeId ?? this.themeId,
@@ -2953,6 +2967,21 @@ class FeedService {
       return MessageThread.fromJson(thread);
     }
     return null;
+  }
+
+  Future<bool> setMessageThreadPinned(int threadId, {required bool pinned}) async {
+    if (threadId <= 0) return false;
+    final endpoint = pinned
+        ? '/api/messages/threads/$threadId/pin'
+        : '/api/messages/threads/$threadId/unpin';
+    final data = await _authenticatedPost(endpoint);
+    return data['ok'] == true;
+  }
+
+  Future<bool> deleteMessageThread(int threadId) async {
+    if (threadId <= 0) return false;
+    final data = await _authenticatedDelete('/api/messages/threads/$threadId');
+    return data['ok'] == true;
   }
 
   Future<MessageThread?> updateThreadWallpaper(
