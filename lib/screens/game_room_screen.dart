@@ -1,5 +1,7 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../games/jackaroo/jackaroo_assets.dart';
 import '../models/user.dart';
 import 'memory_match_screen.dart';
 import 'flappy_kat_game_screen.dart';
@@ -118,6 +120,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                       title: 'Kats Jackaroo 2v2',
                       description: 'Classic 4-player card & marble board game! Team up with your partner and race all 8 marbles Home.',
                       icon: Icons.casino_rounded,
+                      iconUrl: JackarooAssets.iconUrl,
                       color: const Color(0xFFF59E0B),
                       statLabel: 'Total Wins: $_jackarooWins wins',
                       statIcon: Icons.emoji_events_rounded,
@@ -199,6 +202,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     required String title,
     required String description,
     required IconData icon,
+    String? iconUrl,
     required Color color,
     required String statLabel,
     required IconData statIcon,
@@ -241,15 +245,37 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: color.withValues(alpha: 0.2), width: 1.5),
+                      if (iconUrl != null && iconUrl.isNotEmpty)
+                        Container(
+                          width: 54,
+                          height: 54,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: color.withValues(alpha: 0.45),
+                              width: 1.5,
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: CachedNetworkImage(
+                            imageUrl: iconUrl,
+                            fit: BoxFit.cover,
+                            errorWidget: (_, __, ___) => Container(
+                              color: color.withValues(alpha: 0.1),
+                              child: Icon(icon, color: color, size: 28),
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: color.withValues(alpha: 0.2), width: 1.5),
+                          ),
+                          child: Icon(icon, color: color, size: 28),
                         ),
-                        child: Icon(icon, color: color, size: 28),
-                      ),
                       const SizedBox(width: 16),
                       Expanded(
                         child: Column(

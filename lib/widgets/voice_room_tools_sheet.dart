@@ -1,6 +1,8 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import '../games/jackaroo/jackaroo_assets.dart';
 import '../screens/jackaroo_game_screen.dart';
 import '../services/voice_room_controller.dart';
 import 'voice_room_chat_toast.dart';
@@ -9,7 +11,7 @@ import 'voice_room_chat_toast.dart';
 /// Replace any `null` value with a local asset path (e.g. `'assets/images/games/red_packet.png'`)
 /// to swap out the built-in 3D icon for a custom asset without layout changes.
 const Map<String, String?> kVoiceRoomGameIconAssets = {
-  'jackaroo': null,
+  'jackaroo': JackarooAssets.iconUrl,
   'red_packet': null,
   'draw': null,
   'big_winner': null,
@@ -423,19 +425,37 @@ class VoiceRoomToolsSheet extends StatelessWidget {
     final radius = 11.r;
 
     if (assetPath != null && assetPath.isNotEmpty) {
+      final isNetwork = assetPath.startsWith('http://') || assetPath.startsWith('https://');
       return ClipRRect(
         borderRadius: BorderRadius.circular(radius),
-        child: Image.asset(
-          assetPath,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _Glossy3DGameBadge(
-            item: item,
-            size: size,
-            radius: radius,
-          ),
-        ),
+        child: isNetwork
+            ? CachedNetworkImage(
+                imageUrl: assetPath,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                placeholder: (_, __) => _Glossy3DGameBadge(
+                  item: item,
+                  size: size,
+                  radius: radius,
+                ),
+                errorWidget: (_, __, ___) => _Glossy3DGameBadge(
+                  item: item,
+                  size: size,
+                  radius: radius,
+                ),
+              )
+            : Image.asset(
+                assetPath,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _Glossy3DGameBadge(
+                  item: item,
+                  size: size,
+                  radius: radius,
+                ),
+              ),
       );
     }
 
