@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -67,6 +68,10 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   static List<M3uChannelItem> _memXtreamChannels = const [];
   static List<String> _memXtreamGroups = const ['All'];
   static String _memXtreamSelectedGroup = 'All';
+  static List<_XtreamCategory> _memXtreamCategories = const [];
+  static String _memXtreamSelectedCategoryId = '';
+  static int _memXtreamTotalInCategory = 0;
+  static bool _memXtreamHasMore = false;
   static bool _memXtreamIsVod = false;
   static bool _memXtreamDirectMode = false;
   static int? _memXtreamMaxConnections;
@@ -103,6 +108,17 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   List<M3uChannelItem> _xtreamChannels = const [];
   List<String> _xtreamGroups = const ['All'];
   String _xtreamSelectedGroup = 'All';
+  List<_XtreamCategory> _xtreamCategories = const [];
+  String _xtreamSelectedCategoryId = '';
+  int _xtreamTotalInCategory = 0;
+  bool _xtreamHasMore = false;
+  bool _xtreamLoadingMore = false;
+  List<M3uChannelItem>? _xtreamSearchResults;
+  bool _xtreamSearchingServer = false;
+  int _xtreamSearchTotalMatches = 0;
+  int _xtreamSearchTotalCatalog = 0;
+  Timer? _xtreamSearchDebounce;
+  int _xtreamRequestSeq = 0;
   String _xtreamQuery = '';
   String _xtreamHostLabel = '';
   bool _xtreamIsVod = false;
@@ -144,10 +160,14 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
         }
       }
 
-      if (_memXtreamChannels.isNotEmpty) {
+      if (_memXtreamChannels.isNotEmpty || _memXtreamCategories.isNotEmpty) {
         _xtreamChannels = _memXtreamChannels;
         _xtreamGroups = _memXtreamGroups;
         _xtreamSelectedGroup = _memXtreamSelectedGroup;
+        _xtreamCategories = _memXtreamCategories;
+        _xtreamSelectedCategoryId = _memXtreamSelectedCategoryId;
+        _xtreamTotalInCategory = _memXtreamTotalInCategory;
+        _xtreamHasMore = _memXtreamHasMore;
         _xtreamIsVod = _memXtreamIsVod;
         _xtreamDirectMode = _memXtreamDirectMode;
         _xtreamMaxConnections = _memXtreamMaxConnections;
@@ -173,6 +193,7 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     _xtreamPassController.dispose();
     _xtreamCategoryController.dispose();
     _xtreamSearchController.dispose();
+    _xtreamSearchDebounce?.cancel();
     super.dispose();
   }
 
@@ -518,8 +539,11 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
   }
 
   List<M3uChannelItem> get _filteredXtreamChannels {
+    if (_xtreamSearchResults != null) {
+      return _xtreamSearchResults!;
+    }
     Iterable<M3uChannelItem> list = _xtreamChannels;
-    if (_xtreamSelectedGroup != 'All') {
+    if (_xtreamCategories.isEmpty && _xtreamSelectedGroup != 'All') {
       list = list.where((c) => c.group == _xtreamSelectedGroup);
     }
     final q = _xtreamQuery.trim().toLowerCase();
@@ -624,6 +648,10 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     required List<M3uChannelItem> channels,
     required List<String> groups,
     required String selectedGroup,
+    List<_XtreamCategory>? categories,
+    String? selectedCategoryId,
+    int? totalInCategory,
+    bool? hasMore,
     required bool isVod,
     required bool directMode,
     int? maxConnections,
@@ -633,6 +661,10 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
     _memXtreamChannels = channels;
     _memXtreamGroups = groups;
     _memXtreamSelectedGroup = selectedGroup;
+    if (categories != null) _memXtreamCategories = categories;
+    if (selectedCategoryId != null) _memXtreamSelectedCategoryId = selectedCategoryId;
+    if (totalInCategory != null) _memXtreamTotalInCategory = totalInCategory;
+    if (hasMore != null) _memXtreamHasMore = hasMore;
     _memXtreamIsVod = isVod;
     _memXtreamDirectMode = directMode;
     _memXtreamMaxConnections = maxConnections;
@@ -769,14 +801,27 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
           .map((m) => M3uChannelItem.fromJson(Map<String, dynamic>.from(m)))
           .where((c) => c.url.isNotEmpty)
           .toList();
+      final rawCategories = (data['categories'] as List?) ?? const [];
+      final parsedCategories = rawCategories
+          .whereType<Map>()
+          .map((m) => _XtreamCategory.fromJson(Map<String, dynamic>.from(m)))
+          .where((c) => c.id.isNotEmpty && c.name.isNotEmpty)
+          .toList();
+      final activeCatId = (data['activeCategoryId'] ?? '').toString();
+      final activeCatName = (data['activeCategoryName'] ?? '').toString();
+      final totalInCat =
+          (data['totalInCategory'] as num?)?.toInt() ?? parsedChannels.length;
+      final hasMoreInCat = data['hasMore'] == true;
+
       final rawGroups = (data['groups'] as List?) ?? const ['All'];
       final parsedGroups = rawGroups.map((g) => g.toString()).toList();
       final effectiveGroups =
           parsedGroups.isNotEmpty ? parsedGroups : const ['All'];
-      final nextSelectedGroup =
-          (silentRefresh && effectiveGroups.contains(_xtreamSelectedGroup))
+      final nextSelectedGroup = activeCatName.isNotEmpty
+          ? activeCatName
+          : ((silentRefresh && effectiveGroups.contains(_xtreamSelectedGroup))
               ? _xtreamSelectedGroup
-              : 'All';
+              : effectiveGroups.first);
       final hostLabel = requestUri.host;
       final accountInfo = data['accountInfo'] is Map
           ? Map<String, dynamic>.from(data['accountInfo'])
@@ -790,6 +835,10 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
         channels: parsedChannels,
         groups: effectiveGroups,
         selectedGroup: nextSelectedGroup,
+        categories: parsedCategories,
+        selectedCategoryId: activeCatId,
+        totalInCategory: totalInCat,
+        hasMore: hasMoreInCat,
         isVod: targetVod,
         directMode: targetDirect,
         maxConnections: parsedMaxCons,
@@ -831,6 +880,14 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
         _xtreamChannels = parsedChannels;
         _xtreamGroups = effectiveGroups;
         _xtreamSelectedGroup = nextSelectedGroup;
+        _xtreamCategories = parsedCategories;
+        _xtreamSelectedCategoryId = activeCatId;
+        _xtreamTotalInCategory = totalInCat;
+        _xtreamHasMore = hasMoreInCat;
+        _xtreamSearchResults = null;
+        _xtreamSearchingServer = false;
+        _xtreamQuery = '';
+        _xtreamSearchController.clear();
         _xtreamIsVod = targetVod;
         _xtreamDirectMode = targetDirect;
         _xtreamMaxConnections = parsedMaxCons;
@@ -849,6 +906,388 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
               'Connection failed or timed out. Check your Server URL & credentials.';
         });
       }
+    }
+  }
+
+  Future<void> _selectXtreamCategory(_XtreamCategory cat) async {
+    final requestUri = _buildXtreamRequestUri(isVod: _xtreamIsVod);
+    if (requestUri == null) return;
+    final seq = ++_xtreamRequestSeq;
+    _xtreamSearchDebounce?.cancel();
+    HapticFeedback.selectionClick();
+
+    setState(() {
+      _xtreamSelectedCategoryId = cat.id;
+      _xtreamSelectedGroup = cat.name;
+      _xtreamSearchResults = null;
+      _xtreamSearchingServer = false;
+      _xtreamQuery = '';
+      _xtreamSearchController.clear();
+      _xtreamLoading = true;
+      _xtreamLoadingMore = false;
+      _xtreamError = null;
+    });
+
+    try {
+      final token = await AuthService().getToken();
+      final res = await http
+          .post(
+            ApiConfig.uri('/api/voice-rooms/video/xtream/category'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'url': requestUri.toString(),
+              'direct': _xtreamDirectMode,
+              'categoryId': cat.id,
+              'categoryName': cat.name,
+              'offset': 0,
+              'limit': 150,
+            }),
+          )
+          .timeout(const Duration(seconds: 18));
+
+      final data = jsonDecode(res.body);
+      if (!mounted || seq != _xtreamRequestSeq) return;
+
+      if (res.statusCode != 200 || data['ok'] != true) {
+        setState(() {
+          _xtreamLoading = false;
+          _xtreamError =
+              (data['error'] ?? 'Could not load category.').toString();
+        });
+        return;
+      }
+
+      final rawChannels = (data['channels'] as List?) ?? const [];
+      final parsedChannels = rawChannels
+          .whereType<Map>()
+          .map((m) => M3uChannelItem.fromJson(Map<String, dynamic>.from(m)))
+          .where((c) => c.url.isNotEmpty)
+          .toList();
+      final total = (data['total'] as num?)?.toInt() ?? parsedChannels.length;
+      final hasMore = data['hasMore'] == true;
+
+      _updateXtreamMemCache(
+        channels: parsedChannels,
+        groups: [cat.name],
+        selectedGroup: cat.name,
+        categories: _xtreamCategories,
+        selectedCategoryId: cat.id,
+        totalInCategory: total,
+        hasMore: hasMore,
+        isVod: _xtreamIsVod,
+        directMode: _xtreamDirectMode,
+        maxConnections: _xtreamMaxConnections,
+        activeCons: _xtreamActiveCons,
+        hostLabel: _xtreamHostLabel,
+      );
+
+      setState(() {
+        _xtreamChannels = parsedChannels;
+        _xtreamTotalInCategory = total;
+        _xtreamHasMore = hasMore;
+        _xtreamLoading = false;
+        _xtreamError = null;
+      });
+    } catch (_) {
+      if (!mounted || seq != _xtreamRequestSeq) return;
+      setState(() {
+        _xtreamLoading = false;
+        _xtreamError = 'Failed to load category. Tap again to retry.';
+      });
+    }
+  }
+
+  Future<void> _loadMoreXtreamCategory() async {
+    if (_xtreamLoadingMore || !_xtreamHasMore || _xtreamSelectedCategoryId.isEmpty) {
+      return;
+    }
+    final requestUri = _buildXtreamRequestUri(isVod: _xtreamIsVod);
+    if (requestUri == null) return;
+    final seq = _xtreamRequestSeq;
+    final catId = _xtreamSelectedCategoryId;
+    final catName = _xtreamSelectedGroup;
+    final offset = _xtreamChannels.length;
+
+    setState(() => _xtreamLoadingMore = true);
+    try {
+      final token = await AuthService().getToken();
+      final res = await http
+          .post(
+            ApiConfig.uri('/api/voice-rooms/video/xtream/category'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'url': requestUri.toString(),
+              'direct': _xtreamDirectMode,
+              'categoryId': catId,
+              'categoryName': catName,
+              'offset': offset,
+              'limit': 150,
+            }),
+          )
+          .timeout(const Duration(seconds: 18));
+
+      final data = jsonDecode(res.body);
+      if (!mounted || seq != _xtreamRequestSeq) return;
+      if (res.statusCode == 200 && data['ok'] == true) {
+        final rawChannels = (data['channels'] as List?) ?? const [];
+        final more = rawChannels
+            .whereType<Map>()
+            .map((m) => M3uChannelItem.fromJson(Map<String, dynamic>.from(m)))
+            .where((c) => c.url.isNotEmpty)
+            .toList();
+        final merged = [..._xtreamChannels, ...more];
+        final total = (data['total'] as num?)?.toInt() ?? merged.length;
+        final hasMore = data['hasMore'] == true;
+        _memXtreamChannels = merged;
+        _memXtreamTotalInCategory = total;
+        _memXtreamHasMore = hasMore;
+        setState(() {
+          _xtreamChannels = merged;
+          _xtreamTotalInCategory = total;
+          _xtreamHasMore = hasMore;
+          _xtreamLoadingMore = false;
+        });
+      } else {
+        setState(() => _xtreamLoadingMore = false);
+      }
+    } catch (_) {
+      if (mounted && seq == _xtreamRequestSeq) {
+        setState(() => _xtreamLoadingMore = false);
+      }
+    }
+  }
+
+  void _onXtreamSearchChanged(String raw) {
+    final trimmed = raw.trim();
+    _xtreamSearchDebounce?.cancel();
+    if (trimmed.isEmpty) {
+      _xtreamRequestSeq++;
+      setState(() {
+        _xtreamQuery = '';
+        _xtreamSearchResults = null;
+        _xtreamSearchingServer = false;
+        _xtreamError = null;
+      });
+      return;
+    }
+    setState(() => _xtreamQuery = raw);
+    if (trimmed.length >= 2) {
+      _xtreamSearchDebounce = Timer(const Duration(milliseconds: 450), () {
+        if (mounted) _searchXtreamServer(trimmed);
+      });
+    }
+  }
+
+  Future<void> _searchXtreamServer(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.length < 2) return;
+    final requestUri = _buildXtreamRequestUri(isVod: _xtreamIsVod);
+    if (requestUri == null) return;
+    final seq = ++_xtreamRequestSeq;
+
+    setState(() {
+      _xtreamSearchingServer = true;
+      _xtreamError = null;
+    });
+
+    try {
+      final token = await AuthService().getToken();
+      final res = await http
+          .post(
+            ApiConfig.uri('/api/voice-rooms/video/xtream/search'),
+            headers: {
+              'Content-Type': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              'url': requestUri.toString(),
+              'direct': _xtreamDirectMode,
+              'query': trimmed,
+              'limit': 120,
+            }),
+          )
+          .timeout(const Duration(seconds: 28));
+
+      final data = jsonDecode(res.body);
+      if (!mounted || seq != _xtreamRequestSeq) return;
+      if (res.statusCode != 200 || data['ok'] != true) {
+        setState(() {
+          _xtreamSearchingServer = false;
+          _xtreamError =
+              (data['error'] ?? 'Server search failed.').toString();
+        });
+        return;
+      }
+
+      final rawChannels = (data['channels'] as List?) ?? const [];
+      final parsed = rawChannels
+          .whereType<Map>()
+          .map((m) => M3uChannelItem.fromJson(Map<String, dynamic>.from(m)))
+          .where((c) => c.url.isNotEmpty)
+          .toList();
+
+      setState(() {
+        _xtreamSearchResults = parsed;
+        _xtreamSearchTotalMatches =
+            (data['totalMatches'] as num?)?.toInt() ?? parsed.length;
+        _xtreamSearchTotalCatalog =
+            (data['totalCatalog'] as num?)?.toInt() ?? parsed.length;
+        _xtreamSearchingServer = false;
+        _xtreamError = null;
+      });
+    } catch (_) {
+      if (!mounted || seq != _xtreamRequestSeq) return;
+      setState(() {
+        _xtreamSearchingServer = false;
+        _xtreamError = 'Search timed out. Try a more specific title.';
+      });
+    }
+  }
+
+  Future<void> _openXtreamCategoriesSheet() async {
+    if (_xtreamCategories.isEmpty) return;
+    HapticFeedback.lightImpact();
+    final filterCtrl = TextEditingController();
+    String catQuery = '';
+
+    final picked = await showModalBottomSheet<_XtreamCategory>(
+      context: context,
+      backgroundColor: _bg,
+      isScrollControlled: true,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18.r)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final q = catQuery.trim().toLowerCase();
+          final visible = q.isEmpty
+              ? _xtreamCategories
+              : _xtreamCategories
+                  .where((c) => c.name.toLowerCase().contains(q))
+                  .toList();
+          return SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.68,
+            child: Column(
+              children: [
+                SizedBox(height: 10.h),
+                Container(
+                  width: 36.w,
+                  height: 4.h,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2.r),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(14.w, 10.h, 14.w, 8.h),
+                  child: Row(
+                    children: [
+                      Icon(Icons.category_rounded, color: _cyan, size: 17.r),
+                      SizedBox(width: 7.w),
+                      Text(
+                        'All ${_xtreamIsVod ? 'Movie' : 'Live TV'} Categories (${_xtreamCategories.length})',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.sp,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(14.w, 0, 14.w, 8.h),
+                  child: TextField(
+                    controller: filterCtrl,
+                    autofocus: false,
+                    onChanged: (v) => setSheetState(() => catQuery = v),
+                    style: TextStyle(color: Colors.white, fontSize: 11.5.sp),
+                    decoration: InputDecoration(
+                      hintText: 'Search category (e.g. PH, Netflix, Anime, NBA)...',
+                      hintStyle:
+                          TextStyle(color: Colors.white38, fontSize: 11.sp),
+                      filled: true,
+                      fillColor: _card,
+                      isDense: true,
+                      prefixIcon: Icon(Icons.search_rounded,
+                          color: Colors.white54, size: 16.r),
+                      contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10.w, vertical: 9.h),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10.r),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: EdgeInsets.fromLTRB(14.w, 2.h, 14.w, 16.h),
+                    itemCount: visible.length,
+                    separatorBuilder: (_, __) => SizedBox(height: 5.h),
+                    itemBuilder: (_, idx) {
+                      final cat = visible[idx];
+                      final isSelected = cat.id == _xtreamSelectedCategoryId;
+                      return GestureDetector(
+                        onTap: () => Navigator.of(ctx).pop(cat),
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12.w,
+                            vertical: 10.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? _cyan.withValues(alpha: 0.18)
+                                : _card,
+                            borderRadius: BorderRadius.circular(10.r),
+                            border: Border.all(
+                              color: isSelected ? _cyan : Colors.white10,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  cat.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isSelected ? _cyan : Colors.white,
+                                    fontSize: 11.5.sp,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              if (isSelected)
+                                Icon(Icons.check_rounded,
+                                    color: _cyan, size: 16.r),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    filterCtrl.dispose();
+    if (picked != null && mounted) {
+      _selectXtreamCategory(picked);
     }
   }
 
@@ -1399,7 +1838,8 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
 
   Widget _buildXtreamTab() {
     final filtered = _filteredXtreamChannels;
-    final showLoginForm = _xtreamShowForm || _xtreamChannels.isEmpty;
+    final showLoginForm = _xtreamShowForm ||
+        (_xtreamChannels.isEmpty && _xtreamCategories.isEmpty);
 
     if (showLoginForm) {
       return SingleChildScrollView(
@@ -1775,20 +2215,52 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
           padding: EdgeInsets.fromLTRB(14.w, 2.h, 14.w, 6.h),
           child: TextField(
             controller: _xtreamSearchController,
-            onChanged: (v) => setState(() => _xtreamQuery = v),
+            textInputAction: TextInputAction.search,
+            onChanged: _onXtreamSearchChanged,
+            onSubmitted: (v) {
+              _xtreamSearchDebounce?.cancel();
+              if (v.trim().length >= 2) {
+                _searchXtreamServer(v.trim());
+              }
+            },
             style: TextStyle(color: Colors.white, fontSize: 11.5.sp),
             decoration: InputDecoration(
               hintText:
-                  'Filter ${_xtreamChannels.length} ${_xtreamIsVod ? 'movies' : 'channels'}...',
+                  'Search all ${_xtreamIsVod ? 'movies' : 'channels'} on server...',
               hintStyle: TextStyle(color: Colors.white38, fontSize: 11.sp),
               filled: true,
               fillColor: _card,
               isDense: true,
-              prefixIcon: Icon(
-                Icons.filter_list_rounded,
-                color: Colors.white54,
-                size: 16.r,
-              ),
+              prefixIcon: _xtreamSearchingServer
+                  ? Padding(
+                      padding: EdgeInsets.all(10.r),
+                      child: SizedBox(
+                        width: 14.r,
+                        height: 14.r,
+                        child: const CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: _cyan,
+                        ),
+                      ),
+                    )
+                  : Icon(
+                      Icons.search_rounded,
+                      color: Colors.white54,
+                      size: 16.r,
+                    ),
+              suffixIcon: _xtreamQuery.isNotEmpty
+                  ? GestureDetector(
+                      onTap: () {
+                        _xtreamSearchController.clear();
+                        _onXtreamSearchChanged('');
+                      },
+                      child: Icon(
+                        Icons.close_rounded,
+                        color: Colors.white54,
+                        size: 16.r,
+                      ),
+                    )
+                  : null,
               contentPadding:
                   EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
               border: OutlineInputBorder(
@@ -1798,7 +2270,77 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
             ),
           ),
         ),
-        if (_xtreamGroups.length > 1)
+        if (_xtreamCategories.isNotEmpty)
+          SizedBox(
+            height: 28.h,
+            child: ListView.separated(
+              padding: EdgeInsets.symmetric(horizontal: 14.w),
+              scrollDirection: Axis.horizontal,
+              itemCount: 1 + _xtreamCategories.length,
+              separatorBuilder: (_, __) => SizedBox(width: 6.w),
+              itemBuilder: (_, idx) {
+                if (idx == 0) {
+                  return GestureDetector(
+                    onTap: _openXtreamCategoriesSheet,
+                    child: Container(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 9.w, vertical: 5.h),
+                      decoration: BoxDecoration(
+                        color: _cyan.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(14.r),
+                        border: Border.all(
+                          color: _cyan.withValues(alpha: 0.65),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.grid_view_rounded,
+                              color: _cyan, size: 11.5.r),
+                          SizedBox(width: 4.w),
+                          Text(
+                            'All (${_xtreamCategories.length})',
+                            style: TextStyle(
+                              color: _cyan,
+                              fontSize: 10.sp,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                final cat = _xtreamCategories[idx - 1];
+                final selected = _xtreamSearchResults == null &&
+                    cat.id == _xtreamSelectedCategoryId;
+                return GestureDetector(
+                  onTap: () => _selectXtreamCategory(cat),
+                  child: Container(
+                    padding:
+                        EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                    decoration: BoxDecoration(
+                      color: selected ? _cyan.withValues(alpha: 0.22) : _card,
+                      borderRadius: BorderRadius.circular(14.r),
+                      border: Border.all(
+                        color: selected ? _cyan : Colors.white12,
+                      ),
+                    ),
+                    child: Text(
+                      cat.name,
+                      style: TextStyle(
+                        color: selected ? _cyan : Colors.white70,
+                        fontSize: 10.sp,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          )
+        else if (_xtreamGroups.length > 1)
           SizedBox(
             height: 28.h,
             child: ListView.separated(
@@ -1836,9 +2378,60 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
               },
             ),
           ),
-        SizedBox(height: 6.h),
+        if (_xtreamSearchResults != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(14.w, 5.h, 14.w, 1.h),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Found $_xtreamSearchTotalMatches match${_xtreamSearchTotalMatches == 1 ? '' : 'es'} across $_xtreamSearchTotalCatalog ${_xtreamIsVod ? 'movies' : 'channels'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _cyan,
+                      fontSize: 9.5.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () {
+                    _xtreamSearchController.clear();
+                    _onXtreamSearchChanged('');
+                  },
+                  child: Text(
+                    'Clear',
+                    style: TextStyle(
+                      color: Colors.white60,
+                      fontSize: 9.5.sp,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (_xtreamCategories.isNotEmpty && _xtreamTotalInCategory > 0)
+          Padding(
+            padding: EdgeInsets.fromLTRB(14.w, 5.h, 14.w, 1.h),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Showing ${_xtreamChannels.length} of $_xtreamTotalInCategory in $_xtreamSelectedGroup',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white54,
+                  fontSize: 9.5.sp,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        SizedBox(height: 5.h),
         Expanded(
-          child: _xtreamLoading
+          child: (_xtreamLoading || (_xtreamSearchingServer && _xtreamSearchResults == null))
               ? const Center(child: CircularProgressIndicator(color: _cyan))
               : _xtreamError != null
                   ? Center(
@@ -1866,9 +2459,49 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
                         )
                       : ListView.separated(
                           padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 16.h),
-                          itemCount: filtered.length,
+                          itemCount: filtered.length +
+                              (_xtreamSearchResults == null && _xtreamHasMore
+                                  ? 1
+                                  : 0),
                           separatorBuilder: (_, __) => SizedBox(height: 6.h),
-                          itemBuilder: (_, i) => _buildChannelTile(filtered[i]),
+                          itemBuilder: (_, i) {
+                            if (i == filtered.length) {
+                              return GestureDetector(
+                                onTap: _xtreamLoadingMore
+                                    ? null
+                                    : _loadMoreXtreamCategory,
+                                child: Container(
+                                  height: 36.h,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: _card,
+                                    borderRadius: BorderRadius.circular(10.r),
+                                    border: Border.all(
+                                      color: _cyan.withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  child: _xtreamLoadingMore
+                                      ? SizedBox(
+                                          width: 16.r,
+                                          height: 16.r,
+                                          child: const CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: _cyan,
+                                          ),
+                                        )
+                                      : Text(
+                                          'Load more (${_xtreamChannels.length} / $_xtreamTotalInCategory)',
+                                          style: TextStyle(
+                                            color: _cyan,
+                                            fontSize: 11.sp,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                ),
+                              );
+                            }
+                            return _buildChannelTile(filtered[i]);
+                          },
                         ),
         ),
       ],
@@ -2043,6 +2676,23 @@ class _VoiceRoomVideoPickerSheetState extends State<VoiceRoomVideoPickerSheet>
           ],
         ),
       ),
+    );
+  }
+}
+
+class _XtreamCategory {
+  const _XtreamCategory({
+    required this.id,
+    required this.name,
+  });
+
+  final String id;
+  final String name;
+
+  factory _XtreamCategory.fromJson(Map<String, dynamic> json) {
+    return _XtreamCategory(
+      id: (json['id'] ?? json['category_id'] ?? '').toString().trim(),
+      name: (json['name'] ?? json['category_name'] ?? '').toString().trim(),
     );
   }
 }
