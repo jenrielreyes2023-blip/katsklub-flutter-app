@@ -2,12 +2,12 @@ import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import '../config/api_config.dart';
 import '../models/user.dart';
 import '../models/voice_room.dart';
 import '../screens/user_profile_screen.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
+import 'profile_cover_media.dart';
 import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
 
@@ -313,11 +313,11 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                   fit: StackFit.expand,
                   children: [
                     if (coverUrl.isNotEmpty)
-                      CachedNetworkImage(
-                        imageUrl: ApiConfig.assetUrl(coverUrl),
+                      ProfileCoverMedia(
+                        coverUrl: coverUrl,
                         fit: BoxFit.cover,
-                        placeholder: (_, __) => _buildDefaultCoverGradient(),
-                        errorWidget: (_, __, ___) => _buildDefaultCoverGradient(),
+                        placeholder: _buildDefaultCoverGradient(),
+                        errorWidget: _buildDefaultCoverGradient(),
                       )
                     else
                       _buildDefaultCoverGradient(),

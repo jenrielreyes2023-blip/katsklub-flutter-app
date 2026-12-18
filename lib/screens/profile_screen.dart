@@ -34,6 +34,7 @@ import '../widgets/feed_momentum_scroll_physics.dart';
 import '../widgets/media_post_snap_coordinator.dart';
 import '../widgets/special_name_text.dart';
 import '../widgets/profile_effect_widget.dart';
+import '../widgets/profile_cover_media.dart';
 import 'image_viewer_screen.dart';
 import 'post_detail_screen.dart';
 import 'repost_post_screen.dart';
@@ -1456,6 +1457,22 @@ class _ProfileScreenState extends State<ProfileScreen>
     final cover = _profileUser.coverUrl?.trim();
     if (cover == null || cover.isEmpty) return;
 
+    if (isVideoCoverUrl(cover)) {
+      Navigator.of(context).push(
+        PageRouteBuilder(
+          pageBuilder: (context, animation, secondaryAnimation) =>
+              LiveCoverViewerScreen(
+            videoUrl: cover,
+            uploaderName: _profileUser.displayName,
+          ),
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            return FadeTransition(opacity: animation, child: child);
+          },
+        ),
+      );
+      return;
+    }
+
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) =>
@@ -1474,8 +1491,10 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _handleChangeCoverPhoto() {
-    final hasCover = _profileUser.coverUrl != null &&
-        _profileUser.coverUrl!.trim().isNotEmpty;
+    final cover = _profileUser.coverUrl?.trim() ?? '';
+    final hasCover = cover.isNotEmpty;
+    final canReposition = hasCover && !isAnimatedOrVideoCoverUrl(cover);
+    final allowLiveWallpaper = canUseLiveWallpaperCover(_profileUser);
 
     showModalBottomSheet<void>(
       context: context,
@@ -1485,14 +1504,17 @@ class _ProfileScreenState extends State<ProfileScreen>
       builder: (sheetContext) {
         return _CoverPhotoOptionsSheet(
           hasCover: hasCover,
+          canUploadLiveWallpaper: allowLiveWallpaper,
           onViewCover: () {
             Navigator.of(sheetContext).pop();
             _handleViewCoverPhoto();
           },
-          onRepositionCover: () {
-            Navigator.of(sheetContext).pop();
-            _repositionCurrentCoverPhoto();
-          },
+          onRepositionCover: canReposition
+              ? () {
+                  Navigator.of(sheetContext).pop();
+                  _repositionCurrentCoverPhoto();
+                }
+              : null,
           onTakePhoto: () {
             Navigator.of(sheetContext).pop();
             _pickCoverImage(ImageSource.camera);
@@ -1501,6 +1523,12 @@ class _ProfileScreenState extends State<ProfileScreen>
             Navigator.of(sheetContext).pop();
             _pickCoverImage(ImageSource.gallery);
           },
+          onPickLiveWallpaper: allowLiveWallpaper
+              ? () {
+                  Navigator.of(sheetContext).pop();
+                  _pickCoverLiveWallpaper();
+                }
+              : null,
           onRemoveCover: () {
             Navigator.of(sheetContext).pop();
             _removeCoverPhoto();
@@ -1514,12 +1542,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     final cover = _profileUser.coverUrl?.trim();
     if (cover == null || cover.isEmpty) return;
 
-    final lower = cover.toLowerCase();
-    final isAnim = lower.endsWith('.gif') ||
-        lower.contains('.gif') ||
-        lower.endsWith('.webp') ||
-        lower.contains('.webp');
-    if (isAnim) {
+    if (isAnimatedOrVideoCoverUrl(cover)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -1630,6 +1653,76 @@ class _ProfileScreenState extends State<ProfileScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Error choosing cover photo: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _pickCoverLiveWallpaper() async {
+    if (!canUseLiveWallpaperCover(_profileUser)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Only authors and admins can upload live wallpaper cover photos.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickVideo(
+        source: ImageSource.gallery,
+        maxDuration: const Duration(seconds: 20),
+      );
+      if (picked == null || !mounted) return;
+
+      final sizeBytes = await picked.length();
+      if (!mounted) return;
+      if (sizeBytes > maxLiveWallpaperSizeBytes) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Live wallpaper exceeds the 25MB limit. Please choose a shorter or smaller video.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      setState(() => _isUpdatingCover = true);
+      final result = await _authService.uploadLiveCoverVideo(picked.path);
+      if (!mounted) return;
+
+      if (result.ok && result.user != null) {
+        setState(() {
+          _profileUser = result.user!;
+          _isUpdatingCover = false;
+        });
+        widget.onUserUpdated?.call(result.user!);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Live wallpaper cover updated!'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } else {
+        setState(() => _isUpdatingCover = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result.error ?? 'Failed to upload live wallpaper.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isUpdatingCover = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error choosing live wallpaper: $e'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -2441,17 +2534,12 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                           left: 0,
                           right: 0,
                           height: coverHeight,
-                          child: CachedNetworkImage(
-                            imageUrl: ApiConfig.assetUrl(coverUrl),
+                          child: ProfileCoverMedia(
+                            coverUrl: coverUrl,
                             fit: BoxFit.cover,
                             width: double.infinity,
                             height: coverHeight,
-                            memCacheWidth:
-                                (coverUrl.toLowerCase().contains('.gif') ||
-                                        coverUrl.toLowerCase().contains('.webp'))
-                                    ? null
-                                    : 1080,
-                            placeholder: (context, url) => Container(
+                            placeholder: Container(
                               color: isDark
                                   ? const Color(0xFF1E1F28)
                                   : const Color(0xFFE5E7EB),
@@ -2468,7 +2556,7 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                 ),
                               ),
                             ),
-                            errorWidget: (context, url, error) => Container(
+                            errorWidget: Container(
                               color: isDark
                                   ? const Color(0xFF1E1F28)
                                   : const Color(0xFFE5E7EB),
@@ -6082,18 +6170,22 @@ class _MoreOptionsRow extends StatelessWidget {
 class _CoverPhotoOptionsSheet extends StatelessWidget {
   const _CoverPhotoOptionsSheet({
     required this.hasCover,
+    this.canUploadLiveWallpaper = false,
     required this.onViewCover,
     this.onRepositionCover,
     required this.onPickGallery,
     required this.onTakePhoto,
+    this.onPickLiveWallpaper,
     required this.onRemoveCover,
   });
 
   final bool hasCover;
+  final bool canUploadLiveWallpaper;
   final VoidCallback onViewCover;
   final VoidCallback? onRepositionCover;
   final VoidCallback onPickGallery;
   final VoidCallback onTakePhoto;
+  final VoidCallback? onPickLiveWallpaper;
   final VoidCallback onRemoveCover;
 
   @override
@@ -6147,10 +6239,20 @@ class _CoverPhotoOptionsSheet extends StatelessWidget {
                 ),
                 const _MoreOptionsDivider(),
                 _MoreOptionsRow(
-                  label: 'Choose from gallery',
+                  label: canUploadLiveWallpaper
+                      ? 'Choose photo or GIF'
+                      : 'Choose from gallery',
                   icon: Icons.photo_library_outlined,
                   onTap: onPickGallery,
                 ),
+                if (canUploadLiveWallpaper && onPickLiveWallpaper != null) ...[
+                  const _MoreOptionsDivider(),
+                  _MoreOptionsRow(
+                    label: 'Upload live wallpaper (Video)',
+                    icon: Icons.motion_photos_on_rounded,
+                    onTap: onPickLiveWallpaper!,
+                  ),
+                ],
               ],
             ),
             if (hasCover) ...[

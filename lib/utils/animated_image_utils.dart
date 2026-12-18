@@ -6,8 +6,30 @@ import '../models/user.dart';
 /// Maximum size allowed for animated cover photos (3.5 MB) to avoid memory strain.
 const int maxAnimatedCoverSizeBytes = 3670016; // 3.5 MB
 
+/// Maximum size allowed for live wallpaper cover videos (25 MB raw before server compression).
+const int maxLiveWallpaperSizeBytes = 26214400; // 25 MB
+
 /// Maximum size allowed for animated avatars (2.5 MB) to avoid memory strain.
 const int maxAnimatedAvatarSizeBytes = 2621440; // 2.5 MB
+
+/// Returns true if the URL points to a video file used as a live wallpaper cover.
+bool isVideoCoverUrl(String? url) {
+  if (url == null || url.trim().isEmpty) return false;
+  final clean = url.trim().toLowerCase().split('?').first.split('#').first;
+  return clean.endsWith('.mp4') ||
+      clean.endsWith('.mov') ||
+      clean.endsWith('.webm') ||
+      clean.endsWith('.m4v');
+}
+
+/// Returns true if the URL points to an animated image (GIF/WebP) or live video cover.
+bool isAnimatedOrVideoCoverUrl(String? url) {
+  if (url == null || url.trim().isEmpty) return false;
+  final clean = url.trim().toLowerCase().split('?').first.split('#').first;
+  return clean.endsWith('.gif') ||
+      clean.endsWith('.webp') ||
+      isVideoCoverUrl(clean);
+}
 
 /// Check if the raw bytes represent a GIF image.
 bool isGifBytes(Uint8List bytes) {
@@ -82,12 +104,16 @@ bool isAdminUser(User? user) {
   return user.isAdmin == true || uname == 'jayriel' || uname == 'gemini';
 }
 
-/// Cover photos: Only Authors and Admins are permitted to use animated formats.
+/// Cover photos: Only Authors and Admins are permitted to use animated formats (GIF / WebP)
+/// and Live Wallpaper videos (MP4 / MOV / WebM).
 bool canUseAnimatedCover(User? user) {
   if (user == null) return false;
   final role = user.roleTitle?.trim().toLowerCase() ?? '';
   return isAdminUser(user) || user.isAuthor == true || role == 'author';
 }
+
+/// Alias for live wallpaper video covers — same permission rule as animated covers.
+bool canUseLiveWallpaperCover(User? user) => canUseAnimatedCover(user);
 
 /// Profile avatars: Only Admins are permitted to use animated formats.
 bool canUseAnimatedAvatar(User? user) {

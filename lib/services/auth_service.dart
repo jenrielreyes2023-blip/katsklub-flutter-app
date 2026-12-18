@@ -1397,6 +1397,52 @@ class AuthService {
     }
   }
 
+  Future<AuthResult> uploadLiveCoverVideo(String filePath) async {
+    try {
+      final token = await getToken();
+      if (token == null || token.isEmpty) {
+        return const AuthResult(ok: false, error: 'Not authenticated.');
+      }
+
+      final request = http.MultipartRequest(
+        'POST',
+        ApiConfig.uri('/api/me/cover/live'),
+      );
+      request.headers.addAll(
+        _buildAuthHeaders(token: token, includeJsonContentType: false),
+      );
+      request.files.add(await http.MultipartFile.fromPath('file', filePath));
+
+      final streamedResponse = await request.send();
+      final response = await http.Response.fromStream(streamedResponse);
+      final data = _decodeJsonObject(response.body);
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return AuthResult(
+          ok: false,
+          error: _readError(data) ?? 'Failed to upload live wallpaper.',
+          statusCode: response.statusCode,
+        );
+      }
+
+      final user = _readUser(data);
+      if (user == null) {
+        return const AuthResult(
+          ok: false,
+          error: 'Live wallpaper uploaded but no user was returned.',
+        );
+      }
+
+      await _saveUser(user);
+      return AuthResult(ok: true, user: user);
+    } catch (_) {
+      return const AuthResult(
+        ok: false,
+        error: 'Unable to upload live wallpaper. Check your connection and try again.',
+      );
+    }
+  }
+
   Future<AuthResult> addFeaturedPhoto({
     String? imageDataUrl,
     String? imageUrl,

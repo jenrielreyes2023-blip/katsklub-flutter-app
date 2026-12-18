@@ -15,6 +15,7 @@ import '../config/api_config.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../utils/animated_image_utils.dart';
+import '../widgets/profile_cover_media.dart';
 import '../widgets/profile_music_picker_sheet.dart';
 import 'cover_photo_editor_screen.dart';
 
@@ -60,6 +61,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String? _avatarUrl;
   Uint8List? _coverPreviewBytes;
   String? _coverDataUrl;
+  String? _coverVideoFilePath;
   String? _coverUrl;
   bool _removeCover = false;
   String? _selectedDefaultAvatarPath;
@@ -524,10 +526,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   Future<void> _pickCoverPhoto() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final allowLiveWallpaper = canUseLiveWallpaperCover(widget.user);
     final hasExistingCover = (_coverUrl != null &&
             _coverUrl!.trim().isNotEmpty &&
             !_removeCover) ||
-        _coverPreviewBytes != null;
+        _coverPreviewBytes != null ||
+        _coverVideoFilePath != null;
 
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -661,7 +665,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    'Choose from gallery',
+                                    allowLiveWallpaper
+                                        ? 'Choose photo or GIF'
+                                        : 'Choose from gallery',
                                     style: TextStyle(
                                       fontFamily: 'SF Pro Rounded',
                                       fontSize: 13.5.sp,
@@ -681,6 +687,57 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           ),
                         ),
                       ),
+                      if (allowLiveWallpaper) ...[
+                        Divider(
+                          height: 0.5,
+                          thickness: 0.5,
+                          indent: 14.w,
+                          color: isDark
+                              ? const Color(0xFF2C2C2E)
+                              : const Color(0xFFE5E5EA),
+                        ),
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => Navigator.of(sheetContext).pop('live_video'),
+                            splashColor: isDark
+                                ? const Color(0xFF28282B)
+                                : const Color(0xFFE5E7EB),
+                            child: Container(
+                              constraints: BoxConstraints(minHeight: 42.h),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 14.w,
+                                vertical: 8.5.h,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Upload live wallpaper (Video)',
+                                      style: TextStyle(
+                                        fontFamily: 'SF Pro Rounded',
+                                        fontSize: 13.5.sp,
+                                        fontWeight: FontWeight.w500,
+                                        color: isDark
+                                            ? const Color(0xFFE4E6EB)
+                                            : const Color(0xFF111827),
+                                        letterSpacing: -0.1,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.motion_photos_on_rounded,
+                                    size: 18.5.r,
+                                    color: isDark
+                                        ? const Color(0xFFE4E6EB)
+                                        : const Color(0xFF111827),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -738,17 +795,68 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       setState(() {
         _coverPreviewBytes = null;
         _coverDataUrl = null;
+        _coverVideoFilePath = null;
         _removeCover = true;
       });
       return;
     }
 
+    if (action == 'live_video') {
+      if (!canUseLiveWallpaperCover(widget.user)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Only authors and admins can upload live wallpaper cover photos.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      try {
+        final picker = ImagePicker();
+        final picked = await picker.pickVideo(
+          source: ImageSource.gallery,
+          maxDuration: const Duration(seconds: 20),
+        );
+        if (picked == null || !mounted) return;
+
+        final sizeBytes = await picked.length();
+        if (!mounted) return;
+        if (sizeBytes > maxLiveWallpaperSizeBytes) {
+          setState(() {
+            _errorMessage =
+                'Live wallpaper exceeds the 25MB limit. Please choose a shorter or smaller video.';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                  'Live wallpaper exceeds the 25MB limit. Please choose a shorter or smaller video.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
+
+        setState(() {
+          _coverVideoFilePath = picked.path;
+          _coverPreviewBytes = null;
+          _coverDataUrl = null;
+          _removeCover = false;
+          _errorMessage = null;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _errorMessage = 'Failed to pick live wallpaper: $e');
+      }
+      return;
+    }
+
     if (action == 'reposition') {
-      final isCurrentAnim = (_coverPreviewBytes != null &&
+      final isCurrentAnim = _coverVideoFilePath != null ||
+          (_coverPreviewBytes != null &&
               isAnimatedImageBytes(_coverPreviewBytes!)) ||
-          (_coverUrl != null &&
-              (_coverUrl!.toLowerCase().endsWith('.gif') ||
-                  _coverUrl!.toLowerCase().endsWith('.webp')));
+          isAnimatedOrVideoCoverUrl(_coverUrl);
       if (isCurrentAnim) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -843,6 +951,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         setState(() {
           _coverPreviewBytes = bytes;
           _coverDataUrl = 'data:$mime;base64,${base64Encode(bytes)}';
+          _coverVideoFilePath = null;
           _removeCover = false;
           _errorMessage = null;
         });
@@ -868,6 +977,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       setState(() {
         _coverPreviewBytes = cropResult.previewBytes;
         _coverDataUrl = cropResult.dataUrl;
+        _coverVideoFilePath = null;
         _removeCover = false;
       });
     } catch (e) {
@@ -997,6 +1107,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
 
     final genderStr = (_selectedGender != null && _selectedGender != 'Gender') ? _selectedGender! : '';
+
+    if (_coverVideoFilePath != null && _coverVideoFilePath!.isNotEmpty) {
+      final liveRes =
+          await _authService.uploadLiveCoverVideo(_coverVideoFilePath!);
+      if (!mounted) return;
+      if (!liveRes.ok) {
+        setState(() {
+          _isSaving = false;
+          _errorMessage =
+              liveRes.error ?? 'Failed to upload live wallpaper cover.';
+        });
+        return;
+      }
+      _coverUrl = liveRes.user?.coverUrl ?? _coverUrl;
+      _coverVideoFilePath = null;
+    }
 
     final result = await _authService.updateProfile(
       fullName: fullName,
@@ -1305,23 +1431,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              if (_coverPreviewBytes != null)
-                                Image.memory(
-                                  _coverPreviewBytes!,
+                              if (_coverVideoFilePath != null ||
+                                  _coverPreviewBytes != null ||
+                                  (_coverUrl != null &&
+                                      _coverUrl!.trim().isNotEmpty &&
+                                      !_removeCover))
+                                ProfileCoverMedia(
+                                  coverUrl: _removeCover ? null : _coverUrl,
+                                  localVideoPath: _coverVideoFilePath,
+                                  previewBytes: _coverPreviewBytes,
                                   fit: BoxFit.cover,
-                                )
-                              else if (_coverUrl != null &&
-                                  _coverUrl!.trim().isNotEmpty &&
-                                  !_removeCover)
-                                CachedNetworkImage(
-                                  imageUrl: ApiConfig.assetUrl(_coverUrl!),
-                                  fit: BoxFit.cover,
-                                  placeholder: (_, __) => Container(
+                                  placeholder: Container(
                                     color: isDark
                                         ? const Color(0xFF1E1F28)
                                         : const Color(0xFFE5E7EB),
                                   ),
-                                  errorWidget: (_, __, ___) => Container(
+                                  errorWidget: Container(
                                     color: isDark
                                         ? const Color(0xFF1E1F28)
                                         : const Color(0xFFE5E7EB),
@@ -1383,7 +1508,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                       ),
                                       SizedBox(width: 4.w),
                                       Text(
-                                        (_coverPreviewBytes != null ||
+                                        (_coverVideoFilePath != null ||
+                                                _coverPreviewBytes != null ||
                                                 (_coverUrl != null &&
                                                     _coverUrl!.trim().isNotEmpty &&
                                                     !_removeCover))
