@@ -464,26 +464,28 @@ class _SnowCapPainter extends CustomPainter {
     final path = _buildMeltingCapPath(w, h);
 
     // 1. Soft ambient-occlusion shadow where snow sits on the avatar/bubble
+    // (single blur pass per cap to stay GPU-light during fast list scrolling)
     final contactShadow = Paint()
       ..color = isDark
           ? Colors.black.withValues(alpha: 0.42)
           : const Color(0xFF334155).withValues(alpha: 0.22)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2);
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0);
     canvas.save();
     canvas.translate(0, 1.3);
     canvas.drawPath(path, contactShadow);
     canvas.restore();
 
     // Subtle soft atmospheric edge on Light Mode so white snow separates cleanly
-    // from white backgrounds without any hard cartoon outline.
+    // from white backgrounds without an extra blur pass.
     if (!isDark) {
       final softEdge = Paint()
-        ..color = const Color(0xFF94A3B8).withValues(alpha: 0.28)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.1);
+        ..color = const Color(0xFF94A3B8).withValues(alpha: 0.22)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8;
       canvas.drawPath(path, softEdge);
     }
 
-    // 2. Realistic snow body: cool-white shaded underside + pure snow crest
+    // 2. Realistic snow body: bright top crest fading into cool-white underside
     final bodyPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
@@ -503,19 +505,9 @@ class _SnowCapPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawPath(path, bodyPaint);
 
-    // 3. Soft blurred top powder highlight + underside shading, clipped
-    // inside the cap for 3D fluffiness. Powder flecks are drawn inside the
-    // same clip so none ever land on the avatar itself.
+    // 3. Underside shading + tiny powdery snow flecks clipped inside the cap
     canvas.save();
     canvas.clipPath(path);
-
-    final crestPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.92)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0);
-    canvas.save();
-    canvas.translate(0, -h * 0.22);
-    canvas.drawPath(path, crestPaint);
-    canvas.restore();
 
     // Soft cool blue-gray underside shading along the bottom lip
     final shadePaint = Paint()
@@ -531,15 +523,14 @@ class _SnowCapPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), shadePaint);
 
-    // 4. Tiny natural powdery snow flecks near the cap (non-uniform)
+    // 4. Tiny natural powdery snow flecks near the cap (no per-fleck blur)
     final fleckCount = 2 + (seedHash % 3); // 2 to 4 micro flecks
     for (var i = 0; i < fleckCount; i++) {
       final fx = w * (0.12 + _rand(i + 11) * 0.76);
       final fy = h * (0.10 + _rand(i + 29) * 0.42);
       final fr = 0.65 + _rand(i + 47) * 0.75;
       final fleckPaint = Paint()
-        ..color = Colors.white.withValues(alpha: 0.55 + _rand(i + 63) * 0.4)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.4);
+        ..color = Colors.white.withValues(alpha: 0.55 + _rand(i + 63) * 0.4);
       canvas.drawCircle(Offset(fx, fy), fr, fleckPaint);
     }
 

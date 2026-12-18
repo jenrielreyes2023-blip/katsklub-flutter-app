@@ -81,7 +81,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     _dmTypingSub = FeedService.dmTypingStream.listen(_onDmTyping);
     _dmReadSub = FeedService.dmReadStream.listen(_onDmRead);
     _notesUpdatedSub =
-        FeedService.notesUpdatedStream.listen((_) => _loadNotes());
+        FeedService.notesUpdatedStream.listen((_) => _reloadNotesOnly());
     _userBubbleThemeSub =
         FeedService.userBubbleThemeStream.listen(_onUserBubbleThemeUpdated);
     _dmThreadThemeSub =
@@ -144,6 +144,18 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
         _currentUser = user;
       });
     }
+  }
+
+  Future<void> _reloadNotesOnly() async {
+    if (!mounted) return;
+    try {
+      final notes = await _feedService.loadUserNotes();
+      if (mounted) {
+        setState(() {
+          _notes = notes;
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadNotes() async {
@@ -859,7 +871,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
               onNotesChanged: (next) {
                 if (mounted) setState(() => _notes = next);
               },
-              onReloadNotes: _loadNotes,
+              onReloadNotes: _reloadNotesOnly,
               onOpenThread: _openThread,
             ),
           ),

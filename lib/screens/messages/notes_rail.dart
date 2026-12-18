@@ -55,27 +55,39 @@ class _MessagesNotesRailState extends State<MessagesNotesRail> {
     }
 
     final otherNotes = widget.notes.where((n) => n.userId != widget.currentUser!.id).toList();
+    final hasOwnStories = widget.stories.any((s) => s.ownedByMe);
+    final storyUsernames = <String>{
+      for (final s in widget.stories) s.authorUsername.trim().toLowerCase(),
+    };
     final showSnowCap = context.select<ThemeProvider, bool>(
       (p) => p.remoteTheme.ambientEffect == 'snow',
     );
 
     return Container(
-      height: showSnowCap ? 128 : 124,
+      height: 124,
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ListView.separated(
         key: const PageStorageKey<String>('messages_notes_rail'),
         primary: false,
-        padding: EdgeInsets.fromLTRB(14, showSnowCap ? 6 : 0, 14, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         scrollDirection: Axis.horizontal,
         physics: const BouncingScrollPhysics(),
         itemCount: 1 + otherNotes.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           if (index == 0) {
-            return _buildOwnNoteItem(ownNote, showSnowCap: showSnowCap);
+            return _buildOwnNoteItem(
+              ownNote,
+              hasStories: hasOwnStories,
+              showSnowCap: showSnowCap,
+            );
           }
           final note = otherNotes[index - 1];
-          return _buildOtherNoteItem(note, showSnowCap: showSnowCap);
+          return _buildOtherNoteItem(
+            note,
+            hasStories: storyUsernames.contains(note.username.trim().toLowerCase()),
+            showSnowTheme: showSnowCap,
+          );
         },
       ),
     );
@@ -99,14 +111,15 @@ class _MessagesNotesRailState extends State<MessagesNotesRail> {
     }
   }
 
-  Widget _buildOwnNoteItem(UserNote? ownNote, {bool showSnowCap = false}) {
+  Widget _buildOwnNoteItem(
+    UserNote? ownNote, {
+    required bool hasStories,
+    bool showSnowCap = false,
+  }) {
     final hasNote = ownNote != null;
     final avatarUrl = widget.currentUser?.avatarUrl ?? '';
     final resolvedAvatar = ApiConfig.assetUrl(avatarUrl);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final ownStories = widget.stories.where((s) => s.ownedByMe).toList();
-    final hasStories = ownStories.isNotEmpty;
 
     final bubbleBg = isDark ? const Color(0xFF262626) : Colors.white;
     final bubbleTextColor = isDark ? Colors.white : const Color(0xFF111827);
@@ -207,48 +220,30 @@ class _MessagesNotesRailState extends State<MessagesNotesRail> {
                     child: Center(
                       child: GestureDetector(
                         onTap: () => _openOwnNoteActionsSheet(ownNote),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: bubbleBg,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: bubbleBorder, width: 0.5),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: isDark ? Colors.black.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.06),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1.5),
-                                  ),
-                                ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: bubbleBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: bubbleBorder, width: 0.5),
+                            boxShadow: [
+                              BoxShadow(
+                                color: isDark ? Colors.black.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.06),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1.5),
                               ),
-                              child: Text(
-                                ownNote.text,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontFamily: 'SF Pro Rounded',
-                                  fontSize: 10.sp,
-                                  fontWeight: FontWeight.w700,
-                                  color: bubbleTextColor,
-                                ),
-                              ),
+                            ],
+                          ),
+                          child: Text(
+                            ownNote.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontFamily: 'SF Pro Rounded',
+                              fontSize: 10.sp,
+                              fontWeight: FontWeight.w700,
+                              color: bubbleTextColor,
                             ),
-                            if (showSnowCap)
-                              Positioned(
-                                top: -5,
-                                left: 4,
-                                right: 4,
-                                child: IgnorePointer(
-                                  child: SnowCapOverlay(
-                                    height: 11,
-                                    seed: 'own_${widget.currentUser?.id ?? 0}_${ownNote.text}',
-                                    isPill: true,
-                                  ),
-                                ),
-                              ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -308,12 +303,13 @@ class _MessagesNotesRailState extends State<MessagesNotesRail> {
   );
 }
 
-  Widget _buildOtherNoteItem(UserNote note, {bool showSnowCap = false}) {
+  Widget _buildOtherNoteItem(
+    UserNote note, {
+    required bool hasStories,
+    bool showSnowTheme = false,
+  }) {
     final resolvedAvatar = ApiConfig.assetUrl(note.avatarUrl);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final userStories = widget.stories.where((s) => s.authorUsername.toLowerCase() == note.username.toLowerCase()).toList();
-    final hasStories = userStories.isNotEmpty;
 
     final bubbleBg = isDark ? const Color(0xFF262626) : Colors.white;
     final bubbleTextColor = isDark ? Colors.white : const Color(0xFF111827);
@@ -345,7 +341,7 @@ class _MessagesNotesRailState extends State<MessagesNotesRail> {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               gradient: LinearGradient(
-                                colors: showSnowCap
+                                colors: showSnowTheme
                                     ? const [Color(0xFFEF4444), Color(0xFF16A34A)]
                                     : const [Color(0xFFF97316), Color(0xFFEC4899)],
                               ),
@@ -413,48 +409,30 @@ class _MessagesNotesRailState extends State<MessagesNotesRail> {
                   child: Center(
                     child: GestureDetector(
                       onTap: () => _openReplyNoteDialog(note),
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: bubbleBg,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: bubbleBorder, width: 0.5),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: isDark ? Colors.black.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.06),
-                                  blurRadius: 4,
-                                  offset: const Offset(0, 1.5),
-                                ),
-                              ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: bubbleBg,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: bubbleBorder, width: 0.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: isDark ? Colors.black.withValues(alpha: 0.4) : Colors.black.withValues(alpha: 0.06),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1.5),
                             ),
-                            child: Text(
-                              note.text,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontFamily: 'SF Pro Rounded',
-                                fontSize: 10.sp,
-                                fontWeight: FontWeight.w700,
-                                color: bubbleTextColor,
-                              ),
-                            ),
+                          ],
+                        ),
+                        child: Text(
+                          note.text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontFamily: 'SF Pro Rounded',
+                            fontSize: 10.sp,
+                            fontWeight: FontWeight.w700,
+                            color: bubbleTextColor,
                           ),
-                          if (showSnowCap)
-                            Positioned(
-                              top: -5,
-                              left: 4,
-                              right: 4,
-                              child: IgnorePointer(
-                                child: SnowCapOverlay(
-                                  height: 11,
-                                  seed: '${note.userId}_${note.username}_${note.text}',
-                                  isPill: true,
-                                ),
-                              ),
-                            ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -745,7 +723,11 @@ class _MessagesNotesRailState extends State<MessagesNotesRail> {
                         radius: 20,
                         backgroundColor: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB),
                         backgroundImage: note.avatarUrl.isNotEmpty
-                            ? NetworkImage(ApiConfig.assetUrl(note.avatarUrl))
+                            ? CachedNetworkImageProvider(
+                                ApiConfig.assetUrl(note.avatarUrl),
+                                maxWidth: 120,
+                                maxHeight: 120,
+                              )
                             : null,
                         child: note.avatarUrl.isEmpty
                             ? Text(
