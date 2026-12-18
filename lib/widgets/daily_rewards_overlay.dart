@@ -211,14 +211,14 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final cardWidth = 328.w;
-    final headerTopOffset = 94.h;
+    final cardWidth = 290.w;
+    final headerTopOffset = 74.h;
 
     return Center(
       child: Material(
         color: Colors.transparent,
         child: SizedBox(
-          width: cardWidth + 24.w,
+          width: cardWidth + 20.w,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.topCenter,
@@ -228,31 +228,31 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                 padding: EdgeInsets.only(top: headerTopOffset),
                 child: Container(
                   width: cardWidth,
-                  padding: EdgeInsets.all(6.r),
+                  padding: EdgeInsets.all(4.5.r),
                   decoration: BoxDecoration(
                     color: const Color(0xFFFFE6CC),
-                    borderRadius: BorderRadius.circular(28.r),
+                    borderRadius: BorderRadius.circular(22.r),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.36),
-                        blurRadius: 28,
-                        offset: const Offset(0, 12),
+                        color: Colors.black.withValues(alpha: 0.34),
+                        blurRadius: 24,
+                        offset: const Offset(0, 10),
                       ),
                     ],
                   ),
                   child: Container(
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(22.r),
+                      borderRadius: BorderRadius.circular(18.r),
                     ),
-                    padding: EdgeInsets.fromLTRB(14.w, 34.h, 14.w, 18.h),
+                    padding: EdgeInsets.fromLTRB(11.w, 26.h, 11.w, 14.h),
                     child: _isLoading && _status == null
                         ? SizedBox(
-                            height: 250.h,
+                            height: 205.h,
                             child: const Center(
                               child: CircularProgressIndicator(
                                 color: Color(0xFFFF883E),
-                                strokeWidth: 2.6,
+                                strokeWidth: 2.4,
                               ),
                             ),
                           )
@@ -260,7 +260,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               _buildSevenDayGrid(),
-                              SizedBox(height: 18.h),
+                              SizedBox(height: 13.h),
                               _buildClaimButton(),
                             ],
                           ),
@@ -274,8 +274,8 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                 child: IgnorePointer(
                   child: Image.asset(
                     'assets/images/daily_rewards_cat_header.png',
-                    width: 248.w,
-                    height: 112.h,
+                    width: 196.w,
+                    height: 88.h,
                     fit: BoxFit.contain,
                   ),
                 ),
@@ -283,38 +283,38 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
 
               // 3. Curved 3D Coral-Orange "Weekly Rewards" Ribbon overlapping card top
               Positioned(
-                top: headerTopOffset - 18.h,
+                top: headerTopOffset - 15.h,
                 child: _WeeklyRewardsRibbon(
-                  width: cardWidth - 10.w,
-                  height: 44.h,
+                  width: cardWidth - 16.w,
+                  height: 35.h,
                   title: 'Weekly Rewards',
                 ),
               ),
 
               // 4. Floating circular white-outlined close (X) button outside top-right
               Positioned(
-                top: 26.h,
-                right: 10.w,
+                top: 18.h,
+                right: 8.w,
                 child: GestureDetector(
                   onTap: () {
                     HapticFeedback.selectionClick();
                     Navigator.of(context).pop();
                   },
                   child: Container(
-                    width: 32.r,
-                    height: 32.r,
+                    width: 28.r,
+                    height: 28.r,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: Colors.black.withValues(alpha: 0.22),
                       border: Border.all(
                         color: Colors.white.withValues(alpha: 0.92),
-                        width: 1.8,
+                        width: 1.6,
                       ),
                     ),
                     child: Icon(
                       Icons.close_rounded,
                       color: Colors.white,
-                      size: 18.r,
+                      size: 15.5.r,
                     ),
                   ),
                 ),
@@ -348,11 +348,11 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                   canClaimToday: canClaimToday,
                 ),
               ),
-              if (i < row1.length - 1) SizedBox(width: 8.w),
+              if (i < row1.length - 1) SizedBox(width: 6.5.w),
             ],
           ],
         ),
-        SizedBox(height: 9.h),
+        SizedBox(height: 7.h),
         // Row 2: Day 5, Day 6, and wide Day 7 (Mystery Gift spanning 2 columns)
         Row(
           children: [
@@ -360,12 +360,12 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
               flex: 1,
               child: _buildDayCard(day5, canClaimToday: canClaimToday),
             ),
-            SizedBox(width: 8.w),
+            SizedBox(width: 6.5.w),
             Expanded(
               flex: 1,
               child: _buildDayCard(day6, canClaimToday: canClaimToday),
             ),
-            SizedBox(width: 8.w),
+            SizedBox(width: 6.5.w),
             Expanded(
               flex: 2,
               child: _buildDay7WideCard(day7, canClaimToday: canClaimToday),
@@ -404,19 +404,19 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
           end: Alignment.bottomCenter,
           colors: [Color(0xFFFFA04E), Color(0xFFFF7B35)],
         ),
-        borderRadius: BorderRadius.circular(14.r),
+        borderRadius: BorderRadius.circular(12.r),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFF863E).withValues(alpha: 0.34),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: const Color(0xFFFF863E).withValues(alpha: 0.30),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
         ],
       );
     } else if (isClaimed) {
       decoration = BoxDecoration(
         color: const Color(0xFFFFF4EA),
-        borderRadius: BorderRadius.circular(14.r),
+        borderRadius: BorderRadius.circular(12.r),
         border: Border.all(
           color: const Color(0xFFFFD8B3),
           width: 1,
@@ -425,7 +425,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
     } else {
       decoration = BoxDecoration(
         color: const Color(0xFFF6F7FA),
-        borderRadius: BorderRadius.circular(14.r),
+        borderRadius: BorderRadius.circular(12.r),
       );
     }
 
@@ -439,9 +439,9 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
     return GestureDetector(
       onTap: isActive && !_isClaiming ? _claimToday : null,
       child: Container(
-        height: 98.h,
+        height: 78.h,
         decoration: decoration,
-        padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 8.h),
+        padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 6.h),
         child: Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.center,
@@ -454,8 +454,8 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                   maxLines: 1,
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
-                    fontSize: 11.5.sp,
-                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w700,
+                    fontSize: 10.sp,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
                     color: dayLabelColor,
                   ),
                 ),
@@ -465,12 +465,12 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                     clipBehavior: Clip.none,
                     alignment: Alignment.center,
                     children: [
-                      _buildRewardGraphic(item, size: 37.r, isActive: isActive),
+                      _buildRewardGraphic(item, size: 30.r, isActive: isActive),
                       if (isActive)
                         Positioned(
-                          right: -6.r,
-                          bottom: -4.r,
-                          child: _TinySparkleStar(size: 11.r),
+                          right: -5.r,
+                          bottom: -3.r,
+                          child: _TinySparkleStar(size: 9.r),
                         ),
                     ],
                   ),
@@ -481,7 +481,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
-                    fontSize: isClaimed ? 10.sp : 11.5.sp,
+                    fontSize: isClaimed ? 9.sp : 10.sp,
                     fontWeight: FontWeight.w800,
                     color: valueColor,
                   ),
@@ -495,7 +495,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                 child: Icon(
                   Icons.check_circle_rounded,
                   color: const Color(0xFF22C55E),
-                  size: 14.r,
+                  size: 12.r,
                 ),
               ),
           ],
@@ -519,19 +519,19 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
           end: Alignment.bottomRight,
           colors: [Color(0xFFFFA04E), Color(0xFFFF7B35)],
         ),
-        borderRadius: BorderRadius.circular(14.r),
+        borderRadius: BorderRadius.circular(12.r),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFFFF863E).withValues(alpha: 0.34),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
+            color: const Color(0xFFFF863E).withValues(alpha: 0.30),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
         ],
       );
     } else if (isClaimed) {
       decoration = BoxDecoration(
         color: const Color(0xFFFFF4EA),
-        borderRadius: BorderRadius.circular(14.r),
+        borderRadius: BorderRadius.circular(12.r),
         border: Border.all(
           color: const Color(0xFFFFD8B3),
           width: 1,
@@ -540,7 +540,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
     } else {
       decoration = BoxDecoration(
         color: const Color(0xFFF6F7FA),
-        borderRadius: BorderRadius.circular(14.r),
+        borderRadius: BorderRadius.circular(12.r),
       );
     }
 
@@ -554,9 +554,9 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
     return GestureDetector(
       onTap: isActive && !_isClaiming ? _claimToday : null,
       child: Container(
-        height: 98.h,
+        height: 78.h,
         decoration: decoration,
-        padding: EdgeInsets.fromLTRB(10.w, 8.h, 10.w, 8.h),
+        padding: EdgeInsets.fromLTRB(8.w, 6.h, 8.w, 6.h),
         child: Stack(
           children: [
             Column(
@@ -565,8 +565,8 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                   'Day 7',
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
-                    fontSize: 11.5.sp,
-                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w700,
+                    fontSize: 10.sp,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
                     color: dayLabelColor,
                   ),
                 ),
@@ -579,18 +579,18 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                         opacity: isClaimed ? 0.72 : 1.0,
                         child: Image.asset(
                           'assets/images/daily_rewards_mystery_gift.png',
-                          width: 48.r,
-                          height: 48.r,
+                          width: 38.r,
+                          height: 38.r,
                           fit: BoxFit.contain,
                         ),
                       ),
-                      SizedBox(width: 8.w),
+                      SizedBox(width: 6.w),
                       Flexible(
                         child: Text(
                           isClaimed ? 'Claimed!' : 'Mystery\nGift',
                           style: TextStyle(
                             fontFamily: 'SF Pro Rounded',
-                            fontSize: 12.5.sp,
+                            fontSize: 10.5.sp,
                             fontWeight: FontWeight.w800,
                             height: 1.15,
                             color: titleColor,
@@ -609,7 +609,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                 child: Icon(
                   Icons.check_circle_rounded,
                   color: const Color(0xFF22C55E),
-                  size: 15.r,
+                  size: 13.r,
                 ),
               ),
           ],
@@ -697,7 +697,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
         onTap: _isClaiming ? null : _claimToday,
         child: Container(
           width: double.infinity,
-          height: 46.h,
+          height: 38.h,
           decoration: BoxDecoration(
             gradient: const LinearGradient(
               begin: Alignment.centerLeft,
@@ -707,19 +707,19 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
             borderRadius: BorderRadius.circular(999.r),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFFF8C3E).withValues(alpha: 0.36),
-                blurRadius: 12,
-                offset: const Offset(0, 5),
+                color: const Color(0xFFFF8C3E).withValues(alpha: 0.30),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
               ),
             ],
           ),
           child: Center(
             child: _isClaiming
                 ? SizedBox(
-                    width: 20.r,
-                    height: 20.r,
+                    width: 17.r,
+                    height: 17.r,
                     child: const CircularProgressIndicator(
-                      strokeWidth: 2.4,
+                      strokeWidth: 2.2,
                       color: Colors.white,
                     ),
                   )
@@ -728,7 +728,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: Colors.white,
-                      fontSize: 16.sp,
+                      fontSize: 13.5.sp,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.2,
                     ),
@@ -740,7 +740,7 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
 
     return Container(
       width: double.infinity,
-      height: 46.h,
+      height: 38.h,
       decoration: BoxDecoration(
         color: const Color(0xFFF1F3F7),
         borderRadius: BorderRadius.circular(999.r),
@@ -751,15 +751,15 @@ class _DailyRewardsOverlayState extends State<DailyRewardsOverlay> {
           Icon(
             Icons.check_circle_rounded,
             color: const Color(0xFF22C55E),
-            size: 18.r,
+            size: 15.r,
           ),
-          SizedBox(width: 7.w),
+          SizedBox(width: 6.w),
           Text(
             'Claimed · Resets 12:00 AM PH',
             style: TextStyle(
               fontFamily: 'SF Pro Rounded',
               color: const Color(0xFF6B7280),
-              fontSize: 13.sp,
+              fontSize: 11.sp,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -784,8 +784,8 @@ class _WeeklyRewardsRibbon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: width + 24.w,
-      height: height + 10.h,
+      width: width + 20.w,
+      height: height + 8.h,
       child: Stack(
         alignment: Alignment.topCenter,
         children: [
@@ -795,20 +795,20 @@ class _WeeklyRewardsRibbon extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: EdgeInsets.only(top: 6.h),
+            padding: EdgeInsets.only(top: 5.h),
             child: Text(
               title,
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 color: Colors.white,
-                fontSize: 18.sp,
-                fontWeight: FontWeight.w900,
+                fontSize: 14.5.sp,
+                fontWeight: FontWeight.w800,
                 letterSpacing: 0.2,
                 shadows: [
                   Shadow(
-                    color: const Color(0xFFB84214).withValues(alpha: 0.35),
-                    offset: const Offset(0, 1.5),
-                    blurRadius: 3,
+                    color: const Color(0xFFB84214).withValues(alpha: 0.30),
+                    offset: const Offset(0, 1),
+                    blurRadius: 2.5,
                   ),
                 ],
               ),
@@ -1061,95 +1061,95 @@ class _ClaimCelebrationDialog extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: Container(
-          width: 296.w,
-          padding: EdgeInsets.all(6.r),
+          width: 262.w,
+          padding: EdgeInsets.all(4.5.r),
           decoration: BoxDecoration(
             color: const Color(0xFFFFE6CC),
-            borderRadius: BorderRadius.circular(26.r),
+            borderRadius: BorderRadius.circular(22.r),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.32),
-                blurRadius: 24,
-                offset: const Offset(0, 10),
+                color: Colors.black.withValues(alpha: 0.30),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
               ),
             ],
           ),
           child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 22.h),
+            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 18.h),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(20.r),
+              borderRadius: BorderRadius.circular(18.r),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (reward.type == 'coins')
-                  _GoldStarCoinIcon(size: 62.r)
+                  _GoldStarCoinIcon(size: 48.r)
                 else
                   Image.asset(
                     'assets/images/daily_rewards_mystery_gift.png',
-                    width: 68.r,
-                    height: 68.r,
+                    width: 54.r,
+                    height: 54.r,
                     fit: BoxFit.contain,
                   ),
-                SizedBox(height: 12.h),
+                SizedBox(height: 10.h),
                 Text(
                   'CONGRATULATIONS!',
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: const Color(0xFFFF7A35),
-                    fontSize: 12.sp,
+                    fontSize: 10.5.sp,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
+                    letterSpacing: 0.7,
                   ),
                 ),
-                SizedBox(height: 4.h),
+                SizedBox(height: 3.h),
                 Text(
                   reward.title,
                   style: TextStyle(
                     fontFamily: 'SF Pro Rounded',
                     color: const Color(0xFF1F2937),
-                    fontSize: 18.sp,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 15.sp,
+                    fontWeight: FontWeight.w800,
                   ),
                   textAlign: TextAlign.center,
                 ),
-                SizedBox(height: 8.h),
+                SizedBox(height: 6.h),
                 Container(
-                  padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
+                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF6F7FA),
-                    borderRadius: BorderRadius.circular(12.r),
+                    borderRadius: BorderRadius.circular(10.r),
                   ),
                   child: Text(
                     reward.description,
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: const Color(0xFF6B7280),
-                      fontSize: 12.sp,
+                      fontSize: 11.sp,
                       fontWeight: FontWeight.w600,
                     ),
                     textAlign: TextAlign.center,
                   ),
                 ),
                 if (reward.type == 'coins') ...[
-                  SizedBox(height: 8.h),
+                  SizedBox(height: 6.h),
                   Text(
                     'New Balance: ${newBalance.toStringAsFixed(0)} KC',
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
                       color: const Color(0xFFF59E0B),
-                      fontSize: 12.sp,
+                      fontSize: 11.sp,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                 ] else ...[
-                  SizedBox(height: 8.h),
+                  SizedBox(height: 6.h),
                   Container(
-                    padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+                    padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFF4EA),
-                      borderRadius: BorderRadius.circular(10.r),
+                      borderRadius: BorderRadius.circular(8.r),
                       border: Border.all(color: const Color(0xFFFFD8B3)),
                     ),
                     child: Row(
@@ -1158,15 +1158,15 @@ class _ClaimCelebrationDialog extends StatelessWidget {
                         Icon(
                           Icons.inventory_2_outlined,
                           color: const Color(0xFFFF7A35),
-                          size: 13.r,
+                          size: 12.r,
                         ),
-                        SizedBox(width: 5.w),
+                        SizedBox(width: 4.w),
                         Text(
                           'Stored in KatShop > Owned tab',
                           style: TextStyle(
                             fontFamily: 'SF Pro Rounded',
                             color: const Color(0xFFCC5F24),
-                            fontSize: 10.5.sp,
+                            fontSize: 9.5.sp,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1174,12 +1174,12 @@ class _ClaimCelebrationDialog extends StatelessWidget {
                     ),
                   ),
                 ],
-                SizedBox(height: 18.h),
+                SizedBox(height: 14.h),
                 GestureDetector(
                   onTap: () => Navigator.of(context).pop(),
                   child: Container(
                     width: double.infinity,
-                    height: 44.h,
+                    height: 38.h,
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
                         colors: [Color(0xFFFFA54F), Color(0xFFFF8235)],
@@ -1187,9 +1187,9 @@ class _ClaimCelebrationDialog extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999.r),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFFF8C3E).withValues(alpha: 0.34),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
+                          color: const Color(0xFFFF8C3E).withValues(alpha: 0.30),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
                         ),
                       ],
                     ),
@@ -1199,7 +1199,7 @@ class _ClaimCelebrationDialog extends StatelessWidget {
                         style: TextStyle(
                           fontFamily: 'SF Pro Rounded',
                           color: Colors.white,
-                          fontSize: 14.5.sp,
+                          fontSize: 13.sp,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
