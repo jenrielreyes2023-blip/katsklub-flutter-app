@@ -32,6 +32,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   bool _isLoading = false;
   String? _errorMessage;
   bool _localMuted = false;
+  double _localVolume = 1.0;
+  double _playbackSpeed = 1.0;
   bool _speakerMuted = false;
   bool _captionsEnabled = true;
   bool _hasLoadedCaptions = false;
@@ -55,6 +57,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   bool get isLocalMuted => _localMuted;
+  double get localVolume => isEffectivelyMuted ? 0.0 : _localVolume;
+  double get playbackSpeed => _playbackSpeed;
   bool get isSpeakerMuted => _speakerMuted;
   bool get isEffectivelyMuted => _speakerMuted || _localMuted;
   bool get captionsEnabled => _captionsEnabled;
@@ -118,7 +122,30 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
 
   void toggleLocalMute() {
     _localMuted = !_localMuted;
+    if (!_localMuted && _localVolume <= 0.01) {
+      _localVolume = 1.0;
+    }
     _applyCurrentVolume();
+    notifyListeners();
+  }
+
+  void setLocalVolume(double volume) {
+    final clamped = volume.clamp(0.0, 1.0);
+    _localVolume = clamped;
+    _localMuted = clamped <= 0.005;
+    _applyCurrentVolume();
+    notifyListeners();
+  }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    final clamped = speed.clamp(0.5, 2.0);
+    _playbackSpeed = clamped;
+    final p = _player;
+    if (p != null && p.value.isInitialized && !isResolvedLive) {
+      try {
+        await p.setPlaybackSpeed(clamped);
+      } catch (_) {}
+    }
     notifyListeners();
   }
 
@@ -197,6 +224,8 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
     _lastLiveCatchupAt = null;
     _lastVodSeekAt = null;
     _localMuted = false;
+    _localVolume = 1.0;
+    _playbackSpeed = 1.0;
     _hasLoadedCaptions = false;
     notifyListeners();
   }
@@ -216,7 +245,7 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
   void _applyCurrentVolume() {
     final p = _player;
     if (p == null || !p.value.isInitialized) return;
-    final effectiveVolume = isEffectivelyMuted ? 0.0 : 1.0;
+    final effectiveVolume = isEffectivelyMuted ? 0.0 : _localVolume;
     if ((p.value.volume - effectiveVolume).abs() > 0.01) {
       p.setVolume(effectiveVolume);
     }
@@ -283,7 +312,9 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       final canSeekNow = isExplicitSeek ||
           (!p.value.isBuffering && seekCooldownElapsed);
 
-      if (!_isDraggingSeek &&
+      final isNormalSpeed = (_playbackSpeed - 1.0).abs() < 0.01;
+      if ((isExplicitSeek || isNormalSpeed) &&
+          !_isDraggingSeek &&
           !_isSeeking &&
           canSeekNow &&
           (currentMs - targetMs).abs() > driftThresholdMs) {
@@ -432,8 +463,9 @@ class VoiceRoomVideoPlayerService extends ChangeNotifier
       final effectiveResolvedLive =
           _state.isLive || (resolvedLive && totalMs <= 0);
       _resolvedIsLive = effectiveResolvedLive;
-      final effectiveVolume = isEffectivelyMuted ? 0.0 : 1.0;
+      final effectiveVolume = isEffectivelyMuted ? 0.0 : _localVolume;
       await player.setVolume(effectiveVolume);
+      _playbackSpeed = 1.0;
 
       if (!effectiveResolvedLive) {
         final startMs = _state.livePositionMs;
