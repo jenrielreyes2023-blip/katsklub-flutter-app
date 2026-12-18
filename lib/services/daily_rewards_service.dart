@@ -107,24 +107,34 @@ class DailyRewardsService {
     }
   }
 
-  /// Check if user has already been shown the daily overlay in this local app calendar day
+  /// Returns today's calendar date in Philippine Time (UTC+8, resets 00:00 PH).
+  static String _manilaTodayDateString() {
+    final manila = DateTime.now().toUtc().add(const Duration(hours: 8));
+    final y = manila.year.toString().padLeft(4, '0');
+    final m = manila.month.toString().padLeft(2, '0');
+    final d = manila.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  /// Check if user has already been shown the daily overlay in this PH calendar day
   Future<bool> hasBeenShownToday() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final lastShown = prefs.getString('daily_rewards_last_shown_date');
-      final todayStr = DateTime.now().toIso8601String().split('T')[0];
-      return lastShown == todayStr;
+      return lastShown == _manilaTodayDateString();
     } catch (_) {
       return false;
     }
   }
 
-  /// Mark that the overlay was shown today so it doesn't repeatedly auto-pop if user closes it
+  /// Mark that the overlay was shown today (PH date) so it doesn't repeatedly auto-pop if user closes it
   Future<void> markShownToday() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final todayStr = DateTime.now().toIso8601String().split('T')[0];
-      await prefs.setString('daily_rewards_last_shown_date', todayStr);
+      await prefs.setString(
+        'daily_rewards_last_shown_date',
+        _manilaTodayDateString(),
+      );
     } catch (_) {}
   }
 }
