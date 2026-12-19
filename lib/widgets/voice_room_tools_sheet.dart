@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../games/jackaroo/jackaroo_assets.dart';
 import '../screens/jackaroo_game_screen.dart';
+import '../screens/jackaroo_lobby_screen.dart';
 import '../services/voice_room_controller.dart';
 import 'voice_room_chat_toast.dart';
 
@@ -238,8 +239,9 @@ class VoiceRoomToolsSheet extends StatelessWidget {
     navigator.pop();
     navigator.push(
       MaterialPageRoute(
-        builder: (_) => JackarooGameScreen(
+        builder: (_) => JackarooLobbyScreen(
           user: currentUser,
+          voiceRoomId: room?.id.toString(),
           voiceRoomTitle: room?.title,
           voiceRoomPeers: peers,
         ),

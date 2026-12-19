@@ -277,6 +277,7 @@ class JackarooBoardPainter extends CustomPainter {
     required this.marbles,
     required this.seats,
     required this.currentPlayer,
+    this.perspectiveSeat = 0,
     this.selectableMarbleIds = const {},
     this.selectedMarbleId,
     this.previewTrackIndices = const {},
@@ -287,6 +288,7 @@ class JackarooBoardPainter extends CustomPainter {
   final List<JackarooMarble> marbles;
   final List<JackarooSeatProfile> seats;
   final int currentPlayer;
+  final int perspectiveSeat;
   final Set<int> selectableMarbleIds;
   final int? selectedMarbleId;
   final Set<int> previewTrackIndices;
@@ -418,7 +420,8 @@ class JackarooBoardPainter extends CustomPainter {
   void _drawTrackGrooves(Canvas canvas, double s) {
     final path = Path();
     for (int i = 0; i < JackarooEngine.trackLength; i++) {
-      final pt = JackarooBoardLayout.trackPoint(i, s);
+      final pt =
+          JackarooBoardLayout.trackPoint(i, s, perspectiveSeat: perspectiveSeat);
       if (i == 0) {
         path.moveTo(pt.dx, pt.dy);
       } else {
@@ -438,10 +441,12 @@ class JackarooBoardPainter extends CustomPainter {
     // Directional chevron near each player's Base Start Cell
     for (int p = 0; p < JackarooEngine.playerCount; p++) {
       final start = JackarooEngine.startCell(p);
-      final p0 = JackarooBoardLayout.trackPoint(start, s);
+      final p0 = JackarooBoardLayout.trackPoint(start, s,
+          perspectiveSeat: perspectiveSeat);
       final p1 = JackarooBoardLayout.trackPoint(
         (start + 1) % JackarooEngine.trackLength,
         s,
+        perspectiveSeat: perspectiveSeat,
       );
       final mid = Offset.lerp(p0, p1, 0.52)!;
       final dir = p1 - p0;
@@ -472,7 +477,8 @@ class JackarooBoardPainter extends CustomPainter {
     for (int p = 0; p < JackarooEngine.playerCount; p++) {
       final pts = List.generate(
         JackarooEngine.marblesPerPlayer,
-        (slot) => JackarooBoardLayout.kennelPoint(p, slot, s),
+        (slot) => JackarooBoardLayout.kennelPoint(p, slot, s,
+            perspectiveSeat: perspectiveSeat),
       );
       final center = Offset(
         pts.map((e) => e.dx).reduce((a, b) => a + b) / pts.length,
@@ -517,9 +523,12 @@ class JackarooBoardPainter extends CustomPainter {
 
   void _drawHomeLanes(Canvas canvas, double s, double holeR) {
     for (int p = 0; p < JackarooEngine.playerCount; p++) {
-      final gate = JackarooBoardLayout.trackPoint(JackarooEngine.homeGateCell(p), s);
-      final lastHome =
-          JackarooBoardLayout.homePoint(p, JackarooEngine.homeLength - 1, s);
+      final gate = JackarooBoardLayout.trackPoint(
+          JackarooEngine.homeGateCell(p), s,
+          perspectiveSeat: perspectiveSeat);
+      final lastHome = JackarooBoardLayout.homePoint(
+          p, JackarooEngine.homeLength - 1, s,
+          perspectiveSeat: perspectiveSeat);
 
       canvas.drawLine(
         gate,
@@ -531,7 +540,8 @@ class JackarooBoardPainter extends CustomPainter {
       );
 
       for (int h = 0; h < JackarooEngine.homeLength; h++) {
-        final pt = JackarooBoardLayout.homePoint(p, h, s);
+        final pt = JackarooBoardLayout.homePoint(p, h, s,
+            perspectiveSeat: perspectiveSeat);
         _drawHole(canvas, pt, holeR * 1.10, accentRing: seats[p].color, isHome: true);
       }
     }
@@ -548,7 +558,8 @@ class JackarooBoardPainter extends CustomPainter {
     };
 
     for (int i = 0; i < JackarooEngine.trackLength; i++) {
-      final pt = JackarooBoardLayout.trackPoint(i, s);
+      final pt =
+          JackarooBoardLayout.trackPoint(i, s, perspectiveSeat: perspectiveSeat);
       if (startCells.containsKey(i)) {
         final owner = startCells[i]!;
         _drawHole(
@@ -645,10 +656,12 @@ class JackarooBoardPainter extends CustomPainter {
     }
 
     for (final t in previewTrackIndices) {
-      drawTarget(JackarooBoardLayout.trackPoint(t, s));
+      drawTarget(
+          JackarooBoardLayout.trackPoint(t, s, perspectiveSeat: perspectiveSeat));
     }
     for (final h in previewHomeTargets) {
-      drawTarget(JackarooBoardLayout.homePoint(h.owner, h.homeIndex, s));
+      drawTarget(JackarooBoardLayout.homePoint(h.owner, h.homeIndex, s,
+          perspectiveSeat: perspectiveSeat));
     }
   }
 
@@ -708,7 +721,8 @@ class JackarooBoardPainter extends CustomPainter {
     // 1. Static marbles resting in holes
     for (final m in marbles) {
       if (animatingIds.contains(m.id)) continue;
-      final pos = JackarooBoardLayout.marblePosition(m, s);
+      final pos = JackarooBoardLayout.marblePosition(m, s,
+          perspectiveSeat: perspectiveSeat);
       final isSelected = selectedMarbleId == m.id;
       final isSelectable = selectableMarbleIds.contains(m.id);
 
@@ -955,6 +969,7 @@ class JackarooBoardPainter extends CustomPainter {
   bool shouldRepaint(covariant JackarooBoardPainter oldDelegate) =>
       oldDelegate.marbles != marbles ||
       oldDelegate.currentPlayer != currentPlayer ||
+      oldDelegate.perspectiveSeat != perspectiveSeat ||
       oldDelegate.selectedMarbleId != selectedMarbleId ||
       oldDelegate.selectableMarbleIds != selectableMarbleIds ||
       oldDelegate.previewTrackIndices != previewTrackIndices ||

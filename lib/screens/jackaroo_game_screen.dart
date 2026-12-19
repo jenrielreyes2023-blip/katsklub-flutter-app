@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../games/jackaroo/jackaroo_ai.dart';
 import '../games/jackaroo/jackaroo_assets.dart';
@@ -11,11 +12,13 @@ import '../games/jackaroo/jackaroo_board_layout.dart';
 import '../games/jackaroo/jackaroo_board_painter.dart';
 import '../games/jackaroo/jackaroo_engine.dart';
 import '../games/jackaroo/jackaroo_models.dart';
+import '../games/jackaroo/jackaroo_multiplayer_models.dart';
 import '../games/jackaroo/jackaroo_resource_manager.dart';
 import '../games/jackaroo/jackaroo_sfx.dart';
 import '../models/user.dart';
+import '../services/feed_service.dart';
 
-/// Optional lightweight peer descriptor when launching Jackaroo from a Voice Room.
+/// Optional lightweight peer descriptor when launching Solo Jackaroo from a Voice Room.
 class JackarooPeerInfo {
   const JackarooPeerInfo({
     required this.name,
@@ -33,6 +36,8 @@ class JackarooGameScreen extends StatefulWidget {
     required this.user,
     this.voiceRoomTitle,
     this.voiceRoomPeers = const [],
+    this.multiplayerTable,
+    this.initialRemoteState,
     super.key,
   });
 
@@ -41,8 +46,15 @@ class JackarooGameScreen extends StatefulWidget {
   /// Non-null when launched from inside a live Voice Room.
   final String? voiceRoomTitle;
 
-  /// Up to 3 peers from the active Voice Room to populate Partner & Opponents.
+  /// Up to 3 peers from the active Voice Room (used in Solo offline mode).
   final List<JackarooPeerInfo> voiceRoomPeers;
+
+  /// Non-null when running in Phase 2 live Socket.IO 2v2 Multiplayer mode.
+  final JackarooTableSummary? multiplayerTable;
+  final JackarooRemoteState? initialRemoteState;
+
+  bool get isMultiplayer =>
+      multiplayerTable != null && initialRemoteState != null;
 
   @override
   State<JackarooGameScreen> createState() => _JackarooGameScreenState();
@@ -54,6 +66,16 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   late JackarooAi _ai;
   late JackarooSfx _sfx;
   late List<JackarooSeatProfile> _seats;
+
+  // Live Multiplayer state
+  JackarooTableSummary? _mpTable;
+  JackarooRemoteState? _remoteState;
+  bool _pendingServerMove = false;
+  int _coinsWonThisMatch = 0;
+  final Map<int, String> _activeEmotes = {};
+  final Map<int, Timer> _emoteTimers = {};
+  Timer? _countdownTicker;
+  int _remainingTurnSeconds = 0;
 
   JackarooAiDifficulty _difficulty = JackarooAiDifficulty.smart;
   bool _sfxMuted = false;
@@ -98,19 +120,57 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   Timer? _botTimer;
   double _lastBoardSize = 340.0;
 
-  static const List<Color> _seatColors = [
-    Color(0xFFEF4444), // Seat 0: South (Human — Red, Team A)
-    Color(0xFF3B82F6), // Seat 1: East  (Opp 1 — Blue, Team B)
-    Color(0xFFF59E0B), // Seat 2: North (Partner — Gold, Team A)
-    Color(0xFF10B981), // Seat 3: West  (Opp 2 — Emerald, Team B)
-  ];
+  static const List<String> _quickEmotes = ['🔥', '😂', '👏', '😱', '🤝', 'GG!'];
 
-  static const List<Color> _seatAccents = [
-    Color(0xFFFCA5A5),
-    Color(0xFF93C5FD),
-    Color(0xFFFDE68A),
-    Color(0xFF6EE7B7),
-  ];
+  // ---------- Unified Accessors (Solo Engine OR Live Multiplayer Server) ----------
+
+  bool get _isMp => widget.isMultiplayer;
+  int get _mySeat => _isMp ? (_remoteState?.yourSeat ?? 0) : 0;
+  int get _myTeam => _mySeat % 2;
+  int get _partnerSeat => (_mySeat + 2) % 4;
+  int get _rightSeat => (_mySeat + 1) % 4;
+  int get _leftSeat => (_mySeat + 3) % 4;
+
+  List<JackarooMarble> get _marbles =>
+      _isMp ? (_remoteState?.marbles ?? const []) : _engine.marbles;
+
+  int get _currentPlayer =>
+      _isMp ? (_remoteState?.currentPlayer ?? 0) : _engine.currentPlayer;
+
+  int? get _winningTeam =>
+      _isMp ? _remoteState?.winningTeam : _engine.winningTeam;
+
+  int get _drawPileCount =>
+      _isMp ? (_remoteState?.drawPileCount ?? 0) : _engine.drawPile.length;
+
+  JackarooCard? get _lastPlayedCard =>
+      _isMp ? _remoteState?.lastPlayedCard : _engine.lastPlayedCard;
+
+  int? get _lastPlayedBy =>
+      _isMp ? _remoteState?.lastPlayedBy : _engine.lastPlayedBy;
+
+  int get _turnNumber =>
+      _isMp ? (_remoteState?.turnNumber ?? 0) : _engine.turnNumber;
+
+  bool get _mustBurnCurrentTurn => _isMp
+      ? (_remoteState?.mustBurnCurrentTurn ?? false)
+      : _engine.mustBurnCurrentTurn;
+
+  List<JackarooCard> get _myHand =>
+      _isMp ? (_remoteState?.yourHand ?? const []) : _engine.hands[0];
+
+  int _handCountFor(int seat) => _isMp
+      ? (_remoteState != null && seat < _remoteState!.handCounts.length
+          ? _remoteState!.handCounts[seat]
+          : 0)
+      : _engine.hands[seat].length;
+
+  int _homeCountForTeam(int team) => _marbles
+      .where((m) => (m.owner % 2) == team && m.zone == MarbleZone.home)
+      .length;
+
+  bool _isSeatHomeComplete(int seat) =>
+      _marbles.where((m) => m.owner == seat && m.zone == MarbleZone.home).length == 4;
 
   @override
   void initState() {
@@ -122,14 +182,25 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       bgmEnabled: _bgmEnabled,
       isInVoiceRoom: widget.voiceRoomTitle != null,
     );
-    _seats = _buildSeatProfiles();
+
+    if (_isMp) {
+      _mpTable = widget.multiplayerTable;
+      _remoteState = widget.initialRemoteState;
+      _seats = buildSeatProfilesFromRemote(_mpTable!, widget.user.id);
+      _bindMultiplayerSockets();
+      _startTurnCountdownTicker();
+    } else {
+      _seats = _buildSoloSeatProfiles();
+    }
 
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1450),
-    )..addListener(() {
+    )
+      ..addListener(() {
         _vfx.pulsePhase = _pulseController.value;
-      })..repeat();
+      })
+      ..repeat();
 
     _motionController = AnimationController(
       vsync: this,
@@ -168,7 +239,154 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     _initResources();
   }
 
+  // ---------- Socket.IO Live Multiplayer Sync ----------
+
+  void _bindMultiplayerSockets() {
+    final socket = FeedService.getSocket();
+    if (socket == null) return;
+    socket.on('jackaroo:move_applied', _onRemoteMoveApplied);
+    socket.on('jackaroo:table_state', _onRemoteTableState);
+    socket.on('jackaroo:emote_received', _onRemoteEmote);
+    socket.on('jackaroo:error', _onRemoteError);
+  }
+
+  void _unbindMultiplayerSockets() {
+    final socket = FeedService.getSocket();
+    if (socket == null) return;
+    socket.off('jackaroo:move_applied', _onRemoteMoveApplied);
+    socket.off('jackaroo:table_state', _onRemoteTableState);
+    socket.off('jackaroo:emote_received', _onRemoteEmote);
+    socket.off('jackaroo:error', _onRemoteError);
+  }
+
+  void _startTurnCountdownTicker() {
+    _countdownTicker?.cancel();
+    _countdownTicker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!mounted || !_isMp) return;
+      final deadline = _remoteState?.turnDeadlineMs;
+      final nextSec = deadline == null
+          ? 0
+          : ((deadline - DateTime.now().millisecondsSinceEpoch) / 1000)
+              .ceil()
+              .clamp(0, 30);
+      if (nextSec != _remainingTurnSeconds) {
+        setState(() => _remainingTurnSeconds = nextSec);
+      }
+    });
+  }
+
+  void _onRemoteTableState(dynamic raw) {
+    if (!mounted || raw is! Map) return;
+    final data = Map<String, dynamic>.from(raw);
+    if (data['table'] is Map) {
+      final t = JackarooTableSummary.fromJson(
+        Map<String, dynamic>.from(data['table'] as Map),
+      );
+      if (_mpTable != null && t.tableId != _mpTable!.tableId) return;
+      if (t.status == 'waiting') {
+        // Table reset for rematch -> pop back to Lobby waiting view!
+        Navigator.of(context).pop();
+        return;
+      }
+      _mpTable = t;
+      _seats = buildSeatProfilesFromRemote(t, widget.user.id);
+    }
+    if (data['state'] is Map) {
+      setState(() {
+        _remoteState = JackarooRemoteState.fromJson(
+          Map<String, dynamic>.from(data['state'] as Map),
+        );
+        _pendingServerMove = false;
+      });
+    }
+  }
+
+  Future<void> _onRemoteMoveApplied(dynamic raw) async {
+    if (!mounted || raw is! Map) return;
+    final data = Map<String, dynamic>.from(raw);
+    if (data['table'] is Map) {
+      final t = JackarooTableSummary.fromJson(
+        Map<String, dynamic>.from(data['table'] as Map),
+      );
+      if (_mpTable != null && t.tableId != _mpTable!.tableId) return;
+      _mpTable = t;
+      _seats = buildSeatProfilesFromRemote(t, widget.user.id);
+    }
+    if (data['state'] is! Map || data['move'] is! Map) return;
+
+    final nextState = JackarooRemoteState.fromJson(
+      Map<String, dynamic>.from(data['state'] as Map),
+    );
+    final move = parseRemoteMove(Map<String, dynamic>.from(data['move'] as Map));
+    final prevMarbles = (data['prevMarbles'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((m) => parseRemoteMarble(Map<String, dynamic>.from(m)))
+        .toList();
+    final eventNames = (data['events'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+    final payouts = data['payouts'] is Map
+        ? Map<String, dynamic>.from(data['payouts'] as Map)
+        : const <String, dynamic>{};
+    final myPayout = (payouts[widget.user.id.toString()] as num?)?.toInt() ?? 0;
+
+    await _animateAndApplyRemoteMove(
+      move: move,
+      prevMarbles: prevMarbles.length == 16 ? prevMarbles : _marbles,
+      nextState: nextState,
+      eventNames: eventNames,
+      myPayout: myPayout,
+    );
+  }
+
+  void _onRemoteEmote(dynamic raw) {
+    if (!mounted || raw is! Map) return;
+    final seatIdx = (raw['seatIndex'] as num?)?.toInt();
+    final emote = raw['emote']?.toString();
+    if (seatIdx == null || emote == null) return;
+    _emoteTimers[seatIdx]?.cancel();
+    setState(() => _activeEmotes[seatIdx] = emote);
+    _emoteTimers[seatIdx] = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) setState(() => _activeEmotes.remove(seatIdx));
+    });
+  }
+
+  void _onRemoteError(dynamic raw) {
+    if (!mounted) return;
+    setState(() => _pendingServerMove = false);
+    final msg = (raw is Map ? raw['message']?.toString() : null) ?? 'Move rejected';
+    _showBanner(msg, const Color(0xFFEF4444));
+  }
+
+  void _sendEmote(String emote) {
+    if (!_isMp || _mpTable == null) return;
+    HapticFeedback.selectionClick();
+    FeedService.getSocket()?.emit('jackaroo:emote', {
+      'tableId': _mpTable!.tableId,
+      'emote': emote,
+    });
+  }
+
+  void _requestRematch() {
+    if (!_isMp || _mpTable == null) {
+      _startNewSoloGame();
+      return;
+    }
+    FeedService.getSocket()?.emit('jackaroo:rematch', {
+      'tableId': _mpTable!.tableId,
+    });
+  }
+
+  // ---------- R2 Resource Loader ----------
+
   Future<void> _initResources() async {
+    if (JackarooResourceManager.instance.isReady) {
+      await _decodeCachedAssets();
+      unawaited(_sfx.syncBgm());
+      if (mounted) setState(() => _isLoadingResources = false);
+      return;
+    }
+
     if (mounted) {
       setState(() {
         _isLoadingResources = true;
@@ -184,24 +402,17 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
     final ok = await JackarooResourceManager.instance.ensureResources(
       onProgress: (p) {
-        if (mounted) {
-          setState(() => _loadProgress = p);
-        }
+        if (mounted) setState(() => _loadProgress = p);
       },
     );
 
     if (!mounted) return;
-
     if (ok) {
       await _decodeCachedAssets();
       unawaited(_sfx.syncBgm());
-      // Brief pause so user sees 100% completion cleanly before board opens
-      await Future.delayed(const Duration(milliseconds: 220));
-      if (mounted) {
-        setState(() => _isLoadingResources = false);
-      }
+      await Future.delayed(const Duration(milliseconds: 200));
+      if (mounted) setState(() => _isLoadingResources = false);
     } else if (_loadProgress.error == null) {
-      // Offline mode with no hard error -> enter board using built-in procedural fallback
       _loadWoodBoardTexture();
       if (mounted) setState(() => _isLoadingResources = false);
     }
@@ -216,9 +427,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         final bytes = await File(boardPath).readAsBytes();
         final codec = await ui.instantiateImageCodec(bytes);
         final frame = await codec.getNextFrame();
-        if (mounted) {
-          _vfx.woodBoardImage = frame.image;
-        }
+        if (mounted) _vfx.woodBoardImage = frame.image;
         return;
       } catch (_) {}
     }
@@ -232,19 +441,16 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       (ImageInfo info, bool _) {
         if (!mounted) return;
         _vfx.woodBoardImage = info.image;
-        // Trigger a single paint refresh once the R2 texture arrives
         setState(() {});
       },
-      onError: (_, __) {
-        // Fallback procedural wood stays active seamlessly
-      },
+      onError: (_, __) {},
     );
     stream.addListener(listener);
     _woodImageStream = stream;
     _woodImageListener = listener;
   }
 
-  List<JackarooSeatProfile> _buildSeatProfiles() {
+  List<JackarooSeatProfile> _buildSoloSeatProfiles() {
     final defaults = [
       const JackarooPeerInfo(name: 'Enzo Bot'),
       const JackarooPeerInfo(name: 'Mika Partner'),
@@ -254,7 +460,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       for (int i = 0; i < 3; i++)
         i < widget.voiceRoomPeers.length ? widget.voiceRoomPeers[i] : defaults[i],
     ];
-
     final humanName = (widget.user.fullName?.trim().isNotEmpty == true)
         ? widget.user.fullName!.trim()
         : (widget.user.username ?? 'You');
@@ -264,8 +469,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         seatIndex: 0,
         name: humanName,
         isHuman: true,
-        color: _seatColors[0],
-        accentColor: _seatAccents[0],
+        color: kJackarooSeatColors[0],
+        accentColor: kJackarooSeatAccents[0],
         avatarUrl: widget.user.avatarUrl ?? '',
         avatarFrame: widget.user.avatarFrame,
       ),
@@ -273,8 +478,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         seatIndex: 1,
         name: peers[0].name,
         isHuman: false,
-        color: _seatColors[1],
-        accentColor: _seatAccents[1],
+        color: kJackarooSeatColors[1],
+        accentColor: kJackarooSeatAccents[1],
         avatarUrl: peers[0].avatarUrl,
         avatarFrame: peers[0].avatarFrame,
       ),
@@ -282,8 +487,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         seatIndex: 2,
         name: peers[1].name,
         isHuman: false,
-        color: _seatColors[2],
-        accentColor: _seatAccents[2],
+        color: kJackarooSeatColors[2],
+        accentColor: kJackarooSeatAccents[2],
         avatarUrl: peers[1].avatarUrl,
         avatarFrame: peers[1].avatarFrame,
       ),
@@ -291,8 +496,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         seatIndex: 3,
         name: peers[2].name,
         isHuman: false,
-        color: _seatColors[3],
-        accentColor: _seatAccents[3],
+        color: kJackarooSeatColors[3],
+        accentColor: kJackarooSeatAccents[3],
         avatarUrl: peers[2].avatarUrl,
         avatarFrame: peers[2].avatarFrame,
       ),
@@ -303,11 +508,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     try {
       final prefs = await SharedPreferences.getInstance();
       final key = 'jackaroo_wins_${widget.user.username ?? "anonymous"}';
-      if (mounted) {
-        setState(() {
-          _totalWins = prefs.getInt(key) ?? 0;
-        });
-      }
+      if (mounted) setState(() => _totalWins = prefs.getInt(key) ?? 0);
     } catch (_) {}
   }
 
@@ -323,6 +524,18 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   @override
   void dispose() {
+    if (_isMp) {
+      _unbindMultiplayerSockets();
+      if (_mpTable != null && _winningTeam == null) {
+        FeedService.getSocket()?.emit('jackaroo:leave_table', {
+          'tableId': _mpTable!.tableId,
+        });
+      }
+    }
+    _countdownTicker?.cancel();
+    for (final t in _emoteTimers.values) {
+      t.cancel();
+    }
     if (_woodImageStream != null && _woodImageListener != null) {
       _woodImageStream!.removeListener(_woodImageListener!);
     }
@@ -337,7 +550,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     super.dispose();
   }
 
-  void _startNewGame() {
+  void _startNewSoloGame() {
     _botTimer?.cancel();
     _bannerTimer?.cancel();
     _motionController.stop();
@@ -410,17 +623,18 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         strokeWidth: 2.0,
         delay: 0.14,
       ));
-
       for (int i = 0; i < particlesPerOrigin; i++) {
-        final angle =
-            (2 * math.pi * i / particlesPerOrigin) + (rng.nextDouble() - 0.5) * 0.35;
+        final angle = (2 * math.pi * i / particlesPerOrigin) +
+            (rng.nextDouble() - 0.5) * 0.35;
         parts.add(JackarooParticle(
           origin: origin,
           angle: angle,
           speed: 24 + rng.nextDouble() * 38,
           color: i % 3 == 0
               ? Colors.white
-              : (i.isEven ? primaryColor : (secondaryColor ?? const Color(0xFFFDE047))),
+              : (i.isEven
+                  ? primaryColor
+                  : (secondaryColor ?? const Color(0xFFFDE047))),
           radius: 2.4 + rng.nextDouble() * 2.6,
           isStar: starBurst || i % 3 == 0,
           gravity: starBurst ? -10.0 : 12.0,
@@ -436,10 +650,17 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   // ---------- Legal move filtering for human turn ----------
 
   bool get _isHumanTurn =>
-      _engine.currentPlayer == 0 && _engine.winningTeam == null && !_isAnimating;
+      _currentPlayer == _mySeat &&
+      _winningTeam == null &&
+      !_isAnimating &&
+      !_pendingServerMove;
 
-  List<JackarooMove> get _allHumanLegalMoves =>
-      _isHumanTurn ? _engine.getLegalMoves(0) : const [];
+  List<JackarooMove> get _allHumanLegalMoves {
+    if (!_isHumanTurn) return const [];
+    return _isMp
+        ? (_remoteState?.legalMoves ?? const [])
+        : _engine.getLegalMoves(0);
+  }
 
   bool get _humanMustBurnOnly =>
       _isHumanTurn &&
@@ -471,7 +692,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
               m.steps == _selectedOptionSteps)
           .toList();
     }
-
     if (rank == JackarooRank.ten) {
       if (_tenBurnMode) {
         return base
@@ -482,7 +702,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           .where((m) => m.type == JackarooMoveType.moveForward)
           .toList();
     }
-
     if (rank == JackarooRank.seven && _selectedOptionSteps != null) {
       if (_selectedOptionSteps == 7) {
         return base
@@ -495,7 +714,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
               m.steps == _selectedOptionSteps)
           .toList();
     }
-
     return base;
   }
 
@@ -531,11 +749,10 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final filtered = _selectedMarbleId != null
         ? moves.where((m) => m.marbleId == _selectedMarbleId).toList()
         : moves;
-    final out = <int>{};
-    for (final m in filtered) {
-      if (m.targetTrackIndex != null) out.add(m.targetTrackIndex!);
-    }
-    return out;
+    return {
+      for (final m in filtered)
+        if (m.targetTrackIndex != null) m.targetTrackIndex!,
+    };
   }
 
   List<({int owner, int homeIndex})> get _previewHomeTargets {
@@ -546,14 +763,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final filtered = _selectedMarbleId != null
         ? moves.where((m) => m.marbleId == _selectedMarbleId).toList()
         : moves;
-    final out = <({int owner, int homeIndex})>[];
-    for (final m in filtered) {
-      if (m.targetHomeIndex != null && m.marbleId != null) {
-        final owner = _engine.marbles[m.marbleId!].owner;
-        out.add((owner: owner, homeIndex: m.targetHomeIndex!));
-      }
-    }
-    return out;
+    return [
+      for (final m in filtered)
+        if (m.targetHomeIndex != null && m.marbleId != null)
+          (owner: _marbles[m.marbleId!].owner, homeIndex: m.targetHomeIndex!),
+    ];
   }
 
   void _onSelectCard(JackarooCard card) {
@@ -598,10 +812,10 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         if (hasFull7) {
           defaultOpt = 7;
         } else {
-          final firstSplit = movesForCard
+          defaultOpt = movesForCard
               .where((m) => m.type == JackarooMoveType.splitSeven)
-              .firstOrNull;
-          defaultOpt = firstSplit?.steps;
+              .firstOrNull
+              ?.steps;
         }
       }
     }
@@ -620,12 +834,12 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final moves = _filteredMovesForSelectedCard;
     if (moves.isEmpty) return;
 
-    final selectable = _selectableMarbleIds;
     final tappedMarble = JackarooBoardLayout.hitTestMarble(
       pos,
-      _engine.marbles,
+      _marbles,
       boardSize,
-      allowedIds: selectable,
+      allowedIds: _selectableMarbleIds,
+      perspectiveSeat: _mySeat,
     );
 
     if (tappedMarble != null) {
@@ -641,7 +855,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 m.secondMarbleId == tappedMarble.id)
             .firstOrNull;
         if (matching != null) {
-          _executeMove(matching);
+          _submitMove(matching);
           return;
         }
       }
@@ -649,7 +863,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       final forMarble =
           moves.where((m) => m.marbleId == tappedMarble.id).toList();
       if (!isTwoMarbleMode && forMarble.length == 1) {
-        _executeMove(forMarble.first);
+        _submitMove(forMarble.first);
         return;
       }
 
@@ -663,6 +877,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       boardSize,
       previewTracks: _previewTrackIndices,
       previewHomes: _previewHomeTargets,
+      perspectiveSeat: _mySeat,
     );
     if (dest != null) {
       final candidate = moves.where((m) {
@@ -674,45 +889,84 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         }
         if (dest.homeIndex != null && m.marbleId != null) {
           return m.targetHomeIndex == dest.homeIndex &&
-              _engine.marbles[m.marbleId!].owner == dest.homeOwner;
+              _marbles[m.marbleId!].owner == dest.homeOwner;
         }
         return false;
       }).firstOrNull;
-      if (candidate != null) {
-        _executeMove(candidate);
-      }
+      if (candidate != null) _submitMove(candidate);
     }
   }
 
-  Future<void> _executeMove(JackarooMove move) async {
+  /// Sends move to Socket.IO server in Multiplayer OR executes locally in Solo mode.
+  void _submitMove(JackarooMove move) {
+    if (_isMp) {
+      if (_pendingServerMove || _mpTable == null) return;
+      setState(() {
+        _pendingServerMove = true;
+        _selectedCard = null;
+        _selectedMarbleId = null;
+        _selectedOptionSteps = null;
+        _tenBurnMode = false;
+      });
+      FeedService.getSocket()?.emit(
+        'jackaroo:play_move',
+        encodeMoveForSocket(_mpTable!.tableId, move),
+      );
+    } else {
+      _executeSoloMove(move);
+    }
+  }
+
+  Future<void> _animateAndApplyRemoteMove({
+    required JackarooMove move,
+    required List<JackarooMarble> prevMarbles,
+    required JackarooRemoteState nextState,
+    required List<String> eventNames,
+    required int myPayout,
+  }) async {
+    final boardSize = _lastBoardSize;
+    final motions = _buildMotionAnimations(move, prevMarbles, boardSize);
+    final knockbacks = _buildKnockbacks(move, prevMarbles, boardSize);
+
+    setState(() {
+      _isAnimating = true;
+      _pendingServerMove = false;
+      _selectedCard = null;
+      _selectedMarbleId = null;
+      _selectedOptionSteps = null;
+      _tenBurnMode = false;
+    });
+
+    await _runMarbleMotionAnimation(move, motions);
+    if (!mounted) return;
+
+    _vfx.motions = const [];
+    _vfx.motionProgress = 0.0;
+    setState(() {
+      _remoteState = nextState;
+      if (myPayout > 0) _coinsWonThisMatch = myPayout;
+    });
+
+    await _playMoveOutcomeVfxAndSfx(
+      move: move,
+      events: eventNames,
+      knockbacks: knockbacks,
+      boardSize: boardSize,
+      winningTeam: nextState.winningTeam,
+      dealtNewRound: eventNames.contains('newDeal'),
+    );
+
+    if (mounted) setState(() => _isAnimating = false);
+  }
+
+  Future<void> _executeSoloMove(JackarooMove move) async {
     if (_isAnimating || _engine.winningTeam != null) return;
 
     final boardSize = _lastBoardSize;
-    final motions = _buildMotionAnimations(move, boardSize);
+    final prevMarbles = List<JackarooMarble>.from(_engine.marbles);
+    final motions = _buildMotionAnimations(move, prevMarbles, boardSize);
+    final knockbacks = _buildKnockbacks(move, prevMarbles, boardSize);
 
-    // Pre-snapshot captured marble positions BEFORE engine mutates them to kennel!
-    final knockbacks = <KnockbackMarbleAnim>[];
-    final captureImpactPoints = <Offset>[];
-    for (int i = 0; i < move.capturedMarbleIds.length; i++) {
-      final capId = move.capturedMarbleIds[i];
-      final victim = _engine.marbles[capId];
-      final from = JackarooBoardLayout.marblePosition(victim, boardSize);
-      final to = JackarooBoardLayout.kennelPoint(
-        victim.owner,
-        victim.slotIndex,
-        boardSize,
-      );
-      captureImpactPoints.add(from);
-      knockbacks.add(KnockbackMarbleAnim(
-        marbleId: victim.id,
-        owner: victim.owner,
-        from: from,
-        to: to,
-        startDelay: (i * 0.12).clamp(0.0, 0.35),
-      ));
-    }
-
-    // Clear selection once (no per-frame setState during animation!)
     setState(() {
       _isAnimating = true;
       _selectedCard = null;
@@ -721,68 +975,91 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       _tenBurnMode = false;
     });
 
-    // 1. Run silky 120fps Catmull-Rom marble glide/hop animation via repaint notifier
-    if (motions.isNotEmpty && !_reduceMotion) {
-      final maxSteps = motions
-          .map((m) => math.max(1, m.waypoints.length - 1))
-          .reduce(math.max);
-      final isShortHop = maxSteps <= 4 && move.type != JackarooMoveType.swapJack;
-      final durationMs = move.type == JackarooMoveType.swapJack
-          ? 540
-          : (isShortHop
-              ? (240 + maxSteps * 115).clamp(320, 720)
-              : (440 + maxSteps * 52).clamp(620, 1120));
-      _motionController.duration = Duration(milliseconds: durationMs);
-      _vfx.motions = motions;
-      _vfx.motionProgress = 0.0;
-
-      // Play smooth wooden groove roll sound for longer glides (5-13 steps)
-      if (!isShortHop && move.type != JackarooMoveType.swapJack) {
-        _sfx.playMarbleRoll();
-      }
-
-      int lastStepSound = 0;
-      bool playedFinalLand = false;
-      void stepSfxListener() {
-        final t = _motionController.value;
-        final moveFrac = (t / 0.87).clamp(0.0, 1.0);
-        final curStep = (moveFrac * maxSteps).floor();
-
-        if (move.type != JackarooMoveType.swapJack) {
-          if (curStep > lastStepSound && curStep < maxSteps) {
-            lastStepSound = curStep;
-            // For short hops play crisp wood tap per hole; for long glides every 2nd hole
-            if (isShortHop || curStep.isEven) {
-              _sfx.playMarbleStep(volume: isShortHop ? 0.62 : 0.36);
-            }
-          }
-          // Play rich glass-on-walnut landing clack right as marble settles into destination hole!
-          if (!playedFinalLand && t >= 0.87) {
-            playedFinalLand = true;
-            if (move.capturedMarbleIds.isEmpty) {
-              _sfx.playMarbleLand(volume: 0.88);
-            }
-          }
-        }
-      }
-
-      _motionController.addListener(stepSfxListener);
-      await _motionController.forward(from: 0.0);
-      _motionController.removeListener(stepSfxListener);
-    }
-
+    await _runMarbleMotionAnimation(move, motions);
     if (!mounted) return;
 
-    // 2. Commit move to rules engine
     final result = _engine.applyMove(move);
     _vfx.motions = const [];
     _vfx.motionProgress = 0.0;
 
-    // 3. Fire tiered VFX + SFX + knockback flying arc
+    await _playMoveOutcomeVfxAndSfx(
+      move: move,
+      events: result.events.map((e) => e.name).toList(),
+      knockbacks: knockbacks,
+      boardSize: boardSize,
+      winningTeam: result.winningTeam,
+      dealtNewRound: result.dealtNewRound,
+    );
+
+    if (!mounted) return;
+    setState(() => _isAnimating = false);
+
+    if (_engine.winningTeam == null && !_seats[_engine.currentPlayer].isHuman) {
+      _scheduleBotTurn();
+    }
+  }
+
+  Future<void> _runMarbleMotionAnimation(
+    JackarooMove move,
+    List<MarbleMotionAnim> motions,
+  ) async {
+    if (motions.isEmpty || _reduceMotion) return;
+    final maxSteps = motions
+        .map((m) => math.max(1, m.waypoints.length - 1))
+        .reduce(math.max);
+    final isShortHop = maxSteps <= 4 && move.type != JackarooMoveType.swapJack;
+    final durationMs = move.type == JackarooMoveType.swapJack
+        ? 540
+        : (isShortHop
+            ? (240 + maxSteps * 115).clamp(320, 720)
+            : (440 + maxSteps * 52).clamp(620, 1120));
+    _motionController.duration = Duration(milliseconds: durationMs);
+    _vfx.motions = motions;
+    _vfx.motionProgress = 0.0;
+
+    if (!isShortHop && move.type != JackarooMoveType.swapJack) {
+      _sfx.playMarbleRoll();
+    }
+
+    int lastStepSound = 0;
+    bool playedFinalLand = false;
+    void stepSfxListener() {
+      final t = _motionController.value;
+      final moveFrac = (t / 0.87).clamp(0.0, 1.0);
+      final curStep = (moveFrac * maxSteps).floor();
+      if (move.type != JackarooMoveType.swapJack) {
+        if (curStep > lastStepSound && curStep < maxSteps) {
+          lastStepSound = curStep;
+          if (isShortHop || curStep.isEven) {
+            _sfx.playMarbleStep(volume: isShortHop ? 0.62 : 0.36);
+          }
+        }
+        if (!playedFinalLand && t >= 0.87) {
+          playedFinalLand = true;
+          if (move.capturedMarbleIds.isEmpty) {
+            _sfx.playMarbleLand(volume: 0.88);
+          }
+        }
+      }
+    }
+
+    _motionController.addListener(stepSfxListener);
+    await _motionController.forward(from: 0.0);
+    _motionController.removeListener(stepSfxListener);
+  }
+
+  Future<void> _playMoveOutcomeVfxAndSfx({
+    required JackarooMove move,
+    required List<String> events,
+    required List<KnockbackMarbleAnim> knockbacks,
+    required double boardSize,
+    required int? winningTeam,
+    required bool dealtNewRound,
+  }) async {
     final actorName = _seats[move.playerIndex].name.split(' ').first;
     final actorColor = _seats[move.playerIndex].color;
 
-    if (result.events.contains(JackarooEventKind.victory)) {
+    if (events.contains('victory')) {
       _sfx.playVictory();
       _triggerShake(0.65);
       _triggerImpactVfx(
@@ -797,16 +1074,15 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         starBurst: true,
         rippleRadius: 58,
       );
-      if (result.winningTeam == 0) {
-        unawaited(_incrementWins());
-      }
-    } else if (result.events.contains(JackarooEventKind.capture)) {
+      if (winningTeam == _myTeam) unawaited(_incrementWins());
+    } else if (events.contains('capture')) {
       _sfx.playCapture();
       _triggerShake(move.type == JackarooMoveType.kingKillMove ? 0.65 : 0.48);
+      final origins = knockbacks.isNotEmpty
+          ? knockbacks.map((k) => k.from).toList()
+          : [Offset(boardSize * 0.5, boardSize * 0.5)];
       _triggerImpactVfx(
-        origins: captureImpactPoints.isNotEmpty
-            ? captureImpactPoints
-            : [Offset(boardSize * 0.5, boardSize * 0.5)],
+        origins: origins,
         primaryColor: const Color(0xFFFF5E3A),
         secondaryColor: const Color(0xFFFDE047),
         particlesPerOrigin: 16,
@@ -819,7 +1095,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         const Color(0xFFEF4444),
       );
 
-      // Fly captured marbles smoothly back to their Kennels in a parabolic arc!
       if (knockbacks.isNotEmpty && !_reduceMotion) {
         _vfx.knockbacks = knockbacks;
         _vfx.knockbackProgress = 0.0;
@@ -827,21 +1102,26 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         _vfx.knockbacks = const [];
         _vfx.knockbackProgress = 0.0;
       }
-    } else if (result.events.contains(JackarooEventKind.enterHome)) {
+    } else if (events.contains('enterHome')) {
       _sfx.playEnterHome();
       final homeOrigins = <Offset>[];
       if (move.targetHomeIndex != null && move.marbleId != null) {
-        final owner = _engine.marbles[move.marbleId!].owner;
-        homeOrigins.add(
-          JackarooBoardLayout.homePoint(owner, move.targetHomeIndex!, boardSize),
-        );
+        final owner = _marbles[move.marbleId!].owner;
+        homeOrigins.add(JackarooBoardLayout.homePoint(
+          owner,
+          move.targetHomeIndex!,
+          boardSize,
+          perspectiveSeat: _mySeat,
+        ));
       }
       if (move.secondTargetHomeIndex != null && move.secondMarbleId != null) {
-        final owner = _engine.marbles[move.secondMarbleId!].owner;
-        homeOrigins.add(
-          JackarooBoardLayout.homePoint(
-              owner, move.secondTargetHomeIndex!, boardSize),
-        );
+        final owner = _marbles[move.secondMarbleId!].owner;
+        homeOrigins.add(JackarooBoardLayout.homePoint(
+          owner,
+          move.secondTargetHomeIndex!,
+          boardSize,
+          perspectiveSeat: _mySeat,
+        ));
       }
       _triggerImpactVfx(
         origins: homeOrigins,
@@ -852,19 +1132,22 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         rippleRadius: 44,
       );
       _showBanner('$actorName SAFE HOME! 🏠✨', const Color(0xFF22C55E));
-    } else if (result.events.contains(JackarooEventKind.swap)) {
+    } else if (events.contains('swap')) {
       _sfx.playSwap();
       final origins = <Offset>[];
       if (move.marbleId != null) {
-        origins.add(
-          JackarooBoardLayout.marblePosition(_engine.marbles[move.marbleId!], boardSize),
-        );
+        origins.add(JackarooBoardLayout.marblePosition(
+          _marbles[move.marbleId!],
+          boardSize,
+          perspectiveSeat: _mySeat,
+        ));
       }
       if (move.secondMarbleId != null) {
-        origins.add(
-          JackarooBoardLayout.marblePosition(
-              _engine.marbles[move.secondMarbleId!], boardSize),
-        );
+        origins.add(JackarooBoardLayout.marblePosition(
+          _marbles[move.secondMarbleId!],
+          boardSize,
+          perspectiveSeat: _mySeat,
+        ));
       }
       _triggerImpactVfx(
         origins: origins,
@@ -875,7 +1158,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         rippleRadius: 34,
       );
       _showBanner('$actorName SWAPPED! 🔄', const Color(0xFFA855F7));
-    } else if (result.events.contains(JackarooEventKind.burnNext)) {
+    } else if (events.contains('burnNext')) {
       _sfx.playBurn();
       _triggerImpactVfx(
         origins: [Offset(boardSize * 0.5, boardSize * 0.5)],
@@ -885,21 +1168,25 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         rippleRadius: 46,
       );
       final nextSeat = _seats[(move.playerIndex + 1) % 4].name.split(' ').first;
-      _showBanner(
-        '$actorName played 10 • $nextSeat burns! 🔥',
-        const Color(0xFFF97316),
-      );
-    } else if (result.events.contains(JackarooEventKind.burnSelf)) {
+      _showBanner('$actorName played 10 • $nextSeat burns! 🔥',
+          const Color(0xFFF97316));
+    } else if (events.contains('burnSelf')) {
       _sfx.playBurn();
       _showBanner(
         '$actorName burned ${move.card.rankLabel}${move.card.suitSymbol}',
         const Color(0xFF94A3B8),
       );
-    } else if (result.events.contains(JackarooEventKind.deploy)) {
+    } else if (events.contains('deploy')) {
       _sfx.playDeploy();
       if (move.targetTrackIndex != null) {
         _triggerImpactVfx(
-          origins: [JackarooBoardLayout.trackPoint(move.targetTrackIndex!, boardSize)],
+          origins: [
+            JackarooBoardLayout.trackPoint(
+              move.targetTrackIndex!,
+              boardSize,
+              perspectiveSeat: _mySeat,
+            ),
+          ],
           primaryColor: const Color(0xFFFACC15),
           secondaryColor: actorColor,
           particlesPerOrigin: 10,
@@ -907,46 +1194,66 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         );
       }
       _showBanner('$actorName deployed marble! 🛡️', actorColor);
-    } else if (move.marbleId != null) {
-      // Soft landing ripple on normal track move
+    } else if (move.marbleId != null && !_reduceMotion) {
       final landingPos = JackarooBoardLayout.marblePosition(
-        _engine.marbles[move.marbleId!],
+        _marbles[move.marbleId!],
         boardSize,
+        perspectiveSeat: _mySeat,
       );
-      if (!_reduceMotion) {
-        _vfx.particles = const [];
-        _vfx.ripples = [
-          JackarooRipple(
-            center: landingPos,
-            color: actorColor,
-            maxRadius: 24,
-            strokeWidth: 2.0,
-          ),
-        ];
-        _vfxController.forward(from: 0.0);
-      }
+      _vfx.particles = const [];
+      _vfx.ripples = [
+        JackarooRipple(
+          center: landingPos,
+          color: actorColor,
+          maxRadius: 24,
+          strokeWidth: 2.0,
+        ),
+      ];
+      _vfxController.forward(from: 0.0);
     }
 
-    if (result.dealtNewRound && result.winningTeam == null) {
+    if (dealtNewRound && winningTeam == null) {
       Future.delayed(const Duration(milliseconds: 850), () {
-        if (mounted && _engine.winningTeam == null) {
+        if (mounted && _winningTeam == null) {
           _showBanner('New Round Dealt! 🃏', const Color(0xFF38BDF8));
         }
       });
     }
+  }
 
-    if (!mounted) return;
-    setState(() {
-      _isAnimating = false;
-    });
-
-    if (_engine.winningTeam == null && !_seats[_engine.currentPlayer].isHuman) {
-      _scheduleBotTurn();
+  List<KnockbackMarbleAnim> _buildKnockbacks(
+    JackarooMove move,
+    List<JackarooMarble> boardBefore,
+    double boardSize,
+  ) {
+    final out = <KnockbackMarbleAnim>[];
+    for (int i = 0; i < move.capturedMarbleIds.length; i++) {
+      final capId = move.capturedMarbleIds[i];
+      if (capId < 0 || capId >= boardBefore.length) continue;
+      final victim = boardBefore[capId];
+      out.add(KnockbackMarbleAnim(
+        marbleId: victim.id,
+        owner: victim.owner,
+        from: JackarooBoardLayout.marblePosition(
+          victim,
+          boardSize,
+          perspectiveSeat: _mySeat,
+        ),
+        to: JackarooBoardLayout.kennelPoint(
+          victim.owner,
+          victim.slotIndex,
+          boardSize,
+          perspectiveSeat: _mySeat,
+        ),
+        startDelay: (i * 0.12).clamp(0.0, 0.35),
+      ));
     }
+    return out;
   }
 
   List<MarbleMotionAnim> _buildMotionAnimations(
     JackarooMove move,
+    List<JackarooMarble> boardBefore,
     double boardSize,
   ) {
     final list = <MarbleMotionAnim>[];
@@ -958,10 +1265,12 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     if (move.type == JackarooMoveType.swapJack &&
         move.marbleId != null &&
         move.secondMarbleId != null) {
-      final mA = _engine.marbles[move.marbleId!];
-      final mB = _engine.marbles[move.secondMarbleId!];
-      final posA = JackarooBoardLayout.marblePosition(mA, boardSize);
-      final posB = JackarooBoardLayout.marblePosition(mB, boardSize);
+      final mA = boardBefore[move.marbleId!];
+      final mB = boardBefore[move.secondMarbleId!];
+      final posA = JackarooBoardLayout.marblePosition(mA, boardSize,
+          perspectiveSeat: _mySeat);
+      final posB = JackarooBoardLayout.marblePosition(mB, boardSize,
+          perspectiveSeat: _mySeat);
       list.add(MarbleMotionAnim(
         marbleId: mA.id,
         owner: mA.owner,
@@ -984,21 +1293,26 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       List<int> trackPath,
       int? targetHome,
     ) {
-      final pts = <Offset>[JackarooBoardLayout.marblePosition(m, boardSize)];
+      final pts = <Offset>[
+        JackarooBoardLayout.marblePosition(m, boardSize,
+            perspectiveSeat: _mySeat),
+      ];
       for (final cell in trackPath) {
-        pts.add(JackarooBoardLayout.trackPoint(cell, boardSize));
+        pts.add(JackarooBoardLayout.trackPoint(cell, boardSize,
+            perspectiveSeat: _mySeat));
       }
       if (targetHome != null) {
         final startH = m.zone == MarbleZone.home ? m.homeIndex + 1 : 0;
         for (int h = startH; h <= targetHome; h++) {
-          pts.add(JackarooBoardLayout.homePoint(m.owner, h, boardSize));
+          pts.add(JackarooBoardLayout.homePoint(m.owner, h, boardSize,
+              perspectiveSeat: _mySeat));
         }
       }
       return pts;
     }
 
     if (move.marbleId != null) {
-      final m1 = _engine.marbles[move.marbleId!];
+      final m1 = boardBefore[move.marbleId!];
       list.add(MarbleMotionAnim(
         marbleId: m1.id,
         owner: m1.owner,
@@ -1009,7 +1323,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     }
 
     if (move.type == JackarooMoveType.splitSeven && move.secondMarbleId != null) {
-      final m2 = _engine.marbles[move.secondMarbleId!];
+      final m2 = boardBefore[move.secondMarbleId!];
       list.add(MarbleMotionAnim(
         marbleId: m2.id,
         owner: m2.owner,
@@ -1027,13 +1341,13 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   void _scheduleBotTurn() {
     _botTimer?.cancel();
     _botTimer = Timer(const Duration(milliseconds: 720), () {
-      if (!mounted || _engine.winningTeam != null || _isAnimating) return;
+      if (!mounted || _isMp || _engine.winningTeam != null || _isAnimating) {
+        return;
+      }
       final botSeat = _engine.currentPlayer;
       if (_seats[botSeat].isHuman) return;
       final choice = _ai.chooseMove(_engine, botSeat);
-      if (choice != null) {
-        _executeMove(choice);
-      }
+      if (choice != null) _executeSoloMove(choice);
     });
   }
 
@@ -1047,15 +1361,17 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     return Offset(math.sin(t * 1.7) * mag, math.cos(t * 2.3) * mag);
   }
 
+  // ---------- UI Builders ----------
+
   @override
   Widget build(BuildContext context) {
     if (_isLoadingResources) {
       return _buildResourceLoadingScreen();
     }
 
-    final teamAHome = _engine.countHomeMarblesForTeam(0);
-    final teamBHome = _engine.countHomeMarblesForTeam(1);
-    final controllingPartner = _engine.isPlayerHomeComplete(0);
+    final myTeamHome = _homeCountForTeam(_myTeam);
+    final oppTeamHome = _homeCountForTeam(1 - _myTeam);
+    final controllingPartner = _isSeatHomeComplete(_mySeat);
 
     return Scaffold(
       backgroundColor: const Color(0xFF0E1118),
@@ -1064,21 +1380,21 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           children: [
             Column(
               children: [
-                _buildTopBar(teamAHome, teamBHome),
+                _buildTopBar(myTeamHome, oppTeamHome),
                 if (widget.voiceRoomTitle != null) _buildVoiceRoomPill(),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _buildSeatChip(_seats[3], isCompact: true),
-                      _buildSeatChip(_seats[2], isPartner: true),
-                      _buildSeatChip(_seats[1], isCompact: true),
+                      _buildSeatChip(_seats[_leftSeat], isCompact: true),
+                      _buildSeatChip(_seats[_partnerSeat], isPartner: true),
+                      _buildSeatChip(_seats[_rightSeat], isCompact: true),
                     ],
                   ),
                 ),
 
-                // Main Square Wooden Jackaroo Board (120fps repaint-driven, zero per-frame setState!)
+                // Main Square Wooden Jackaroo Board
                 Expanded(
                   child: Center(
                     child: Padding(
@@ -1109,9 +1425,10 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                                         painter: JackarooBoardPainter(
                                           repaint: _boardRepaintListenable,
                                           vfx: _vfx,
-                                          marbles: _engine.marbles,
+                                          marbles: _marbles,
                                           seats: _seats,
-                                          currentPlayer: _engine.currentPlayer,
+                                          currentPlayer: _currentPlayer,
+                                          perspectiveSeat: _mySeat,
                                           selectableMarbleIds: _selectableMarbleIds,
                                           selectedMarbleId: _selectedMarbleId,
                                           previewTrackIndices: _previewTrackIndices,
@@ -1174,18 +1491,64 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 ),
 
                 _buildContextualActionBar(controllingPartner),
+                if (_isMp) _buildQuickEmoteRow(),
                 _buildHumanHandArea(),
               ],
             ),
 
-            if (_engine.winningTeam != null) _buildVictoryOverlay(),
+            if (_winningTeam != null) _buildVictoryOverlay(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildTopBar(int teamAHome, int teamBHome) {
+  Widget _buildQuickEmoteRow() {
+    final myEmote = _activeEmotes[_mySeat];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          for (final e in _quickEmotes)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: InkWell(
+                onTap: () => _sendEmote(e),
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: myEmote == e
+                        ? const Color(0xFFF59E0B).withValues(alpha: 0.25)
+                        : const Color(0xFF1A202C),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
+                  ),
+                  child: Text(
+                    e,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTopBar(int myTeamHome, int oppTeamHome) {
+    final mySeatColor = _seats[_mySeat].color;
+    final partnerColor = _seats[_partnerSeat].color;
+    final opp1Color = _seats[_rightSeat].color;
+    final opp2Color = _seats[_leftSeat].color;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
       child: Row(
@@ -1196,24 +1559,28 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 color: Colors.white, size: 19),
             tooltip: 'Back',
           ),
-          const Column(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'JACKAROO',
-                style: TextStyle(
+                _isMp ? 'JACKAROO LIVE' : 'JACKAROO',
+                style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w900,
-                  fontSize: 16,
-                  letterSpacing: 1.1,
+                  fontSize: 15.5,
+                  letterSpacing: 1.0,
                 ),
               ),
               Text(
-                '2v2 Classic',
-                style: TextStyle(
+                _isMp
+                    ? (_mpTable!.stake > 0
+                        ? '🪙 ${_mpTable!.stake} Coins • ${_mpTable!.tableId}'
+                        : 'Free 2v2 • ${_mpTable!.tableId}')
+                    : '2v2 Solo vs Bots',
+                style: const TextStyle(
                   color: Color(0xFF94A3B8),
                   fontWeight: FontWeight.w600,
-                  fontSize: 10.5,
+                  fontSize: 10,
                 ),
               ),
             ],
@@ -1229,11 +1596,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _dot(const Color(0xFFEF4444)),
-                _dot(const Color(0xFFF59E0B)),
+                _dot(mySeatColor),
+                _dot(partnerColor),
                 const SizedBox(width: 4),
                 Text(
-                  '$teamAHome/8',
+                  '$myTeamHome/8',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
@@ -1246,7 +1613,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                       style: TextStyle(color: Color(0xFF64748B), fontSize: 10)),
                 ),
                 Text(
-                  '$teamBHome/8',
+                  '$oppTeamHome/8',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
@@ -1254,8 +1621,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                   ),
                 ),
                 const SizedBox(width: 4),
-                _dot(const Color(0xFF3B82F6)),
-                _dot(const Color(0xFF10B981)),
+                _dot(opp1Color),
+                _dot(opp2Color),
               ],
             ),
           ),
@@ -1320,85 +1687,136 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     bool isPartner = false,
     bool isCompact = false,
   }) {
-    final isTurn = _engine.currentPlayer == seat.seatIndex;
-    final cardCount = _engine.hands[seat.seatIndex].length;
-    final homeCount = _engine.marbles
+    final isTurn = _currentPlayer == seat.seatIndex;
+    final cardCount = _handCountFor(seat.seatIndex);
+    final homeCount = _marbles
         .where((m) => m.owner == seat.seatIndex && m.zone == MarbleZone.home)
         .length;
+    final emote = _activeEmotes[seat.seatIndex];
+    final showTimer = _isMp && isTurn && _remainingTurnSeconds > 0;
+    final timerColor = _remainingTurnSeconds <= 5
+        ? const Color(0xFFEF4444)
+        : (_remainingTurnSeconds <= 10
+            ? const Color(0xFFF59E0B)
+            : const Color(0xFF38BDF8));
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      padding: EdgeInsets.symmetric(
-        horizontal: isCompact ? 7 : 10,
-        vertical: 5,
-      ),
-      decoration: BoxDecoration(
-        color: isTurn
-            ? seat.color.withValues(alpha: 0.22)
-            : const Color(0xFF181C26),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isTurn ? seat.color : Colors.white.withValues(alpha: 0.08),
-          width: isTurn ? 1.8 : 1.0,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _buildMiniAvatar(seat, radius: isCompact ? 12 : 14),
-          const SizedBox(width: 6),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 7 : 10,
+            vertical: 5,
+          ),
+          decoration: BoxDecoration(
+            color: isTurn
+                ? seat.color.withValues(alpha: 0.22)
+                : const Color(0xFF181C26),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isTurn ? seat.color : Colors.white.withValues(alpha: 0.08),
+              width: isTurn ? 1.8 : 1.0,
+            ),
+          ),
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
+              _buildMiniAvatar(seat, radius: isCompact ? 12 : 14),
+              const SizedBox(width: 6),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: isCompact ? 62 : 76),
-                    child: Text(
-                      seat.name,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
-                  if (isPartner) ...[
-                    const SizedBox(width: 3),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF59E0B).withValues(alpha: 0.25),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: const Text(
-                        'ALLY',
-                        style: TextStyle(
-                          color: Color(0xFFFDE68A),
-                          fontSize: 8,
-                          fontWeight: FontWeight.w900,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints:
+                            BoxConstraints(maxWidth: isCompact ? 62 : 76),
+                        child: Text(
+                          seat.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                      if (isPartner) ...[
+                        const SizedBox(width: 3),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B)
+                                .withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: const Text(
+                            'ALLY',
+                            style: TextStyle(
+                              color: Color(0xFFFDE68A),
+                              fontSize: 8,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '🃏$cardCount  🏠$homeCount/4',
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (showTimer) ...[
+                        const SizedBox(width: 5),
+                        Text(
+                          '${_remainingTurnSeconds}s',
+                          style: TextStyle(
+                            color: timerColor,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
-              ),
-              Text(
-                '🃏$cardCount  🏠$homeCount/4',
-                style: const TextStyle(
-                  color: Color(0xFF94A3B8),
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w600,
-                ),
               ),
             ],
           ),
-        ],
-      ),
+        ),
+        if (emote != null)
+          Positioned(
+            right: -6,
+            top: -14,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xFF111827),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFACC15), width: 1.2),
+              ),
+              child: Text(
+                emote,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1444,8 +1862,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   Widget _buildCenterArena(double boardSize) {
     final cardW = boardSize * 0.125;
     final cardH = boardSize * 0.185;
-    final last = _engine.lastPlayedCard;
-    final lastBy = _engine.lastPlayedBy;
+    final last = _lastPlayedCard;
+    final lastBy = _lastPlayedBy;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1453,16 +1871,12 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // R2 Ornate Royal Draw Deck Card Back
             Container(
               width: cardW * 0.86,
               height: cardH * 0.86,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: const Color(0xFFE5BA73),
-                  width: 1.2,
-                ),
+                border: Border.all(color: const Color(0xFFE5BA73), width: 1.2),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.48),
@@ -1474,10 +1888,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
               clipBehavior: Clip.antiAlias,
               child: (_localCardBackPath != null &&
                       File(_localCardBackPath!).existsSync())
-                  ? Image.file(
-                      File(_localCardBackPath!),
-                      fit: BoxFit.cover,
-                    )
+                  ? Image.file(File(_localCardBackPath!), fit: BoxFit.cover)
                   : CachedNetworkImage(
                       imageUrl: JackarooAssets.cardBackUrl,
                       fit: BoxFit.cover,
@@ -1496,7 +1907,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                     ),
             ),
             const SizedBox(width: 6),
-            // Face-up Discard Pile (animated transition on every card played!)
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 240),
               transitionBuilder: (child, anim) => ScaleTransition(
@@ -1505,7 +1915,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
               ),
               child: last != null
                   ? Container(
-                      key: ValueKey('${last.id}_${_engine.turnNumber}'),
+                      key: ValueKey('${last.id}_$_turnNumber'),
                       width: cardW,
                       height: cardH,
                       decoration: BoxDecoration(
@@ -1580,7 +1990,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
-            'Deck ${_engine.drawPile.length}',
+            'Deck $_drawPileCount',
             style: const TextStyle(
               color: Color(0xFFE2E8F0),
               fontSize: 9,
@@ -1594,14 +2004,18 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   Widget _buildContextualActionBar(bool controllingPartner) {
     if (!_isHumanTurn) {
-      final activeName = _seats[_engine.currentPlayer].name;
+      final activeName = _seats[_currentPlayer].name;
       return Container(
         height: 40,
         alignment: Alignment.center,
         child: Text(
-          _isAnimating ? 'Rolling...' : '$activeName is thinking...',
+          _isAnimating
+              ? 'Rolling...'
+              : (_pendingServerMove
+                  ? 'Sending move...'
+                  : '$activeName is thinking...'),
           style: TextStyle(
-            color: _seats[_engine.currentPlayer].accentColor,
+            color: _seats[_currentPlayer].accentColor,
             fontWeight: FontWeight.w700,
             fontSize: 12.5,
           ),
@@ -1609,14 +2023,17 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       );
     }
 
+    final timerBadge =
+        _isMp && _remainingTurnSeconds > 0 ? ' (${_remainingTurnSeconds}s)' : '';
+
     if (_selectedCard == null) {
       final msg = _humanMustBurnOnly
-          ? (_engine.mustBurnCurrentTurn
-              ? 'Opponent played 10! Tap a card to BURN 🔥'
-              : 'No playable move — tap a card to BURN')
+          ? (_mustBurnCurrentTurn
+              ? 'Opponent played 10! Tap a card to BURN$timerBadge 🔥'
+              : 'No playable move — tap a card to BURN$timerBadge')
           : (controllingPartner
-              ? 'All your marbles are Home! Play for your Partner 🤝'
-              : 'Your Turn • Tap a glowing card to play');
+              ? 'Your marbles are Home! Play for Partner$timerBadge 🤝'
+              : 'Your Turn$timerBadge • Tap a glowing card to play');
       return Container(
         height: 40,
         alignment: Alignment.center,
@@ -1641,7 +2058,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         height: 44,
         child: Center(
           child: ElevatedButton.icon(
-            onPressed: burnMove != null ? () => _executeMove(burnMove) : null,
+            onPressed: burnMove != null ? () => _submitMove(burnMove) : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFDC2626),
               foregroundColor: Colors.white,
@@ -1681,7 +2098,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 label: 'Bring Out',
                 active: _selectedOptionSteps == 0,
                 onTap: () {
-                  if (outMove != null) _executeMove(outMove);
+                  if (outMove != null) _submitMove(outMove);
                 },
               ),
             if (has1)
@@ -1726,7 +2143,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 label: 'Bring Out',
                 active: _selectedOptionSteps == 0,
                 onTap: () {
-                  if (outMove != null) _executeMove(outMove);
+                  if (outMove != null) _submitMove(outMove);
                 },
               ),
             if (has13)
@@ -1770,7 +2187,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 label: 'Force Next Burn 🔥',
                 active: _tenBurnMode,
                 accent: const Color(0xFFF97316),
-                onTap: () => _executeMove(burnNextMove),
+                onTap: () => _submitMove(burnNextMove),
               ),
           ],
         ),
@@ -1873,10 +2290,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   }
 
   Widget _buildHumanHandArea() {
-    final hand = _engine.hands[0];
-    final playableCardIds = {
-      for (final m in _allHumanLegalMoves) m.card.id,
-    };
+    final hand = _myHand;
+    final playableCardIds = {for (final m in _allHumanLegalMoves) m.card.id};
 
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
@@ -1885,7 +2300,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         border: Border(
           top: BorderSide(
             color: _isHumanTurn
-                ? const Color(0xFFEF4444).withValues(alpha: 0.65)
+                ? _seats[_mySeat].color.withValues(alpha: 0.72)
                 : Colors.white.withValues(alpha: 0.08),
             width: _isHumanTurn ? 1.8 : 1.0,
           ),
@@ -2025,9 +2440,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   }
 
   Widget _buildVictoryOverlay() {
-    final youWon = _engine.winningTeam == 0;
+    final youWon = _winningTeam == _myTeam;
     return Container(
-      color: Colors.black.withValues(alpha: 0.72),
+      color: Colors.black.withValues(alpha: 0.74),
       alignment: Alignment.center,
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 28),
@@ -2050,7 +2465,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
               color: youWon ? const Color(0xFFFACC15) : const Color(0xFFF87171),
               size: 56,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               youWon ? 'TEAM VICTORY!' : 'RIVALS WIN!',
               style: const TextStyle(
@@ -2060,11 +2475,31 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 letterSpacing: 0.8,
               ),
             ),
-            const SizedBox(height: 6),
+            if (youWon && _coinsWonThisMatch > 0) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFFACC15)),
+                ),
+                child: Text(
+                  '+$_coinsWonThisMatch Coins Won! 🪙',
+                  style: const TextStyle(
+                    color: Color(0xFFFDE68A),
+                    fontWeight: FontWeight.w900,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
             Text(
               youWon
-                  ? 'You & ${_seats[2].name} brought all 8 marbles Home!\nTotal Jackaroo Wins: $_totalWins'
-                  : '${_seats[1].name} & ${_seats[3].name} finished first. Try a rematch!',
+                  ? 'You & ${_seats[_partnerSeat].name} brought all 8 marbles Home!\nTotal Jackaroo Wins: $_totalWins'
+                  : '${_seats[_rightSeat].name} & ${_seats[_leftSeat].name} finished first. Try a rematch!',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: Color(0xFF94A3B8),
@@ -2093,7 +2528,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 const SizedBox(width: 12),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: _startNewGame,
+                    onPressed: _requestRematch,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFF59E0B),
                       foregroundColor: const Color(0xFF111827),
@@ -2102,9 +2537,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    child: const Text(
-                      'Play Again',
-                      style: TextStyle(fontWeight: FontWeight.w900),
+                    child: Text(
+                      _isMp ? 'Rematch' : 'Play Again',
+                      style: const TextStyle(fontWeight: FontWeight.w900),
                     ),
                   ),
                 ),
@@ -2229,58 +2664,61 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                   setSheetState(() {});
                 },
               ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('AI Difficulty',
-                      style: TextStyle(color: Colors.white, fontSize: 14)),
-                  SegmentedButton<JackarooAiDifficulty>(
-                    segments: const [
-                      ButtonSegment(
-                          value: JackarooAiDifficulty.casual,
-                          label: Text('Casual')),
-                      ButtonSegment(
-                          value: JackarooAiDifficulty.smart,
-                          label: Text('Smart')),
-                    ],
-                    selected: {_difficulty},
-                    onSelectionChanged: (sel) {
-                      setState(() {
-                        _difficulty = sel.first;
-                        _ai = JackarooAi(difficulty: _difficulty);
-                      });
-                      setSheetState(() {});
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _startNewGame();
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFF59E0B),
-                    foregroundColor: const Color(0xFF111827),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14)),
-                  ),
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Restart Match',
-                      style: TextStyle(fontWeight: FontWeight.w900)),
+              if (!_isMp) ...[
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('AI Difficulty',
+                        style: TextStyle(color: Colors.white, fontSize: 14)),
+                    SegmentedButton<JackarooAiDifficulty>(
+                      segments: const [
+                        ButtonSegment(
+                            value: JackarooAiDifficulty.casual,
+                            label: Text('Casual')),
+                        ButtonSegment(
+                            value: JackarooAiDifficulty.smart,
+                            label: Text('Smart')),
+                      ],
+                      selected: {_difficulty},
+                      onSelectionChanged: (sel) {
+                        setState(() {
+                          _difficulty = sel.first;
+                          _ai = JackarooAi(difficulty: _difficulty);
+                        });
+                        setSheetState(() {});
+                      },
+                    ),
+                  ],
                 ),
-              ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _startNewSoloGame();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFF59E0B),
+                      foregroundColor: const Color(0xFF111827),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14)),
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Restart Match',
+                        style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+
   Widget _buildResourceLoadingScreen() {
     final p = _loadProgress;
     final hasError = p.error != null;
@@ -2310,7 +2748,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 ),
               ),
               const Spacer(),
-              // Glowing 3D Jackaroo Icon
               Container(
                 width: 112,
                 height: 112,
@@ -2364,7 +2801,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 ),
               ),
               const Spacer(),
-              // Progress Bar + Live MB Readout
               if (!hasError) ...[
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

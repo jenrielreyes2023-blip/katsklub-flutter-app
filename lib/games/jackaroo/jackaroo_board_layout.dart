@@ -90,29 +90,64 @@ class JackarooBoardLayout {
     });
   }
 
-  static Offset trackPoint(int trackIndex, double boardSize) {
-    final p = _trackNormalized[trackIndex % JackarooEngine.trackLength];
+  static Offset _applyPerspective(Offset pt, int perspectiveSeat) {
+    final rot = (4 - (perspectiveSeat % 4)) % 4;
+    return _rotateStepsCCW(pt, rot);
+  }
+
+  static Offset trackPoint(
+    int trackIndex,
+    double boardSize, {
+    int perspectiveSeat = 0,
+  }) {
+    final p = _applyPerspective(
+      _trackNormalized[trackIndex % JackarooEngine.trackLength],
+      perspectiveSeat,
+    );
     return Offset(p.dx * boardSize, p.dy * boardSize);
   }
 
-  static Offset homePoint(int owner, int homeIndex, double boardSize) {
-    final p = _homeNormalized[owner][homeIndex];
+  static Offset homePoint(
+    int owner,
+    int homeIndex,
+    double boardSize, {
+    int perspectiveSeat = 0,
+  }) {
+    final p = _applyPerspective(
+      _homeNormalized[owner][homeIndex],
+      perspectiveSeat,
+    );
     return Offset(p.dx * boardSize, p.dy * boardSize);
   }
 
-  static Offset kennelPoint(int owner, int slotIndex, double boardSize) {
-    final p = _kennelNormalized[owner][slotIndex];
+  static Offset kennelPoint(
+    int owner,
+    int slotIndex,
+    double boardSize, {
+    int perspectiveSeat = 0,
+  }) {
+    final p = _applyPerspective(
+      _kennelNormalized[owner][slotIndex],
+      perspectiveSeat,
+    );
     return Offset(p.dx * boardSize, p.dy * boardSize);
   }
 
-  static Offset marblePosition(JackarooMarble m, double boardSize) {
+  static Offset marblePosition(
+    JackarooMarble m,
+    double boardSize, {
+    int perspectiveSeat = 0,
+  }) {
     switch (m.zone) {
       case MarbleZone.kennel:
-        return kennelPoint(m.owner, m.slotIndex, boardSize);
+        return kennelPoint(m.owner, m.slotIndex, boardSize,
+            perspectiveSeat: perspectiveSeat);
       case MarbleZone.track:
-        return trackPoint(m.trackIndex, boardSize);
+        return trackPoint(m.trackIndex, boardSize,
+            perspectiveSeat: perspectiveSeat);
       case MarbleZone.home:
-        return homePoint(m.owner, m.homeIndex, boardSize);
+        return homePoint(m.owner, m.homeIndex, boardSize,
+            perspectiveSeat: perspectiveSeat);
     }
   }
 
@@ -128,13 +163,14 @@ class JackarooBoardLayout {
     List<JackarooMarble> marbles,
     double boardSize, {
     Set<int>? allowedIds,
+    int perspectiveSeat = 0,
   }) {
     final hitRadius = boardSize * 0.055;
     JackarooMarble? closest;
     double bestDist = hitRadius;
     for (final m in marbles) {
       if (allowedIds != null && !allowedIds.contains(m.id)) continue;
-      final pos = marblePosition(m, boardSize);
+      final pos = marblePosition(m, boardSize, perspectiveSeat: perspectiveSeat);
       final d = (pos - localPos).distance;
       if (d < bestDist) {
         bestDist = d;
@@ -150,20 +186,26 @@ class JackarooBoardLayout {
     double boardSize, {
     required Set<int> previewTracks,
     required List<({int owner, int homeIndex})> previewHomes,
+    int perspectiveSeat = 0,
   }) {
     final hitRadius = boardSize * 0.055;
     double bestDist = hitRadius;
     ({int? trackIndex, int? homeOwner, int? homeIndex})? best;
 
     for (final t in previewTracks) {
-      final d = (trackPoint(t, boardSize) - localPos).distance;
+      final d =
+          (trackPoint(t, boardSize, perspectiveSeat: perspectiveSeat) - localPos)
+              .distance;
       if (d < bestDist) {
         bestDist = d;
         best = (trackIndex: t, homeOwner: null, homeIndex: null);
       }
     }
     for (final h in previewHomes) {
-      final d = (homePoint(h.owner, h.homeIndex, boardSize) - localPos).distance;
+      final d = (homePoint(h.owner, h.homeIndex, boardSize,
+                  perspectiveSeat: perspectiveSeat) -
+              localPos)
+          .distance;
       if (d < bestDist) {
         bestDist = d;
         best = (trackIndex: null, homeOwner: h.owner, homeIndex: h.homeIndex);

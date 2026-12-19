@@ -8,7 +8,7 @@ import 'flappy_kat_game_screen.dart';
 import 'connect_four_game_screen.dart';
 import 'uno_game_screen.dart';
 import 'guess_the_song_screen.dart';
-import 'jackaroo_game_screen.dart';
+import 'jackaroo_lobby_screen.dart';
 
 
 class GameRoomScreen extends StatefulWidget {
@@ -118,13 +118,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                     // Featured Game: Kats Jackaroo 2v2
                     _buildGameCard(
                       title: 'Kats Jackaroo 2v2',
-                      description: 'Classic 4-player card & marble board game! Team up with your partner and race all 8 marbles Home.',
+                      description: 'Live 2v2 Multiplayer & Solo vs Bots! Win coins on 50/200 Coin tables or play Free with friends.',
                       icon: Icons.casino_rounded,
                       iconUrl: JackarooAssets.iconUrl,
                       color: const Color(0xFFF59E0B),
                       statLabel: 'Total Wins: $_jackarooWins wins',
                       statIcon: Icons.emoji_events_rounded,
-                      onTap: () => _navigateToGame(JackarooGameScreen(user: widget.user)),
+                      onTap: () => _navigateToGame(JackarooLobbyScreen(user: widget.user)),
                     ),
 
                     const SizedBox(height: 20),
