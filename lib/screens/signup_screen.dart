@@ -12,7 +12,6 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import '../config/api_config.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import 'terms_of_use_screen.dart';
@@ -131,6 +130,8 @@ class _SignupScreenState extends State<SignupScreen> {
   bool _googleAvatarRemoved = false;
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
+  late final TapGestureRecognizer _termsTapRecognizer;
+  late final TapGestureRecognizer _privacyTapRecognizer;
   bool _otpSent = false;
   String? _activeDraftId;
 
@@ -141,9 +142,63 @@ class _SignupScreenState extends State<SignupScreen> {
     return !val.contains('@');
   }
 
+  bool get _canGoBackStep {
+    if (_stage == _SignupStage.email) return false;
+    if (_isGoogleMode && _stage == _SignupStage.name) return false;
+    return true;
+  }
+
+  void _handleBack() {
+    if (_isLoading || _didCompleteSignup) return;
+    setState(() {
+      _inlineError = null;
+      switch (_stage) {
+        case _SignupStage.email:
+          break;
+        case _SignupStage.name:
+          if (!_isGoogleMode) {
+            _stage = _SignupStage.email;
+          }
+          break;
+        case _SignupStage.basicInfo:
+          _stage = _SignupStage.name;
+          break;
+        case _SignupStage.profile:
+          _stage = _SignupStage.basicInfo;
+          break;
+        case _SignupStage.security:
+          _stage = _SignupStage.profile;
+          break;
+        case _SignupStage.phone:
+          _otpSent = false;
+          _otpController.clear();
+          _stage = _SignupStage.security;
+          break;
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _termsTapRecognizer = TapGestureRecognizer()
+      ..onTap = () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const TermsOfUseScreen(),
+          ),
+        );
+      };
+    _privacyTapRecognizer = TapGestureRecognizer()
+      ..onTap = () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const PrivacyPolicyScreen(),
+          ),
+        );
+      };
     _loadCountries();
 
     final googleContext = widget.googleContext;
@@ -178,6 +233,8 @@ class _SignupScreenState extends State<SignupScreen> {
     _confirmPasswordController.dispose();
     _phoneController.dispose();
     _otpController.dispose();
+    _termsTapRecognizer.dispose();
+    _privacyTapRecognizer.dispose();
     _countryFocusNode.dispose();
     _cityFocusNode.dispose();
     super.dispose();
@@ -211,7 +268,9 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   Future<void> _handleEmailContinue() async {
-    final email = _normalizedEmail;
+    final raw = _emailController.text.trim();
+    final identifierToCheck =
+        _isPhoneSignup ? _normalizePhone(raw) : _normalizedEmail;
     setState(() {
       _didAttemptEmailContinue = true;
       _inlineError = null;
@@ -226,7 +285,7 @@ class _SignupScreenState extends State<SignupScreen> {
     });
 
     try {
-      final result = await widget.authService.checkIdentifier(email);
+      final result = await widget.authService.checkIdentifier(identifierToCheck);
       if (!mounted) {
         return;
       }
@@ -239,7 +298,9 @@ class _SignupScreenState extends State<SignupScreen> {
         }
 
         if (result.exists) {
-          _inlineError = 'This email already has an account. Please log in.';
+          _inlineError = _isPhoneSignup
+              ? 'This phone number already has an account. Please log in.'
+              : 'This email already has an account. Please log in.';
           return;
         }
 
@@ -384,9 +445,10 @@ class _SignupScreenState extends State<SignupScreen> {
           return;
         }
       } else {
+        final rawContact = _emailController.text.trim();
         final signupStartResult = await widget.authService.signupStart(
           fullName: _fullName,
-          email: _emailController.text.trim(),
+          email: _isPhoneSignup ? _normalizePhone(rawContact) : rawContact,
           password: _passwordController.text,
           confirmPassword: _confirmPasswordController.text,
         );
@@ -405,12 +467,12 @@ class _SignupScreenState extends State<SignupScreen> {
           _activeDraftId = signupStartResult.draftId;
           _stage = _SignupStage.phone;
           if (_isPhoneSignup) {
-            _phoneController.text = _emailController.text.trim();
+            _phoneController.text = rawContact;
           }
         });
 
         // Auto-send verification code (SMS or Email)
-        _sendOtp();
+        await _sendOtp();
       }
     } finally {
       if (mounted) {
@@ -493,9 +555,7 @@ class _SignupScreenState extends State<SignupScreen> {
       return;
     }
     if (!_otpSent) {
-      setState(() {
-        _inlineError = 'Please wait for the code to be sent.';
-      });
+      await _sendOtp();
       return;
     }
     if (_otpController.text.trim().isEmpty) {
@@ -994,6 +1054,7 @@ class _SignupScreenState extends State<SignupScreen> {
     });
     try {
       final ByteData data = await rootBundle.load(assetPath);
+      if (!mounted) return;
       final Uint8List bytes = data.buffer.asUint8List();
       final dataUrl = 'data:image/jpeg;base64,${base64Encode(bytes)}';
       setState(() {
@@ -1003,13 +1064,16 @@ class _SignupScreenState extends State<SignupScreen> {
         _googleAvatarRemoved = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _inlineError = 'Failed to load default avatar.';
       });
     } finally {
-      setState(() {
-        _isPickingAvatar = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isPickingAvatar = false;
+        });
+      }
     }
   }
 
@@ -1099,10 +1163,12 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   String get _selectedLocation {
-    if (_selectedCountry == null || _selectedCity == null) {
+    final country = (_selectedCountry ?? _countryController.text).trim();
+    final city = (_selectedCity ?? _cityController.text).trim();
+    if (country.isEmpty || city.isEmpty) {
       return '';
     }
-    return '$_selectedCity, $_selectedCountry';
+    return '$city, $country';
   }
 
   bool get _isUsernameCurrentlyAvailable {
@@ -1130,7 +1196,9 @@ class _SignupScreenState extends State<SignupScreen> {
     }
   }
 
-  double get _progressValue => _currentProgressStep / 5;
+  int get _totalProgressSteps => _isGoogleMode ? 4 : 5;
+
+  double get _progressValue => _currentProgressStep / _totalProgressSteps;
 
   bool get _showOnboarding => _stage != _SignupStage.email;
 
@@ -1142,6 +1210,9 @@ class _SignupScreenState extends State<SignupScreen> {
       return _isGoogleMode ? 'Complete signup' : 'Continue to Verification';
     }
     if (_stage == _SignupStage.phone) {
+      if (!_otpSent) {
+        return _isPhoneSignup ? 'Send Verification Code' : 'Send Code to Email';
+      }
       return 'Verify & Complete';
     }
     return 'Continue';
@@ -1246,26 +1317,26 @@ class _SignupScreenState extends State<SignupScreen> {
     if (_selectedCountry != null) {
       return null;
     }
+    if (_countries.isEmpty && _countryController.text.trim().isNotEmpty) {
+      return null;
+    }
     if (_countryLoadError != null && _countries.isEmpty) {
-      return _countryLoadError;
+      return 'Enter your country or tap Retry to load the list.';
     }
     return 'Select your country.';
   }
 
   String? get _cityErrorText {
-    if (_selectedCountry == null) {
+    final hasCountry =
+        _selectedCountry != null ||
+        (_countries.isEmpty && _countryController.text.trim().isNotEmpty);
+    if (!hasCountry) {
       return 'Select your country first.';
     }
-    if (_isLoadingCities) {
-      return 'Loading cities.';
-    }
-    if (_selectedCity != null) {
+    if (_selectedCity != null || _cityController.text.trim().isNotEmpty) {
       return null;
     }
-    if (_cityLoadError != null && _cities.isEmpty) {
-      return _cityLoadError;
-    }
-    return 'Select your city.';
+    return 'Enter or select your city.';
   }
 
   String? get _bioErrorText {
@@ -1278,6 +1349,9 @@ class _SignupScreenState extends State<SignupScreen> {
   String? get _passwordErrorText {
     if (_passwordController.text.isEmpty) {
       return 'Enter a password.';
+    }
+    if (_passwordController.text.length < 6) {
+      return 'Password must be at least 6 characters.';
     }
     return null;
   }
@@ -1483,23 +1557,43 @@ class _SignupScreenState extends State<SignupScreen> {
         ),
         if (_showOnboarding) ...<Widget>[
           const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Signing up $_currentProgressStep/4',
-              style: TextStyle(
-                fontSize: 12.5.sp,
-                fontWeight: FontWeight.w600,
-                color: primaryText,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Text(
+                'Signing up $_currentProgressStep/$_totalProgressSteps',
+                style: TextStyle(
+                  fontSize: 12.5.sp,
+                  fontWeight: FontWeight.w600,
+                  color: primaryText,
+                ),
               ),
-            ),
+              if (_canGoBackStep)
+                TextButton.icon(
+                  onPressed: (_isLoading || _didCompleteSignup) ? null : _handleBack,
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 13),
+                  label: Text(
+                    'Back',
+                    style: TextStyle(
+                      fontSize: 12.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: secondaryText,
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: Container(
               height: 4,
-              color: const Color(0xFFE5E7EB),
+              color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: FractionallySizedBox(
@@ -1564,6 +1658,10 @@ class _SignupScreenState extends State<SignupScreen> {
       return const SizedBox.shrink();
     }
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F1419);
+    final secondaryText = isDark ? const Color(0xFF8E9598) : const Color(0xFF6C7174);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1575,7 +1673,7 @@ class _SignupScreenState extends State<SignupScreen> {
               style: TextStyle(
                 fontSize: 12.5.sp,
                 fontWeight: FontWeight.w600,
-                color: const Color(0xFF0F1419),
+                color: primaryText,
               ),
             ),
             const SizedBox(width: 8),
@@ -1583,7 +1681,7 @@ class _SignupScreenState extends State<SignupScreen> {
               'Tap one to use it',
               style: TextStyle(
                 fontSize: 12.sp,
-                color: const Color(0xFF6C7174),
+                color: secondaryText,
               ),
             ),
           ],
@@ -1604,17 +1702,15 @@ class _SignupScreenState extends State<SignupScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: isAvailable
-                      ? const Color(0xFFF0FDF4)
+                      ? (isDark ? const Color(0xFF14291E) : const Color(0xFFF0FDF4))
                       : isUnavailable
-                          ? const Color(0xFFFAFAFA)
-                          : const Color(0xFFF3F4F7),
+                          ? (isDark ? const Color(0xFF1C1D1F) : const Color(0xFFFAFAFA))
+                          : (isDark ? const Color(0xFF242526) : const Color(0xFFF3F4F7)),
                   borderRadius: BorderRadius.circular(999),
                   border: Border.all(
                     color: isAvailable
-                        ? const Color(0xFFBBF7D0)
-                        : isUnavailable
-                            ? const Color(0xFFE5E7EB)
-                            : const Color(0xFFE5E7EB),
+                        ? (isDark ? const Color(0xFF166534) : const Color(0xFFBBF7D0))
+                        : (isDark ? const Color(0xFF333538) : const Color(0xFFE5E7EB)),
                   ),
                 ),
                 child: Row(
@@ -1625,9 +1721,7 @@ class _SignupScreenState extends State<SignupScreen> {
                       style: TextStyle(
                         fontSize: 12.sp,
                         fontWeight: FontWeight.w600,
-                        color: isUnavailable
-                            ? const Color(0xFF6C7174)
-                            : const Color(0xFF0F1419),
+                        color: isUnavailable ? secondaryText : primaryText,
                       ),
                     ),
                     if (isAvailable) ...<Widget>[
@@ -1965,18 +2059,18 @@ class _SignupScreenState extends State<SignupScreen> {
             _SearchSelectField(
               controller: _countryController,
               focusNode: _countryFocusNode,
-              enabled: !_isLoading && !_isLoadingCountries && _countries.isNotEmpty,
+              enabled: !_isLoading && !_isLoadingCountries,
               options: _countries.map((country) => country.name).toList(),
               hintText: _isLoadingCountries
                   ? 'Loading countries...'
-                  : 'Choose your country',
+                  : 'Choose or type your country',
               errorText: _didAttemptProfileContinue ? _countryErrorText : null,
               onChanged: _handleCountryChanged,
               onSelected: _handleCountrySelected,
               decoration: _inputDecoration(
                 hintText: _isLoadingCountries
                     ? 'Loading countries...'
-                    : 'Choose your country',
+                    : 'Choose or type your country',
               ).copyWith(
                 contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
               ),
@@ -1993,20 +2087,56 @@ class _SignupScreenState extends State<SignupScreen> {
                     ),
             ),
             if (_countryLoadError != null && _countries.isEmpty)
-              _buildLocationMeta(message: _countryLoadError!, isError: true),
-            if (_selectedCountry != null) ...<Widget>[
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        'Country list unavailable. You can type it manually or retry.',
+                        style: TextStyle(
+                          fontSize: 11.5.sp,
+                          color: secondaryText,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _isLoadingCountries ? null : _loadCountries,
+                      style: TextButton.styleFrom(
+                        foregroundColor: brandOrange,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        'Retry',
+                        style: TextStyle(
+                          fontSize: 12.sp,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (_selectedCountry != null ||
+                (_countries.isEmpty && _countryController.text.trim().isNotEmpty)) ...<Widget>[
               const SizedBox(height: 10),
               _SearchSelectField(
                 controller: _cityController,
                 focusNode: _cityFocusNode,
-                enabled: !_isLoading && !_isLoadingCities && _cities.isNotEmpty,
+                enabled: !_isLoading,
                 options: _cities,
-                hintText: _isLoadingCities ? 'Loading cities...' : 'Choose your city',
+                hintText: _isLoadingCities
+                    ? 'Loading cities...'
+                    : 'Choose or type your city',
                 errorText: _didAttemptProfileContinue ? _cityErrorText : null,
                 onChanged: _handleCityChanged,
                 onSelected: _handleCitySelected,
                 decoration: _inputDecoration(
-                  hintText: _isLoadingCities ? 'Loading cities...' : 'Choose your city',
+                  hintText: _isLoadingCities
+                      ? 'Loading cities...'
+                      : 'Choose or type your city',
                 ).copyWith(
                   contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
                 ),
@@ -2023,7 +2153,10 @@ class _SignupScreenState extends State<SignupScreen> {
                       ),
               ),
               if (_cityLoadError != null && _cities.isEmpty)
-                _buildLocationMeta(message: _cityLoadError!, isError: true),
+                _buildLocationMeta(
+                  message: 'No preset cities found — you can type your city directly.',
+                  isError: false,
+                ),
             ],
           ],
         );
@@ -2033,196 +2166,187 @@ class _SignupScreenState extends State<SignupScreen> {
           key: const ValueKey(_SignupStage.security),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: isDark ? const Color(0xFF2D2D2D) : const Color(0xFFE5E7EB)),
+            Text(
+              'Profile photo',
+              style: TextStyle(
+                fontSize: 13.5.sp,
+                fontWeight: FontWeight.w700,
+                color: primaryText,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'Profile photo',
-                    style: TextStyle(
-                      fontSize: 13.5.sp,
-                      fontWeight: FontWeight.w700,
-                      color: primaryText,
-                    ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Optional. Upload one now or pick a default avatar so your profile is ready after signup.',
+              style: TextStyle(
+                fontSize: 12.sp,
+                color: secondaryText,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 82,
+                  height: 82,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isDark ? const Color(0xFF2B2C2E) : const Color(0xFFE5E7EB),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Optional. Upload one now and adjust it so your profile is ready after signup.',
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      color: secondaryText,
-                      height: 1.45,
-                    ),
+                  child: ClipOval(
+                    child: _avatarPreviewBytes != null
+                        ? Image.memory(
+                            _avatarPreviewBytes!,
+                            fit: BoxFit.cover,
+                            width: 82,
+                            height: 82,
+                          )
+                        : (_isGoogleMode &&
+                                !_googleAvatarRemoved &&
+                                (widget.googleContext!.googleAvatarUrl
+                                        ?.isNotEmpty ??
+                                    false))
+                            ? Image.network(
+                                widget.googleContext!.googleAvatarUrl!,
+                                fit: BoxFit.cover,
+                                width: 82,
+                                height: 82,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.person_outline_rounded,
+                                  size: 32,
+                                  color: Color(0xFF6C7174),
+                                ),
+                              )
+                            : const Icon(
+                                Icons.person_outline_rounded,
+                                size: 32,
+                                color: Color(0xFF6C7174),
+                              ),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Container(
-                        width: 76,
-                        height: 76,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Color(0xFFE5E7EB),
-                        ),
-                        child: ClipOval(
-                          child: _avatarPreviewBytes != null
-                              ? Image.memory(
-                                  _avatarPreviewBytes!,
-                                  fit: BoxFit.cover,
-                                )
-                              : (_isGoogleMode &&
-                                      !_googleAvatarRemoved &&
-                                      (widget.googleContext!.googleAvatarUrl
-                                              ?.isNotEmpty ??
-                                          false))
-                                  ? Image.network(
-                                      widget.googleContext!.googleAvatarUrl!,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const Icon(
-                                        Icons.person_outline_rounded,
-                                        size: 30,
-                                        color: Color(0xFF6C7174),
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.person_outline_rounded,
-                                      size: 30,
-                                      color: Color(0xFF6C7174),
-                                    ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            SizedBox(
-                              height: 40,
-                              child: OutlinedButton(
-                                onPressed: (_isLoading || _didCompleteSignup || _isPickingAvatar)
-                                    ? null
-                                    : _pickAvatar,
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: isDark ? Colors.white : const Color(0xFF0F1419),
-                                  side: BorderSide(color: isDark ? const Color(0xFF444444) : const Color(0xFFD1D5DB)),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(999),
-                                  ),
-                                  textStyle: TextStyle(
-                                    fontSize: 12.5.sp,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                child: _isPickingAvatar
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(strokeWidth: 2),
-                                      )
-                                    : Text(_avatarPreviewBytes == null ? 'Upload avatar' : 'Adjust photo'),
-                              ),
+                      SizedBox(
+                        height: 40,
+                        child: OutlinedButton(
+                          onPressed: (_isLoading || _didCompleteSignup || _isPickingAvatar)
+                              ? null
+                              : _pickAvatar,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isDark ? Colors.white : const Color(0xFF0F1419),
+                            side: BorderSide(color: isDark ? const Color(0xFF444444) : const Color(0xFFD1D5DB)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
                             ),
-                            if (_avatarPreviewBytes != null ||
-                                (_isGoogleMode &&
-                                    !_googleAvatarRemoved &&
-                                    (widget.googleContext!.googleAvatarUrl
-                                            ?.isNotEmpty ??
-                                        false))) ...<Widget>[
-                              const SizedBox(height: 6),
-                              TextButton(
-                                onPressed: (_isLoading || _didCompleteSignup || _isPickingAvatar)
-                                    ? null
-                                    : _removeAvatar,
-                                style: TextButton.styleFrom(
-                                  padding: EdgeInsets.zero,
-                                  minimumSize: Size.zero,
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                  foregroundColor: const Color(0xFF6C7174),
-                                ),
-                                child: Text('Remove photo', style: TextStyle(fontSize: 12.sp)),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Or choose a default avatar:',
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      fontWeight: FontWeight.w600,
-                      color: secondaryText,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 48,
-                    child: ListView.builder(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _defaultAvatars.length,
-                      itemBuilder: (context, index) {
-                        final path = _defaultAvatars[index];
-                        final isSelected = _selectedDefaultAvatarPath == path;
-                        return GestureDetector(
-                          onTap: () => _selectDefaultAvatar(path),
-                          child: Container(
-                            margin: const EdgeInsets.only(right: 10),
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: isSelected ? brandOrange : Colors.transparent,
-                                width: 2.5,
-                              ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(2.0),
-                              child: ClipOval(
-                                child: Image.asset(
-                                  path,
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
+                            textStyle: TextStyle(
+                              fontSize: 12.5.sp,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        );
-                      },
-                    ),
+                          child: _isPickingAvatar
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : Text(_avatarPreviewBytes == null ? 'Upload avatar' : 'Change photo'),
+                        ),
+                      ),
+                      if (_avatarPreviewBytes != null ||
+                          (_isGoogleMode &&
+                              !_googleAvatarRemoved &&
+                              (widget.googleContext!.googleAvatarUrl
+                                      ?.isNotEmpty ??
+                                  false))) ...<Widget>[
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: (_isLoading || _didCompleteSignup || _isPickingAvatar)
+                              ? null
+                              : _removeAvatar,
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            foregroundColor: secondaryText,
+                          ),
+                          child: Text('Remove photo', style: TextStyle(fontSize: 12.sp)),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _bioController,
-                    enabled: !_isLoading && !_didCompleteSignup,
-                    maxLines: 4,
-                    minLines: 3,
-                    maxLength: 280,
-                    onChanged: (_) {
-                      setState(() {
-                        _inlineError = null;
-                      });
-                    },
-                    style: TextStyle(
-                      fontSize: 12.5.sp,
-                      color: primaryText,
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Or choose a default avatar:',
+              style: TextStyle(
+                fontSize: 12.sp,
+                fontWeight: FontWeight.w600,
+                color: secondaryText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 52,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: _defaultAvatars.length,
+                itemBuilder: (context, index) {
+                  final path = _defaultAvatars[index];
+                  final isSelected = _selectedDefaultAvatarPath == path;
+                  return GestureDetector(
+                    onTap: () => _selectDefaultAvatar(path),
+                    child: Container(
+                      margin: const EdgeInsets.only(right: 12),
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isSelected ? brandOrange : Colors.transparent,
+                          width: 2.5,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2.0),
+                        child: ClipOval(
+                          child: Image.asset(
+                            path,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
                     ),
-                    decoration: _inputDecoration(
-                      hintText: 'Tell people a little about yourself',
-                    ).copyWith(
-                      counterText: '${_bioController.text.length}/280',
-                      counterStyle: TextStyle(fontSize: 11.5.sp),
-                      errorText: _didAttemptSecurityContinue ? _bioErrorText : null,
-                    ),
-                  ),
-                ],
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _bioController,
+              enabled: !_isLoading && !_didCompleteSignup,
+              maxLines: 4,
+              minLines: 3,
+              maxLength: 280,
+              onChanged: (_) {
+                setState(() {
+                  _inlineError = null;
+                });
+              },
+              style: TextStyle(
+                fontSize: 12.5.sp,
+                color: primaryText,
+              ),
+              decoration: _inputDecoration(
+                hintText: 'Tell people a little about yourself',
+              ).copyWith(
+                counterText: '${_bioController.text.length}/280',
+                counterStyle: TextStyle(fontSize: 11.5.sp),
+                errorText: _didAttemptSecurityContinue ? _bioErrorText : null,
               ),
             ),
             if (!_isGoogleMode) ...<Widget>[
@@ -2375,39 +2499,7 @@ class _SignupScreenState extends State<SignupScreen> {
               ),
               const SizedBox(height: 10),
             ],
-            if (!_otpSent) ...[
-              SizedBox(
-                height: 48,
-                child: FilledButton(
-                  onPressed: _isLoading ? null : _sendOtp,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: brandOrange,
-                    foregroundColor: isDark ? Colors.black : Colors.white,
-                    disabledBackgroundColor: brandOrange.withValues(alpha: 0.5),
-                    disabledForegroundColor: isDark ? Colors.black54 : Colors.white60,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    elevation: 0,
-                    textStyle: TextStyle(
-                      fontSize: 13.5.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  child: _isLoading
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Text(_isPhoneSignup ? 'Send Verification Code' : 'Send Code to Email'),
-                ),
-              ),
-            ] else ...[
+            if (_otpSent) ...[
               TextFormField(
                 controller: _otpController,
                 enabled: !_isLoading && !_didCompleteSignup,
@@ -2498,7 +2590,7 @@ class _SignupScreenState extends State<SignupScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Text.rich(
           TextSpan(
             style: TextStyle(
@@ -2508,7 +2600,7 @@ class _SignupScreenState extends State<SignupScreen> {
             ),
             children: <InlineSpan>[
               const TextSpan(
-                text: 'By continuing, you agree to the terms of the main documents ',
+                text: 'By continuing, you agree to the ',
               ),
               TextSpan(
                 text: 'KatsKlub Terms of Service',
@@ -2516,15 +2608,7 @@ class _SignupScreenState extends State<SignupScreen> {
                   color: primaryText,
                   decoration: TextDecoration.underline,
                 ),
-                recognizer: TapGestureRecognizer()
-                  ..onTap = () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const TermsOfUseScreen(),
-                      ),
-                    );
-                  },
+                recognizer: _termsTapRecognizer,
               ),
               const TextSpan(text: ' and '),
               TextSpan(
@@ -2533,30 +2617,12 @@ class _SignupScreenState extends State<SignupScreen> {
                   color: primaryText,
                   decoration: TextDecoration.underline,
                 ),
-                recognizer: TapGestureRecognizer()
-                  ..onTap = () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const PrivacyPolicyScreen(),
-                      ),
-                    );
-                  },
+                recognizer: _privacyTapRecognizer,
               ),
               const TextSpan(text: '.'),
             ],
           ),
           textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          ApiConfig.apiBaseUrl,
-          textAlign: TextAlign.center,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            fontSize: 11.5.sp,
-            color: secondaryText,
-          ),
         ),
       ],
     );
@@ -2569,123 +2635,103 @@ class _SignupScreenState extends State<SignupScreen> {
       textTheme: theme.textTheme.apply(fontFamily: 'SF Pro Rounded'),
     );
     final isDark = theme.brightness == Brightness.dark;
-    final secondaryText = isDark ? const Color(0xFF8E9598) : const Color(0xFF6C7174);
     const brandOrange = Color(0xFFFF7A59);
     final scaffoldBg = isDark ? const Color(0xFF18191A) : Colors.white;
 
-    return Theme(
-      data: sfTheme,
-      child: Scaffold(
-        backgroundColor: scaffoldBg,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-              child: Column(
-                children: <Widget>[
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          const SizedBox(height: 12),
-                          _buildHeader(),
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 180),
-                            child: _showOnboarding
-                                ? _buildOnboardingFields()
-                                : _buildEmailStep(),
-                          ),
-                          _buildInlineError(),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            height: 48,
-                            child: FilledButton(
-                              onPressed: (_isLoading || _didCompleteSignup)
-                                  ? null
-                                  : _handleContinue,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: brandOrange,
-                                foregroundColor: isDark ? Colors.black : Colors.white,
-                                disabledBackgroundColor: brandOrange.withValues(alpha: 0.5),
-                                disabledForegroundColor: isDark ? Colors.black54 : Colors.white60,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                padding: const EdgeInsets.symmetric(horizontal: 20),
-                                elevation: 0,
-                                textStyle: TextStyle(
-                                  fontSize: 13.5.sp,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              child: _isLoading
-                                  ? const SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : Text(_buttonText),
-                            ),
-                          ),
-                          if (!_showOnboarding) ...<Widget>[
-                            const SizedBox(height: 14),
-                            TextButton(
-                              onPressed: () => Navigator.of(context).pop(),
-                              style: TextButton.styleFrom(
-                                foregroundColor: brandOrange,
-                                textStyle: TextStyle(
-                                  fontSize: 12.5.sp,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              child: const Text('Already have an account?'),
-                            ),
-                          ],
-                          _buildTerms(context),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
+    return PopScope(
+      canPop: !_canGoBackStep,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _canGoBackStep) {
+          _handleBack();
+        }
+      },
+      child: Theme(
+        data: sfTheme,
+        child: Scaffold(
+          backgroundColor: scaffoldBg,
+          body: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+                  child: Column(
                     children: <Widget>[
-                      Text(
-                        'About project',
-                        style: TextStyle(fontSize: 12.sp, color: secondaryText),
-                      ),
-                      Text('|', style: TextStyle(fontSize: 12.sp, color: secondaryText)),
-                      Text(
-                        'Help Center',
-                        style: TextStyle(fontSize: 12.sp, color: secondaryText),
-                      ),
-                      Text('|', style: TextStyle(fontSize: 12.sp, color: secondaryText)),
-                      Text(
-                        'Terms of Use',
-                        style: TextStyle(fontSize: 12.sp, color: secondaryText),
-                      ),
-                      Text('|', style: TextStyle(fontSize: 12.sp, color: secondaryText)),
-                      Text(
-                        'Privacy Policy',
-                        style: TextStyle(fontSize: 12.sp, color: secondaryText),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              const SizedBox(height: 12),
+                              _buildHeader(),
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 180),
+                                child: _showOnboarding
+                                    ? _buildOnboardingFields()
+                                    : _buildEmailStep(),
+                              ),
+                              _buildInlineError(),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                height: 48,
+                                child: FilledButton(
+                                  onPressed: (_isLoading || _didCompleteSignup)
+                                      ? null
+                                      : _handleContinue,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: brandOrange,
+                                    foregroundColor: isDark ? Colors.black : Colors.white,
+                                    disabledBackgroundColor: brandOrange.withValues(alpha: 0.5),
+                                    disabledForegroundColor: isDark ? Colors.black54 : Colors.white60,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                                    elevation: 0,
+                                    textStyle: TextStyle(
+                                      fontSize: 13.5.sp,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  child: _isLoading
+                                      ? const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : Text(_buttonText),
+                                ),
+                              ),
+                              if (!_showOnboarding) ...<Widget>[
+                                const SizedBox(height: 14),
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).pop(),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: brandOrange,
+                                    textStyle: TextStyle(
+                                      fontSize: 12.5.sp,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  child: const Text('Already have an account?'),
+                                ),
+                              ],
+                              _buildTerms(context),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 }
@@ -3137,45 +3183,31 @@ class _SignupAvatarEditorScreenState extends State<_SignupAvatarEditorScreen> {
                     height: _avatarSize,
                     child: Stack(
                       alignment: Alignment.center,
-                      clipBehavior: Clip.none,
                       children: <Widget>[
-                        RepaintBoundary(
-                          key: _canvasKey,
-                          child: SizedBox(
-                            width: _avatarSize,
-                            height: _avatarSize,
-                            child: ClipRect(
-                              clipBehavior: Clip.hardEdge,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: <Widget>[
-                                  ColoredBox(
-                                    color: isDark ? const Color(0xFF242526) : const Color(0xFFF3F4F7),
+                        ClipOval(
+                          child: RepaintBoundary(
+                            key: _canvasKey,
+                            child: SizedBox(
+                              width: _avatarSize,
+                              height: _avatarSize,
+                              child: ColoredBox(
+                                color: isDark
+                                    ? const Color(0xFF242526)
+                                    : const Color(0xFFF3F4F7),
+                                child: InteractiveViewer(
+                                  transformationController: _transformController,
+                                  minScale: 1.0,
+                                  maxScale: 4.5,
+                                  boundaryMargin: const EdgeInsets.all(140),
+                                  clipBehavior: Clip.hardEdge,
+                                  child: Image.memory(
+                                    widget.imageBytes,
+                                    fit: BoxFit.cover,
+                                    width: _avatarSize,
+                                    height: _avatarSize,
                                   ),
-                                  InteractiveViewer(
-                                    transformationController:
-                                        _transformController,
-                                    minScale: 1.0,
-                                    maxScale: 4.5,
-                                    boundaryMargin: const EdgeInsets.all(140),
-                                    clipBehavior: Clip.none,
-                                    child: Image.memory(
-                                      widget.imageBytes,
-                                      fit: BoxFit.cover,
-                                      width: _avatarSize,
-                                      height: _avatarSize,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                            ),
-                          ),
-                        ),
-                        IgnorePointer(
-                          child: CustomPaint(
-                            size: const Size(_avatarSize, _avatarSize),
-                            painter: const _CircleMaskPainter(
-                              circleRadius: _avatarSize / 2,
                             ),
                           ),
                         ),
@@ -3186,16 +3218,11 @@ class _SignupAvatarEditorScreenState extends State<_SignupAvatarEditorScreen> {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: Colors.white,
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.85)
+                                    : const Color(0xFFFF7A59),
                                 width: 2.5,
                               ),
-                              boxShadow: const <BoxShadow>[
-                                BoxShadow(
-                                  color: Color(0x33000000),
-                                  blurRadius: 8,
-                                  spreadRadius: 0,
-                                ),
-                              ],
                             ),
                           ),
                         ),
@@ -3264,27 +3291,5 @@ class _SignupAvatarEditorScreenState extends State<_SignupAvatarEditorScreen> {
         ),
       ),
     );
-  }
-}
-
-class _CircleMaskPainter extends CustomPainter {
-  const _CircleMaskPainter({required this.circleRadius});
-  final double circleRadius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.black.withValues(alpha: 0.5);
-    final outerPath = Path()..addRect(Rect.fromLTWH(0, 0, size.width, size.height));
-    final innerPath = Path()..addOval(Rect.fromCircle(
-      center: Offset(size.width / 2, size.height / 2),
-      radius: circleRadius,
-    ));
-    final path = Path.combine(PathOperation.difference, outerPath, innerPath);
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CircleMaskPainter oldDelegate) {
-    return oldDelegate.circleRadius != circleRadius;
   }
 }
