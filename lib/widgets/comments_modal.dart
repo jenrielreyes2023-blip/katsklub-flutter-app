@@ -107,22 +107,51 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   static final Map<String, List<PostComment>> _commentsCache = {};
   static final Map<String, int> _commentsTotalCountCache = {};
   static final Map<String, bool> _commentsHasMoreCache = {};
+  static final Map<String, int?> _commentsNextBeforeIdCache = {};
+
+  String get _sortParam =>
+      _sortMode == CommentSortMode.newest ? 'newest' : 'relevance';
 
   String get _cacheKey {
     final cleanPostId = widget.post.id.trim();
-    if (widget.slideId != null) {
-      return '${cleanPostId}_slide_${widget.slideId}';
-    }
-    return cleanPostId;
+    if (cleanPostId.isEmpty) return '';
+    final slidePart = widget.slideId != null ? '_slide_${widget.slideId}' : '';
+    return '$cleanPostId${slidePart}_${_sortMode.name}';
   }
 
-  void _saveToCache() {
+  void _saveFirstPageToCache({
+    required List<PostComment> comments,
+    required int totalCount,
+    required bool hasMore,
+    required int? nextBeforeId,
+  }) {
     final key = _cacheKey;
     if (key.isNotEmpty) {
-      _commentsCache[key] = _comments;
-      _commentsTotalCountCache[key] = _totalCount;
-      _commentsHasMoreCache[key] = _hasMore;
+      _commentsCache[key] = List<PostComment>.from(comments);
+      _commentsTotalCountCache[key] = totalCount;
+      _commentsHasMoreCache[key] = hasMore;
+      _commentsNextBeforeIdCache[key] = nextBeforeId;
     }
+  }
+
+  void _syncCacheInPlace({PostComment? prepended, PostComment? updated}) {
+    final key = _cacheKey;
+    if (key.isEmpty) return;
+    _commentsTotalCountCache[key] = _totalCount;
+    final existing = _commentsCache[key];
+    if (existing == null) return;
+    final next = List<PostComment>.from(existing);
+    if (prepended != null) {
+      next.removeWhere((c) => c.id == prepended.id);
+      next.insert(0, prepended);
+    }
+    if (updated != null) {
+      final idx = next.indexWhere((c) => c.id == updated.id);
+      if (idx != -1) {
+        next[idx] = updated;
+      }
+    }
+    _commentsCache[key] = next;
   }
 
   final FeedService _feedService = FeedService();
@@ -132,9 +161,6 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 
   CommentSortMode _sortMode = CommentSortMode.relevance;
   List<PostComment> _comments = [];
-  List<PostComment> _cachedSortedComments = const [];
-  List<PostComment>? _lastSortedSource;
-  CommentSortMode? _lastSortedMode;
   final Map<int, List<PostComment>> _repliesByComment = <int, List<PostComment>>{};
   final Set<int> _expandedReplyThreads = <int>{};
   final Set<int> _loadingReplyThreads = <int>{};
@@ -143,10 +169,12 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   _ReplyTarget? _activeReplyTarget;
   String? _attachedGifUrl;
   bool _isLoading = true;
+  bool _isRefreshing = false;
   bool _isLoadingMore = false;
   bool _isSending = false;
   bool _hasMore = false;
   String? _error;
+  int _loadGeneration = 0;
 
   bool _transitionCompleted = false;
   bool _loadTriggered = false;
@@ -164,7 +192,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       _totalCount = _commentsTotalCountCache[key] ??
           (widget.initialSlideCommentCount ?? widget.post.commentCount);
       _hasMore = _commentsHasMoreCache[key] ?? false;
+      _nextBeforeId = _commentsNextBeforeIdCache[key];
       _isLoading = false;
+      _isRefreshing = true;
     } else {
       _totalCount = widget.initialSlideCommentCount ?? widget.post.commentCount;
       _isLoading = true;
@@ -228,6 +258,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   void _handleScroll() {
     if (!_scrollController.hasClients ||
         _isLoading ||
+        _isRefreshing ||
         _isLoadingMore ||
         !_hasMore) {
       return;
@@ -239,12 +270,15 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   }
 
   Future<void> _loadInitialComments() async {
+    final generation = ++_loadGeneration;
     final key = _cacheKey;
     final cached = _commentsCache[key];
 
+    _isRefreshing = true;
     if (cached == null) {
       setState(() {
         _isLoading = true;
+        _isLoadingMore = false;
         _error = null;
       });
     }
@@ -253,33 +287,44 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       final page = await _feedService.loadComments(
         widget.post.id,
         slideId: widget.slideId,
+        sort: _sortParam,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _comments = page.comments;
         _totalCount = page.totalCount;
         _hasMore = page.hasMore;
         _nextBeforeId = page.nextBeforeId;
         _isLoading = false;
+        _isRefreshing = false;
+        _isLoadingMore = false;
+        _error = null;
       });
-      _saveToCache();
+      _saveFirstPageToCache(
+        comments: page.comments,
+        totalCount: page.totalCount,
+        hasMore: page.hasMore,
+        nextBeforeId: page.nextBeforeId,
+      );
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         if (cached == null) {
           _error = 'Unable to load comments.';
         }
         _isLoading = false;
+        _isRefreshing = false;
       });
     }
   }
 
   Future<void> _loadMoreComments() async {
     final beforeId = _nextBeforeId;
-    if (beforeId == null) {
+    if (beforeId == null || _isLoadingMore || _isRefreshing) {
       return;
     }
 
+    final generation = _loadGeneration;
     setState(() {
       _isLoadingMore = true;
     });
@@ -289,8 +334,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         widget.post.id,
         beforeId: beforeId,
         slideId: widget.slideId,
+        sort: _sortParam,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       final existingIds = _comments.map((comment) => comment.id).toSet();
       setState(() {
         _comments = [
@@ -303,9 +349,8 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         _nextBeforeId = page.nextBeforeId;
         _isLoadingMore = false;
       });
-      _saveToCache();
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _isLoadingMore = false;
       });
@@ -362,6 +407,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       );
       if (!mounted) return;
       _focusNode.unfocus();
+      PostComment? updatedParent;
       setState(() {
         if (activeReplyTarget != null) {
           final parentId = activeReplyTarget.parentCommentId;
@@ -375,14 +421,16 @@ class _CommentsSheetState extends State<_CommentsSheet> {
             return [...list, item];
           });
           _expandedReplyThreads.add(parentId);
-          _comments = _comments
-              .map((comment) => comment.id == parentId
-                  ? _copyCommentWithReplyCount(
-                      comment,
-                      _repliesByComment[parentId]!.length,
-                    )
-                  : comment)
-              .toList();
+          _comments = _comments.map((comment) {
+            if (comment.id == parentId) {
+              updatedParent = _copyCommentWithReplyCount(
+                comment,
+                _repliesByComment[parentId]!.length,
+              );
+              return updatedParent!;
+            }
+            return comment;
+          }).toList();
         } else {
           _comments = [result.comment, ..._comments];
         }
@@ -390,7 +438,10 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         _activeReplyTarget = null;
         _isSending = false;
       });
-      _saveToCache();
+      _syncCacheInPlace(
+        prepended: activeReplyTarget == null ? result.comment : null,
+        updated: updatedParent,
+      );
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -496,17 +547,20 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         return;
       }
 
+      PostComment? updatedComment;
       setState(() {
         _repliesByComment[commentId] = replies;
         _expandedReplyThreads.add(commentId);
         _loadingReplyThreads.remove(commentId);
-        _comments = _comments
-            .map((item) => item.id == commentId
-                ? _copyCommentWithReplyCount(item, replies.length)
-                : item)
-            .toList();
+        _comments = _comments.map((item) {
+          if (item.id == commentId) {
+            updatedComment = _copyCommentWithReplyCount(item, replies.length);
+            return updatedComment!;
+          }
+          return item;
+        }).toList();
       });
-      _saveToCache();
+      _syncCacheInPlace(updated: updatedComment);
     } catch (_) {
       if (!mounted) {
         return;
@@ -521,44 +575,36 @@ class _CommentsSheetState extends State<_CommentsSheet> {
     }
   }
 
-  List<PostComment> get _sortedComments {
-    if (identical(_lastSortedSource, _comments) &&
-        _lastSortedMode == _sortMode) {
-      return _cachedSortedComments;
+  void _changeSortMode(CommentSortMode mode) {
+    if (_sortMode == mode) {
+      return;
     }
-    final sorted = List<PostComment>.from(_comments);
-    if (_sortMode == CommentSortMode.newest) {
-      sorted.sort((a, b) {
-        final dateA = a.createdAt ?? DateTime(1970);
-        final dateB = b.createdAt ?? DateTime(1970);
-        return dateB.compareTo(dateA);
-      });
-    } else {
-      sorted.sort((a, b) {
-        final scoreA = _calculateScore(a);
-        final scoreB = _calculateScore(b);
-        if (scoreA != scoreB) {
-          return scoreB.compareTo(scoreA);
-        }
-        final dateA = a.createdAt ?? DateTime(1970);
-        final dateB = b.createdAt ?? DateTime(1970);
-        return dateB.compareTo(dateA);
-      });
-    }
-    _lastSortedSource = _comments;
-    _lastSortedMode = _sortMode;
-    _cachedSortedComments = sorted;
-    return sorted;
-  }
 
-  int _calculateScore(PostComment comment) {
-    int score = 0;
-    score += comment.likeCount * 3;
-    score += comment.replyCount * 5;
-    if (comment.authorIsAuthor) score += 100;
-    if (comment.authorIsAdmin) score += 40;
-    if (comment.authorIsVerified) score += 40;
-    return score;
+    setState(() {
+      _sortMode = mode;
+      _error = null;
+      _isLoadingMore = false;
+      final cached = _commentsCache[_cacheKey];
+      if (cached != null) {
+        _comments = List<PostComment>.from(cached);
+        _totalCount = _commentsTotalCountCache[_cacheKey] ?? _totalCount;
+        _hasMore = _commentsHasMoreCache[_cacheKey] ?? false;
+        _nextBeforeId = _commentsNextBeforeIdCache[_cacheKey];
+        _isLoading = false;
+        _isRefreshing = true;
+      } else {
+        _comments = [];
+        _hasMore = false;
+        _nextBeforeId = null;
+        _isLoading = true;
+      }
+    });
+
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+
+    _loadInitialComments();
   }
 
   Future<void> _toggleLikeComment(PostComment comment) async {
@@ -586,6 +632,9 @@ class _CommentsSheetState extends State<_CommentsSheet> {
           }
         }
       });
+      if (comment.parentCommentId == null) {
+        _syncCacheInPlace(updated: updated);
+      }
     } catch (_) {}
   }
 
@@ -651,11 +700,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
               : null,
           onTap: () {
             Navigator.pop(context);
-            if (!isRelevance) {
-              setState(() {
-                _sortMode = CommentSortMode.relevance;
-              });
-            }
+            _changeSortMode(CommentSortMode.relevance);
           },
         ),
         KatsSheetItem(
@@ -673,11 +718,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
               : null,
           onTap: () {
             Navigator.pop(context);
-            if (!isNewest) {
-              setState(() {
-                _sortMode = CommentSortMode.newest;
-              });
-            }
+            _changeSortMode(CommentSortMode.newest);
           },
         ),
       ],
@@ -810,8 +851,8 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       );
     }
 
-    final sorted = _sortedComments;
-    if (sorted.isEmpty) {
+    final comments = _comments;
+    if (comments.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
@@ -850,17 +891,17 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       controller: _scrollController,
       cacheExtent: 1200,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
-      itemCount: sorted.length + (_isLoadingMore ? 1 : 0),
+      itemCount: comments.length + (_isLoadingMore ? 1 : 0),
       separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
-        if (index >= sorted.length) {
+        if (index >= comments.length) {
           return const Padding(
             padding: EdgeInsets.symmetric(vertical: 4),
             child: PostCommentSkeleton(compact: true),
           );
         }
 
-        final comment = sorted[index];
+        final comment = comments[index];
         final replies = _repliesByComment[comment.id] ?? const <PostComment>[];
         final isRepliesExpanded = _expandedReplyThreads.contains(comment.id);
         final isLoadingReplies = _loadingReplyThreads.contains(comment.id);

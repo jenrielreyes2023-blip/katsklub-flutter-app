@@ -74,9 +74,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   StreamSubscription<ProfileStatsChange>? _profileStatsSubscription;
   _CommentSortMode _sortMode = _CommentSortMode.relevance;
   List<PostComment> _comments = const [];
-  List<PostComment> _cachedSortedComments = const [];
-  List<PostComment>? _lastSortedSource;
-  _CommentSortMode? _lastSortedMode;
+  int _commentsLoadGeneration = 0;
+
+  String get _sortParam =>
+      _sortMode == _CommentSortMode.newest ? 'newest' : 'relevance';
   final Map<int, List<PostComment>> _repliesByComment =
       <int, List<PostComment>>{};
   final Set<int> _expandedReplyThreads = <int>{};
@@ -204,13 +205,19 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   }
 
   Future<void> _loadCommentsPreview() async {
+    final generation = ++_commentsLoadGeneration;
     setState(() {
       _isLoadingComments = true;
+      _isLoadingMoreComments = false;
     });
 
     try {
-      final page = await _feedService.loadComments(widget.postId, limit: 15);
-      if (!mounted) {
+      final page = await _feedService.loadComments(
+        widget.postId,
+        limit: 15,
+        sort: _sortParam,
+      );
+      if (!mounted || generation != _commentsLoadGeneration) {
         return;
       }
 
@@ -230,7 +237,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
 
       _maybeDeliverToTargetComment();
     } catch (_) {
-      if (!mounted) {
+      if (!mounted || generation != _commentsLoadGeneration) {
         return;
       }
 
@@ -260,6 +267,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       return;
     }
 
+    final generation = _commentsLoadGeneration;
     setState(() {
       _isLoadingMoreComments = true;
     });
@@ -269,8 +277,9 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         widget.postId,
         limit: 15,
         beforeId: beforeId,
+        sort: _sortParam,
       );
-      if (!mounted) {
+      if (!mounted || generation != _commentsLoadGeneration) {
         return;
       }
 
@@ -289,7 +298,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         }
       });
     } catch (_) {
-      if (!mounted) {
+      if (!mounted || generation != _commentsLoadGeneration) {
         return;
       }
 
@@ -885,34 +894,17 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     );
   }
 
-  List<PostComment> get _sortedComments {
-    if (identical(_lastSortedSource, _comments) &&
-        _lastSortedMode == _sortMode) {
-      return _cachedSortedComments;
+  void _changeSortMode(_CommentSortMode mode) {
+    if (_sortMode == mode) {
+      return;
     }
-    final sorted = List<PostComment>.from(_comments);
-    if (_sortMode == _CommentSortMode.newest) {
-      sorted.sort((a, b) {
-        final dateA = a.createdAt ?? DateTime(1970);
-        final dateB = b.createdAt ?? DateTime(1970);
-        return dateB.compareTo(dateA);
-      });
-    } else {
-      sorted.sort((a, b) {
-        final scoreA = _calculateScore(a);
-        final scoreB = _calculateScore(b);
-        if (scoreA != scoreB) {
-          return scoreB.compareTo(scoreA);
-        }
-        final dateA = a.createdAt ?? DateTime(1970);
-        final dateB = b.createdAt ?? DateTime(1970);
-        return dateB.compareTo(dateA);
-      });
-    }
-    _lastSortedSource = _comments;
-    _lastSortedMode = _sortMode;
-    _cachedSortedComments = sorted;
-    return sorted;
+    setState(() {
+      _sortMode = mode;
+      _comments = const [];
+      _nextCommentsBeforeId = null;
+      _hasMoreComments = false;
+    });
+    _loadCommentsPreview();
   }
 
   GlobalKey? _keyForComment(int commentId) {
@@ -921,16 +913,6 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       return null;
     }
     return _commentKeys.putIfAbsent(commentId, () => GlobalKey());
-  }
-
-  int _calculateScore(PostComment comment) {
-    int score = 0;
-    score += comment.likeCount * 3;
-    score += comment.replyCount * 5;
-    if (comment.authorIsAuthor) score += 100;
-    if (comment.authorIsAdmin) score += 40;
-    if (comment.authorIsVerified) score += 40;
-    return score;
   }
 
   Future<void> _toggleLikeComment(PostComment comment) async {
@@ -1028,11 +1010,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
               : null,
           onTap: () {
             Navigator.pop(context);
-            if (!isRelevance) {
-              setState(() {
-                _sortMode = _CommentSortMode.relevance;
-              });
-            }
+            _changeSortMode(_CommentSortMode.relevance);
           },
         ),
         KatsSheetItem(
@@ -1050,11 +1028,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
               : null,
           onTap: () {
             Navigator.pop(context);
-            if (!isNewest) {
-              setState(() {
-                _sortMode = _CommentSortMode.newest;
-              });
-            }
+            _changeSortMode(_CommentSortMode.newest);
           },
         ),
       ],
@@ -1225,7 +1199,7 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final post = _post;
-    final sortedComments = _sortedComments;
+    final sortedComments = _comments;
     final postcardTheme =
         (post?.authorPostcardTheme ?? '').trim().toLowerCase();
     final animatedPostcardUrl = PostcardThemeConfig.resolveUrl(postcardTheme);

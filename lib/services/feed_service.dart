@@ -2139,6 +2139,7 @@ class FeedService {
     int limit = 15,
     int? beforeId,
     int? slideId,
+    String sort = 'relevance',
   }) async {
     final cleanPostId = postId.trim();
     if (cleanPostId.isEmpty) {
@@ -2155,11 +2156,12 @@ class FeedService {
         : limit > 50
             ? 50
             : limit;
+    final cleanSort = sort == 'newest' ? 'newest' : 'relevance';
     final basePath = slideId != null
         ? '/api/posts/$cleanPostId/slides/$slideId/comments'
         : '/api/posts/$cleanPostId/comments';
     final query =
-        StringBuffer('$basePath?limit=$cleanLimit');
+        StringBuffer('$basePath?limit=$cleanLimit&sort=$cleanSort');
     if (beforeId != null && beforeId > 0) {
       query.write('&beforeId=$beforeId');
     }
