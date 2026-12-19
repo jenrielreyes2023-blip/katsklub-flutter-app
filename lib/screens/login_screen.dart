@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -5,7 +6,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../models/user.dart';
 import '../services/auth_service.dart';
+import 'privacy_policy_screen.dart';
 import 'signup_screen.dart';
+import 'terms_of_use_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -39,15 +42,31 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isPhoneLogin = false;
   bool _phoneOtpSent = false;
   final _otpController = TextEditingController();
+  late final TapGestureRecognizer _termsTapRecognizer;
+  late final TapGestureRecognizer _privacyTapRecognizer;
 
   @override
   void initState() {
     super.initState();
     _identifierController.addListener(_handleIdentifierChanged);
+    _termsTapRecognizer = TapGestureRecognizer()
+      ..onTap = () {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const TermsOfUseScreen()),
+        );
+      };
+    _privacyTapRecognizer = TapGestureRecognizer()
+      ..onTap = () {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const PrivacyPolicyScreen()),
+        );
+      };
   }
 
   void _handleIdentifierChanged() {
-    final normalizedIdentifier = _normalizeIdentifier(_identifierController.text);
+    final raw = _identifierController.text.trim();
+    final normalizedIdentifier =
+        _isValidPhone(raw) ? _normalizePhone(raw) : _normalizeIdentifier(raw);
     if (_showPasswordStep && normalizedIdentifier != (_checkedIdentifier ?? '')) {
       setState(() {
         _showPasswordStep = false;
@@ -64,6 +83,8 @@ class _LoginScreenState extends State<LoginScreen> {
     _identifierController.dispose();
     _passwordController.dispose();
     _otpController.dispose();
+    _termsTapRecognizer.dispose();
+    _privacyTapRecognizer.dispose();
     super.dispose();
   }
 
@@ -103,7 +124,9 @@ class _LoginScreenState extends State<LoginScreen> {
       return 'Please enter a valid phone number (e.g. 09123456789 or +639123456789).';
     }
     if (lower.contains('walang account') || lower.contains('hindi nakarehistro') || lower.contains('not found') || lower.contains('user not found')) {
-      return 'No account found with this phone number.';
+      return _isPhoneLogin
+          ? 'No account found with this phone number.'
+          : 'No account found with these credentials.';
     }
     if (lower.contains('maling code') || lower.contains('invalid otp') || lower.contains('expired')) {
       return 'Invalid or expired verification code.';
@@ -199,8 +222,10 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    final result =
-        await widget.authService.exchangeGoogleIdToken(idToken: idToken);
+    final result = await widget.authService.exchangeGoogleIdToken(
+      idToken: idToken,
+      persistSession: _rememberMe,
+    );
     if (!mounted) return;
 
     if (result.ok && result.user != null) {
@@ -381,12 +406,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
       setState(() {
         _isLoading = false;
-        if (result.ok && result.user != null) {
-          widget.onLoginSuccess(result.user!);
-        } else {
+        if (!(result.ok && result.user != null)) {
           _errorMessage = _formatErrorMessage(result.error ?? 'Invalid verification code.');
         }
       });
+
+      if (result.ok && result.user != null) {
+        widget.onLoginSuccess(result.user!);
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -836,6 +863,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                       setState(() {
                                         _isPhoneLogin = !_isPhoneLogin;
                                         _phoneOtpSent = false;
+                                        _showPasswordStep = false;
+                                        _checkedIdentifier = null;
                                         _errorMessage = null;
                                         _identifierController.clear();
                                         _passwordController.clear();
@@ -951,14 +980,36 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    'By continuing, you agree to our Terms & Privacy Policy.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.sp,
-                      color: secondaryText,
-                      height: 1.4,
+                  Text.rich(
+                    TextSpan(
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        color: secondaryText,
+                        height: 1.4,
+                      ),
+                      children: [
+                        const TextSpan(text: 'By continuing, you agree to our '),
+                        TextSpan(
+                          text: 'Terms',
+                          style: const TextStyle(
+                            color: brandOrange,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          recognizer: _termsTapRecognizer,
+                        ),
+                        const TextSpan(text: ' & '),
+                        TextSpan(
+                          text: 'Privacy Policy',
+                          style: const TextStyle(
+                            color: brandOrange,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          recognizer: _privacyTapRecognizer,
+                        ),
+                        const TextSpan(text: '.'),
+                      ],
                     ),
+                    textAlign: TextAlign.center,
                   ),
                 ],
               ),
@@ -992,6 +1043,7 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
 
   bool _isLoading = false;
   bool _otpSent = false;
+  bool _obscurePassword = true;
   String? _error;
   String? _target;
   String? _method;
@@ -1031,6 +1083,16 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
     return cleaned;
   }
 
+  bool _isValidPhone(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'[\s\-()]'), '').trim();
+    if (cleaned.isEmpty) return false;
+    if (cleaned.startsWith('09') && cleaned.length == 11) return true;
+    if (cleaned.startsWith('9') && cleaned.length == 10) return true;
+    if (cleaned.startsWith('639') && cleaned.length == 12) return true;
+    final normalized = _normalizePhone(raw);
+    return RegExp(r'^\+[1-9]\d{6,14}$').hasMatch(normalized);
+  }
+
   String _formatErrorMessage(String? raw) {
     if (raw == null || raw.trim().isEmpty) {
       return 'Unable to continue. Please try again.';
@@ -1057,9 +1119,7 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
       return;
     }
 
-    final identifier = (raw.startsWith('09') || raw.startsWith('9') || raw.startsWith('+63'))
-        ? _normalizePhone(raw)
-        : raw;
+    final identifier = _isValidPhone(raw) ? _normalizePhone(raw) : raw;
 
     setState(() {
       _isLoading = true;
@@ -1110,11 +1170,9 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
 
   Future<void> _resetPassword() async {
     final raw = _identifierController.text.trim();
-    final identifier = (raw.startsWith('09') || raw.startsWith('9') || raw.startsWith('+63'))
-        ? _normalizePhone(raw)
-        : raw;
+    final identifier = _isValidPhone(raw) ? _normalizePhone(raw) : raw;
     final code = _otpController.text.trim();
-    final newPassword = _passwordController.text.trim();
+    final newPassword = _passwordController.text;
 
     if (code.isEmpty || newPassword.isEmpty) {
       setState(() {
@@ -1257,7 +1315,14 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
                     ),
                   ),
                   child: _isLoading
-                      ? const CircularProgressIndicator(color: Colors.white)
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
                       : Text('Send Verification Code', style: TextStyle(fontSize: 13.5.sp, fontWeight: FontWeight.w600)),
                 ),
               ),
@@ -1266,26 +1331,44 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
                 'A 6-digit verification code has been sent to your ${_method == 'phone' ? 'phone' : 'email'} at $_target.',
                 style: TextStyle(fontSize: 12.5.sp, color: secondaryText, height: 1.4),
               ),
-              if (_hasAlternative) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: _isLoading
-                        ? null
-                        : () => _sendOtp(useAlternative: true),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: _isLoading ? null : () => _sendOtp(),
                     style: TextButton.styleFrom(
                       foregroundColor: const Color(0xFFFF7A59),
                       padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: Text(
-                      'Send to ${_alternativeMethod == 'phone' ? 'phone' : 'email'} instead ($_alternativeTarget)',
+                      'Resend Code',
                       style: TextStyle(
                           fontSize: 12.5.sp, fontWeight: FontWeight.w600),
                     ),
                   ),
-                ),
-              ],
+                  if (_hasAlternative)
+                    TextButton(
+                      onPressed: _isLoading
+                          ? null
+                          : () => _sendOtp(useAlternative: true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFFFF7A59),
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        'Send to ${_alternativeMethod == 'phone' ? 'phone' : 'email'} instead ($_alternativeTarget)',
+                        style: TextStyle(
+                            fontSize: 12.5.sp, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                ],
+              ),
               const SizedBox(height: 14),
               TextFormField(
                 controller: _otpController,
@@ -1320,7 +1403,7 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
               TextFormField(
                 controller: _passwordController,
                 enabled: !_isLoading,
-                obscureText: true,
+                obscureText: _obscurePassword,
                 autofillHints: const [AutofillHints.newPassword],
                 style: TextStyle(fontSize: 12.5.sp, color: primaryText),
                 decoration: InputDecoration(
@@ -1328,6 +1411,24 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
                   contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
                   labelText: 'New Password',
                   labelStyle: TextStyle(fontSize: 12.sp, color: secondaryText),
+                  suffixIcon: IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    onPressed: _isLoading
+                        ? null
+                        : () {
+                            setState(() {
+                              _obscurePassword = !_obscurePassword;
+                            });
+                          },
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      color: secondaryText,
+                      size: 18.sp,
+                    ),
+                  ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide(
@@ -1352,7 +1453,14 @@ class _ForgotPasswordBottomSheetState extends State<_ForgotPasswordBottomSheet> 
                     ),
                   ),
                   child: _isLoading
-                      ? const CircularProgressIndicator(color: Colors.white)
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
                       : Text('Reset Password', style: TextStyle(fontSize: 13.5.sp, fontWeight: FontWeight.w600)),
                 ),
               ),
