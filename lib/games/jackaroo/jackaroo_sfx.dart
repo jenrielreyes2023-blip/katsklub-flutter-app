@@ -27,6 +27,7 @@ class JackarooSfx {
 
   final math.Random _rng = math.Random();
   final List<AudioPlayer> _pool = [];
+  final Map<String, String?> _verifiedPaths = {};
   AudioPlayer? _bgmPlayer;
   int _poolCursor = 0;
   int _lastWoodTake = -1;
@@ -58,9 +59,11 @@ class JackarooSfx {
       ),
     );
 
-    // 8 voices so fast 7–13 step marble knocks & deal bursts overlap cleanly
+    // 8 low-latency SoundPool voices so fast 7–13 step marble knocks & deal bursts
+    // fire in <5ms with ZERO UI-thread MediaPlayer jank!
     for (int i = 0; i < 8; i++) {
       final p = AudioPlayer();
+      p.setPlayerMode(PlayerMode.lowLatency);
       p.setAudioContext(ctx);
       p.setReleaseMode(ReleaseMode.stop);
       _pool.add(p);
@@ -190,21 +193,37 @@ class JackarooSfx {
     _playKey('victory', volume: 0.92);
   }
 
+  /// Clears cached file lookups after R2 resources finish downloading.
+  void invalidatePathCache() {
+    _verifiedPaths.clear();
+  }
+
+  String? _resolvePath(String key) {
+    if (_verifiedPaths.containsKey(key)) {
+      return _verifiedPaths[key];
+    }
+    final localPath = JackarooResourceManager.instance.localPathFor(key);
+    final valid =
+        (localPath != null && File(localPath).existsSync()) ? localPath : null;
+    if (valid != null) {
+      _verifiedPaths[key] = valid;
+    }
+    return valid;
+  }
+
   void _playKey(String key, {double volume = 0.8}) {
     if (_disposed || _pool.isEmpty) return;
     final player = _pool[_poolCursor];
     _poolCursor = (_poolCursor + 1) % _pool.length;
 
-    final localPath = JackarooResourceManager.instance.localPathFor(key);
-    final hasFile = localPath != null && File(localPath).existsSync();
+    final localPath = _resolvePath(key);
+    final vol = volume.clamp(0.0, 1.0);
 
-    player.setVolume(volume.clamp(0.0, 1.0)).then((_) {
-      if (_disposed) return null;
-      if (hasFile) {
-        return player.play(DeviceFileSource(localPath));
-      }
-      return player.play(BytesSource(_fallbackWoodClick));
-    }).catchError((_) {});
+    // Single platform call with volume passed directly to play() — no chained awaits!
+    final source = localPath != null
+        ? DeviceFileSource(localPath)
+        : BytesSource(_fallbackWoodClick);
+    player.play(source, volume: vol).catchError((_) {});
   }
 
   void dispose() {

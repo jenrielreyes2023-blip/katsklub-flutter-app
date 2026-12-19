@@ -109,7 +109,18 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   late final AnimationController _knockbackController;
   late final AnimationController _vfxController;
   late final AnimationController _shakeController;
+  late final AnimationController _cardFlightController;
   late final Listenable _boardRepaintListenable;
+
+  // Flying card animation state (seat -> center pile)
+  int? _hiddenHandCardId;
+  ({
+    JackarooCard card,
+    int playedBy,
+    double targetAngle,
+    Offset targetJitter,
+    int seq,
+  })? _flyingCard;
 
   ImageStream? _woodImageStream;
   ImageStreamListener? _woodImageListener;
@@ -233,6 +244,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     _shakeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 340),
+    );
+
+    _cardFlightController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 255),
     );
 
     _boardRepaintListenable = Listenable.merge([
@@ -388,6 +404,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   Future<void> _initResources() async {
     if (JackarooResourceManager.instance.isReady) {
+      _sfx.invalidatePathCache();
       await _decodeCachedAssets();
       unawaited(_sfx.syncBgm());
       if (mounted) setState(() => _isLoadingResources = false);
@@ -415,6 +432,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
     if (!mounted) return;
     if (ok) {
+      _sfx.invalidatePathCache();
       await _decodeCachedAssets();
       unawaited(_sfx.syncBgm());
       await Future.delayed(const Duration(milliseconds: 200));
@@ -554,6 +572,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     _knockbackController.dispose();
     _vfxController.dispose();
     _shakeController.dispose();
+    _cardFlightController.dispose();
     _sfx.dispose();
     super.dispose();
   }
@@ -586,23 +605,56 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     _scheduleBannerClear();
   }
 
-  void _pushCenterCard(JackarooCard card, int? playedBy) {
+  Future<void> _animateCardToCenter(JackarooCard card, int playedBy) async {
     _pileSeq += 1;
-    // Deterministic lively toss angle & subtle scatter jitter per played card
-    final h = (_pileSeq * 37 + card.id * 17) % 100;
-    final angle = ((h / 100.0) - 0.5) * 0.44;
-    final jx = ((((_pileSeq * 53 + card.id * 11) % 100) / 100.0) - 0.5) * 10.0;
-    final jy = ((((_pileSeq * 29 + card.id * 23) % 100) / 100.0) - 0.5) * 8.0;
-    _centerPileHistory.add((
-      card: card,
-      playedBy: playedBy,
-      angle: angle,
-      jitter: Offset(jx, jy),
-      seq: _pileSeq,
-    ));
-    if (_centerPileHistory.length > 4) {
-      _centerPileHistory.removeAt(0);
+    final seq = _pileSeq;
+    final h = (seq * 37 + card.id * 17) % 100;
+    final angle = ((h / 100.0) - 0.5) * 0.42;
+    final jx = ((((seq * 53 + card.id * 11) % 100) / 100.0) - 0.5) * 9.0;
+    final jy = ((((seq * 29 + card.id * 23) % 100) / 100.0) - 0.5) * 7.0;
+    final jitter = Offset(jx, jy);
+
+    _sfx.playCardPlay();
+
+    if (_reduceMotion) {
+      if (!mounted) return;
+      setState(() {
+        _centerPileHistory.add((
+          card: card,
+          playedBy: playedBy,
+          angle: angle,
+          jitter: jitter,
+          seq: seq,
+        ));
+        if (_centerPileHistory.length > 4) _centerPileHistory.removeAt(0);
+      });
+      return;
     }
+
+    setState(() {
+      _flyingCard = (
+        card: card,
+        playedBy: playedBy,
+        targetAngle: angle,
+        targetJitter: jitter,
+        seq: seq,
+      );
+    });
+
+    await _cardFlightController.forward(from: 0.0);
+    if (!mounted) return;
+
+    setState(() {
+      _flyingCard = null;
+      _centerPileHistory.add((
+        card: card,
+        playedBy: playedBy,
+        angle: angle,
+        jitter: jitter,
+        seq: seq,
+      ));
+      if (_centerPileHistory.length > 4) _centerPileHistory.removeAt(0);
+    });
   }
 
   void _maybePlayTurnBell() {
@@ -981,24 +1033,30 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     setState(() {
       _isAnimating = true;
       _pendingServerMove = false;
+      _hiddenHandCardId = move.playerIndex == _mySeat ? move.card.id : null;
       _selectedCard = null;
       _selectedMarbleId = null;
       _selectedOptionSteps = null;
       _tenBurnMode = false;
-      _pushCenterCard(move.card, move.playerIndex);
     });
 
-    _sfx.playCardPlay();
     if (move.type == JackarooMoveType.swapJack) {
       _triggerSwapCallout();
     }
 
+    // 1. Silky flying card from player's hand/corner into center discard stack
+    await _animateCardToCenter(move.card, move.playerIndex);
+    if (!mounted) return;
+
+    // 2. Crisp rhythmic marble hop animation along waypoints
     await _runMarbleMotionAnimation(move, motions);
     if (!mounted) return;
 
-    _vfx.motions = const [];
-    _vfx.motionProgress = 0.0;
+    // Commit final marble state in the exact same frame as clearing motions (zero blink!)
     setState(() {
+      _vfx.motions = const [];
+      _vfx.motionProgress = 0.0;
+      _hiddenHandCardId = null;
       _remoteState = nextState;
       if (myPayout > 0) _coinsWonThisMatch = myPayout;
     });
@@ -1028,24 +1086,33 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
     setState(() {
       _isAnimating = true;
+      _hiddenHandCardId = move.playerIndex == _mySeat ? move.card.id : null;
       _selectedCard = null;
       _selectedMarbleId = null;
       _selectedOptionSteps = null;
       _tenBurnMode = false;
-      _pushCenterCard(move.card, move.playerIndex);
     });
 
-    _sfx.playCardPlay();
     if (move.type == JackarooMoveType.swapJack) {
       _triggerSwapCallout();
     }
 
+    // 1. Silky flying card from player's hand/corner into center discard stack
+    await _animateCardToCenter(move.card, move.playerIndex);
+    if (!mounted) return;
+
+    // 2. Crisp rhythmic marble hop animation along waypoints
     await _runMarbleMotionAnimation(move, motions);
     if (!mounted) return;
 
-    final result = _engine.applyMove(move);
-    _vfx.motions = const [];
-    _vfx.motionProgress = 0.0;
+    // Commit engine move in the exact same frame as clearing motions (zero 1-frame snap!)
+    late JackarooMoveResult result;
+    setState(() {
+      result = _engine.applyMove(move);
+      _vfx.motions = const [];
+      _vfx.motionProgress = 0.0;
+      _hiddenHandCardId = null;
+    });
 
     await _playMoveOutcomeVfxAndSfx(
       move: move,
@@ -1081,12 +1148,12 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final isShortHop = maxSteps <= 4 && !isSwap;
     // Crisp rhythmic step timing so every single wooden hole knock (tok-tok-tok-TAK!) lands cleanly
     final durationMs = isSwap
-        ? 540
+        ? 520
         : (isDeploy
-            ? 340
+            ? 320
             : (isShortHop
-                ? (210 + maxSteps * 105).clamp(300, 650)
-                : (260 + maxSteps * 74).clamp(580, 1220)));
+                ? (170 + maxSteps * 98).clamp(260, 580)
+                : (190 + maxSteps * 76).clamp(540, 1180)));
     _motionController.duration = Duration(milliseconds: durationMs);
     _vfx.motions = motions;
     _vfx.motionProgress = 0.0;
@@ -1101,14 +1168,14 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     bool playedFinalLand = false;
     void stepSfxListener() {
       final t = _motionController.value;
-      final moveFrac = (t / 0.87).clamp(0.0, 1.0);
+      final moveFrac = (t / 0.90).clamp(0.0, 1.0);
       final curStep = (moveFrac * maxSteps).floor();
       if (!isSwap && !isDeploy) {
         if (curStep > lastStepSound && curStep < maxSteps) {
           lastStepSound = curStep;
           _sfx.playMarbleStep(volume: isShortHop ? 0.72 : 0.64);
         }
-        if (!playedFinalLand && t >= 0.87) {
+        if (!playedFinalLand && t >= 0.90) {
           playedFinalLand = true;
           if (move.capturedMarbleIds.isEmpty) {
             _sfx.playMarbleLand(volume: 0.90);
@@ -1493,13 +1560,31 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                                     height: boardSize,
                                     child: Stack(
                                       alignment: Alignment.center,
+                                      clipBehavior: Clip.none,
                                       children: [
+                                        // Layer 1: STATIC raster-cached scalloped wooden board + 108 holes
+                                        // (Zero repaints per frame — unlocks silky 60–120fps!)
+                                        RepaintBoundary(
+                                          child: CustomPaint(
+                                            size: Size(boardSize, boardSize),
+                                            isComplex: true,
+                                            willChange: false,
+                                            painter: JackarooStaticBoardPainter(
+                                              seats: _seats,
+                                              perspectiveSeat: _mySeat,
+                                              woodBoardImage:
+                                                  _vfx.woodBoardImage,
+                                            ),
+                                          ),
+                                        ),
+                                        // Layer 2: Ultra-lightweight dynamic marble & VFX overlay
                                         RepaintBoundary(
                                           child: GestureDetector(
                                             onTapUp: (d) =>
                                                 _onBoardTap(d, boardSize),
                                             child: CustomPaint(
                                               size: Size(boardSize, boardSize),
+                                              willChange: true,
                                               painter: JackarooBoardPainter(
                                                 repaint: _boardRepaintListenable,
                                                 vfx: _vfx,
@@ -1522,6 +1607,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                                         IgnorePointer(
                                           child: _buildCenterArena(boardSize),
                                         ),
+                                        if (_flyingCard != null)
+                                          IgnorePointer(
+                                            child: _buildFlyingCardOverlay(
+                                                boardSize),
+                                          ),
                                         if (_showSwapCallout)
                                           IgnorePointer(
                                             child: _buildSwapCallout(),
@@ -2195,26 +2285,16 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                     offset: pile[i].jitter,
                     child: Transform.rotate(
                       angle: pile[i].angle,
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 200),
-                        transitionBuilder: (child, anim) => ScaleTransition(
-                          scale: CurvedAnimation(
-                            parent: anim,
-                            curve: Curves.easeOutBack,
-                          ),
-                          child: child,
-                        ),
-                        child: _buildCenterPlayedCardFace(
-                          pile[i].card,
-                          cardW,
-                          cardH,
-                          key: ValueKey('pile_${pile[i].seq}'),
-                          isTop: i == pile.length - 1,
-                          highlightBorder: (i == pile.length - 1 &&
-                                  pile[i].playedBy != null)
-                              ? _seats[pile[i].playedBy!].color
-                              : null,
-                        ),
+                      child: _buildCenterPlayedCardFace(
+                        pile[i].card,
+                        cardW,
+                        cardH,
+                        key: ValueKey('pile_${pile[i].seq}'),
+                        isTop: i == pile.length - 1,
+                        highlightBorder: (i == pile.length - 1 &&
+                                pile[i].playedBy != null)
+                            ? _seats[pile[i].playedBy!].color
+                            : null,
                       ),
                     ),
                   ),
@@ -2609,16 +2689,78 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     );
   }
 
+  /// Silky flying card overlay gliding from the active player's hand/corner
+  /// straight into the center discard stack with smooth scale & rotation.
+  Widget _buildFlyingCardOverlay(double boardSize) {
+    final fc = _flyingCard;
+    if (fc == null) return const SizedBox.shrink();
+
+    final cardW = boardSize * 0.162;
+    final cardH = boardSize * 0.232;
+
+    // Origin offset relative to board center based on who played the card
+    final Offset startOffset;
+    final double startAngle;
+    if (fc.playedBy == _mySeat) {
+      startOffset = Offset(0, boardSize * 0.56);
+      startAngle = 0.0;
+    } else if (fc.playedBy == _leftSeat) {
+      startOffset = Offset(-boardSize * 0.42, -boardSize * 0.42);
+      startAngle = -0.35;
+    } else if (fc.playedBy == _partnerSeat) {
+      startOffset = Offset(boardSize * 0.42, -boardSize * 0.42);
+      startAngle = 0.35;
+    } else {
+      startOffset = Offset(boardSize * 0.42, boardSize * 0.42);
+      startAngle = 0.28;
+    }
+
+    return AnimatedBuilder(
+      animation: _cardFlightController,
+      builder: (context, child) {
+        final rawT = _cardFlightController.value;
+        final t = Curves.easeOutCubic.transform(rawT);
+        final pos = Offset.lerp(startOffset, fc.targetJitter, t)!;
+        // Slight arc lift mid-flight
+        final arcLift = math.sin(rawT * math.pi) * 18.0;
+        final angle = ui.lerpDouble(startAngle, fc.targetAngle, t)!;
+        final scale = fc.playedBy == _mySeat
+            ? ui.lerpDouble(1.16, 1.0, t)!
+            : ui.lerpDouble(0.55, 1.0, t)!;
+
+        return Transform.translate(
+          offset: Offset(pos.dx, pos.dy - arcLift),
+          child: Transform.rotate(
+            angle: angle,
+            child: Transform.scale(
+              scale: scale,
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: _buildCenterPlayedCardFace(
+        fc.card,
+        cardW,
+        cardH,
+        isTop: true,
+        highlightBorder: _seats[fc.playedBy].color,
+      ),
+    );
+  }
+
   /// Centered crisp white Jackaroo cards floating directly on the emerald felt
-  /// (matching the reference video's clean, bold, high-contrast hand layout).
+  /// with silky `AnimatedPositioned` sliding when cards enter, lift, or leave.
   Widget _buildHumanHandArea() {
-    final hand = _myHand;
+    final hand = _hiddenHandCardId == null
+        ? _myHand
+        : _myHand.where((c) => c.id != _hiddenHandCardId).toList();
     final playableCardIds = {for (final m in _allHumanLegalMoves) m.card.id};
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
       child: SizedBox(
-        height: 112,
+        height: 118,
         child: hand.isEmpty
             ? Center(
                 child: Text(
@@ -2635,24 +2777,47 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                   final count = hand.length;
                   final cardW = ((c.maxWidth - 20) / math.max(count, 4))
                       .clamp(56.0, 74.0);
-                  final cardH = (cardW * 1.44).clamp(84.0, 106.0);
-                  return Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (int i = 0; i < count; i++)
-                          _buildPlayingCard(
-                            card: hand[i],
-                            width: cardW,
-                            height: cardH,
-                            isPlayable: _isHumanTurn &&
-                                playableCardIds.contains(hand[i].id),
-                            isSelected: _selectedCard?.id == hand[i].id,
-                            isBurnOnly: _humanMustBurnOnly,
+                  final cardH = (cardW * 1.44).clamp(84.0, 104.0);
+                  const gap = 4.0;
+                  final totalW = count * cardW + math.max(0, count - 1) * gap;
+                  final startX = (c.maxWidth - totalW) / 2.0;
+
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (int i = 0; i < count; i++)
+                        AnimatedPositioned(
+                          key: ValueKey('hand_${hand[i].id}'),
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          left: startX + i * (cardW + gap),
+                          top: _selectedCard?.id == hand[i].id ? 0.0 : 14.0,
+                          width: cardW,
+                          height: cardH,
+                          child: TweenAnimationBuilder<double>(
+                            key: ValueKey('deal_${hand[i].id}'),
+                            tween: Tween(begin: 0.0, end: 1.0),
+                            duration: Duration(milliseconds: 220 + i * 45),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, v, child) => Opacity(
+                              opacity: v,
+                              child: Transform.translate(
+                                offset: Offset(0, (1.0 - v) * 26.0),
+                                child: child,
+                              ),
+                            ),
+                            child: _buildPlayingCard(
+                              card: hand[i],
+                              width: cardW,
+                              height: cardH,
+                              isPlayable: _isHumanTurn &&
+                                  playableCardIds.contains(hand[i].id),
+                              isSelected: _selectedCard?.id == hand[i].id,
+                              isBurnOnly: _humanMustBurnOnly,
+                            ),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   );
                 },
               ),
@@ -2679,11 +2844,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       onTap: isPlayable ? () => _onSelectCard(card) : null,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutBack,
+        curve: Curves.easeOutCubic,
         width: width,
         height: height,
-        margin: const EdgeInsets.symmetric(horizontal: 2.0),
-        transform: Matrix4.translationValues(0, isSelected ? -14 : 0, 0),
         decoration: BoxDecoration(
           color: isPlayable
               ? const Color(0xFFFCFCFD)
@@ -2700,9 +2863,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                           ? const Color(0xFFEF4444)
                           : const Color(0xFFFACC15))
                       .withValues(alpha: 0.55)
-                  : Colors.black.withValues(alpha: 0.36),
-              blurRadius: isSelected ? 14 : 6,
-              offset: Offset(0, isSelected ? 6 : 3),
+                  : Colors.black.withValues(alpha: 0.34),
+              blurRadius: isSelected ? 12 : 5,
+              offset: Offset(0, isSelected ? 5 : 3),
             ),
           ],
         ),

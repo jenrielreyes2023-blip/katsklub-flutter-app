@@ -43,7 +43,7 @@ class JackarooRipple {
   final double delay;
 }
 
-/// Smooth 120fps marble motion along track/home waypoints or curved swap arcs.
+/// Smooth 60–120fps marble motion along track/home waypoints or curved swap arcs.
 class MarbleMotionAnim {
   const MarbleMotionAnim({
     required this.marbleId,
@@ -65,8 +65,8 @@ class MarbleMotionAnim {
   final double swapCurveSign;
   final Color? trailColor;
 
-  /// Evaluates smooth ground `(x, y)` + vertical lift height + squash-stretch + roll angle
-  /// at normalized animation time [t] in `0..1`.
+  /// Evaluates silky ground `(x, y)` + vertical hop height + squash/stretch + roll angle
+  /// at normalized animation time [rawT] in `0..1`.
   ({Offset ground, double lift, double scaleX, double scaleY, double rollAngle})
       sample(double rawT) {
     final t = rawT.clamp(0.0, 1.0);
@@ -89,7 +89,7 @@ class MarbleMotionAnim {
       );
     }
 
-    // Special curved quadratic Bezier arc for Jack Swap (marbles pass cleanly around each other)
+    // Smooth curved quadratic Bezier arc for Jack Swap (marbles pass cleanly around each other)
     if (isSwapArc && waypoints.length == 2) {
       final p0 = waypoints.first;
       final p1 = waypoints.last;
@@ -106,7 +106,7 @@ class MarbleMotionAnim {
         inv * inv * p0.dx + 2 * inv * eased * ctrl.dx + eased * eased * p1.dx,
         inv * inv * p0.dy + 2 * inv * eased * ctrl.dy + eased * eased * p1.dy,
       );
-      final lift = math.sin(eased * math.pi) * 16.0;
+      final lift = math.sin(eased * math.pi) * 18.0;
       final pop = 1.0 + math.sin(eased * math.pi) * 0.16;
       return (
         ground: ground,
@@ -117,13 +117,13 @@ class MarbleMotionAnim {
       );
     }
 
-    // Reserve the final 13% of the timeline for a gentle elastic settle into the carved wooden hole
-    const movePhaseEnd = 0.87;
+    // Reserve the final 10% for a gentle elastic settle into the carved wooden hole
+    const movePhaseEnd = 0.90;
     if (t >= movePhaseEnd) {
       final settleT = ((t - movePhaseEnd) / (1.0 - movePhaseEnd)).clamp(0.0, 1.0);
-      final wave = math.sin(settleT * math.pi * 1.45) * (1.0 - settleT);
-      final sx = 1.0 + wave * 0.11;
-      final sy = 1.0 - wave * 0.09;
+      final wave = math.sin(settleT * math.pi * 1.2) * (1.0 - settleT);
+      final sx = 1.0 + wave * 0.09;
+      final sy = 1.0 - wave * 0.08;
       return (
         ground: waypoints.last,
         lift: 0.0,
@@ -133,39 +133,39 @@ class MarbleMotionAnim {
       );
     }
 
-    // Smooth global acceleration & deceleration across the entire journey
     final moveT = (t / movePhaseEnd).clamp(0.0, 1.0);
     final segments = waypoints.length - 1;
-    final isShortHop = segments <= 4;
-    final easedGlobal = isShortHop
-        ? Curves.easeInOutQuad.transform(moveT)
-        : Curves.easeInOutCubic.transform(moveT);
+
+    // Gentle global pace curve (almost linear in the middle so every step knock
+    // lands evenly and predictably without erratic speeding up / slowing down!)
+    final easedGlobal = segments == 1
+        ? Curves.easeOutCubic.transform(moveT)
+        : (0.18 * Curves.easeInOutSine.transform(moveT) + 0.82 * moveT);
+
     final scaled = easedGlobal * segments;
     final segIdx = scaled.floor().clamp(0, segments - 1);
-    final localT = (scaled - segIdx).clamp(0.0, 1.0);
+    final rawLocalT = (scaled - segIdx).clamp(0.0, 1.0);
+    // Subtle per-hop easing gives each hole-to-hole jump a tactile crisp snap
+    final localT = segments == 1
+        ? rawLocalT
+        : Curves.easeInOutSine.transform(rawLocalT);
 
-    // Smooth Catmull-Rom spline interpolation so 90° board corners & Home turns curve silkily!
-    final ground = _catmullRom(waypoints, segIdx, localT);
+    // Direct linear segment interpolation between adjacent holes avoids spline corner wobble
+    final ground = Offset.lerp(waypoints[segIdx], waypoints[segIdx + 1], localT)!;
 
-    // Short moves (1–4 steps / deploy): graceful tactile hop arcs into each hole
-    // Long moves (5–13 steps): silky continuous rolling glide along the wooden groove!
-    double lift;
-    double stretch;
+    // Crisp parabolic hop height per step (tall arc on deploy/1-step, rhythmic hops on multi-step)
+    final hopSin = math.sin(rawLocalT * math.pi);
+    final double lift;
+    final double stretch;
     if (segments == 1) {
-      // Single-step move or Base Deploy: lush smooth parabola
-      lift = math.pow(math.sin(localT * math.pi), 0.88).toDouble() * 17.0;
-      stretch = 1.0 + math.sin(localT * math.pi) * 0.11;
-    } else if (isShortHop) {
-      // 2–4 step smooth rhythmic hops
-      final hopWave = math.pow(math.sin(localT * math.pi), 0.90).toDouble();
-      lift = hopWave * 9.5;
-      stretch = 1.0 + hopWave * 0.065;
+      lift = hopSin * 18.0;
+      stretch = 1.0 + hopSin * 0.12;
+    } else if (segments <= 5) {
+      lift = hopSin * 10.5;
+      stretch = 1.0 + hopSin * 0.075;
     } else {
-      // 5–13 step buttery continuous marble glide along the carved wood rail
-      final glideArch = math.sin(easedGlobal * math.pi);
-      final subtleGrooveRipple = math.sin(localT * math.pi) * 2.2;
-      lift = glideArch * (isKingKill ? 9.5 : 5.2) + subtleGrooveRipple;
-      stretch = 1.0 + glideArch * 0.06;
+      lift = hopSin * (isKingKill ? 9.5 : 7.5);
+      stretch = 1.0 + hopSin * 0.06;
     }
 
     return (
@@ -175,30 +175,6 @@ class MarbleMotionAnim {
       scaleY: stretch,
       rollAngle: scaled * 1.55,
     );
-  }
-
-  static Offset _catmullRom(List<Offset> pts, int segIdx, double t) {
-    if (pts.length <= 2) {
-      return Offset.lerp(pts.first, pts.last, t)!;
-    }
-    final p0 = pts[(segIdx - 1).clamp(0, pts.length - 1)];
-    final p1 = pts[segIdx];
-    final p2 = pts[(segIdx + 1).clamp(0, pts.length - 1)];
-    final p3 = pts[(segIdx + 2).clamp(0, pts.length - 1)];
-    final t2 = t * t;
-    final t3 = t2 * t;
-    // Centripetal-like soft Catmull-Rom (tension = 0.5) for ultra-clean corner rounding without overshoot
-    final x = 0.5 *
-        ((2 * p1.dx) +
-            (-p0.dx + p2.dx) * t +
-            (2 * p0.dx - 5 * p1.dx + 4 * p2.dx - p3.dx) * t2 +
-            (-p0.dx + 3 * p1.dx - 3 * p2.dx + p3.dx) * t3);
-    final y = 0.5 *
-        ((2 * p1.dy) +
-            (-p0.dy + p2.dy) * t +
-            (2 * p0.dy - 5 * p1.dy + 4 * p2.dy - p3.dy) * t2 +
-            (-p0.dy + 3 * p1.dy - 3 * p2.dy + p3.dy) * t3);
-    return Offset(x, y);
   }
 }
 
@@ -232,7 +208,6 @@ class KnockbackMarbleAnim {
     final local = ((rawT - startDelay) / (1.0 - startDelay)).clamp(0.0, 1.0);
     final eased = Curves.easeOutCubic.transform(local);
     final ground = Offset.lerp(from, to, eased)!;
-    // Dramatic high flying knockback arc!
     final lift = math.sin(local * math.pi) * 44.0;
     final scale = 1.0 + math.sin(local * math.pi) * 0.25;
     return (
@@ -269,56 +244,44 @@ class JackarooVfxState {
   }
 }
 
-/// High-frame-rate (60–120fps) Jackaroo wooden board & crystal marble renderer.
-class JackarooBoardPainter extends CustomPainter {
-  JackarooBoardPainter({
-    required Listenable repaint,
-    required this.vfx,
-    required this.marbles,
+/// STATIC layer of the scalloped wooden Jackaroo board (wood grain, gold bevel,
+/// emerald inlay, 4 gems, carved grooves, 76 track holes, 16 home holes, 16 kennel holes).
+///
+/// Painted ONCE and raster-cached inside its own `RepaintBoundary`, so marble
+/// animations run at locked 60–120fps without ever re-rasterizing the wooden board!
+class JackarooStaticBoardPainter extends CustomPainter {
+  const JackarooStaticBoardPainter({
     required this.seats,
-    required this.currentPlayer,
-    this.perspectiveSeat = 0,
-    this.selectableMarbleIds = const {},
-    this.selectedMarbleId,
-    this.previewTrackIndices = const {},
-    this.previewHomeTargets = const [],
-  }) : super(repaint: repaint);
+    required this.perspectiveSeat,
+    this.woodBoardImage,
+  });
 
-  final JackarooVfxState vfx;
-  final List<JackarooMarble> marbles;
   final List<JackarooSeatProfile> seats;
-  final int currentPlayer;
   final int perspectiveSeat;
-  final Set<int> selectableMarbleIds;
-  final int? selectedMarbleId;
-  final Set<int> previewTrackIndices;
-  final List<({int owner, int homeIndex})> previewHomeTargets;
+  final ui.Image? woodBoardImage;
 
   @override
   void paint(Canvas canvas, Size size) {
     final s = math.min(size.width, size.height);
     final holeR = JackarooBoardLayout.holeRadius(s);
-    final marbleR = JackarooBoardLayout.marbleRadius(s);
 
     _drawWoodenBoard(canvas, s);
     _drawTrackGrooves(canvas, s);
-    _drawKennelPockets(canvas, s, holeR);
+    _drawKennelHoles(canvas, s, holeR);
     _drawHomeLanes(canvas, s, holeR);
     _drawTrackHoles(canvas, s, holeR);
-    _drawDestinationPreviews(canvas, s, holeR);
-    _drawRipples(canvas);
-    _drawMotionTrails(canvas, marbleR);
-    _drawMarbles(canvas, s, marbleR);
-    _drawParticles(canvas);
   }
 
   void _drawWoodenBoard(Canvas canvas, double s) {
     final outerRect = Rect.fromLTWH(0, 0, s, s);
-    final outerPath = JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.008);
-    final midEmeraldPath = JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.020);
-    final innerWoodPath = JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.030);
+    final outerPath =
+        JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.008);
+    final midEmeraldPath =
+        JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.020);
+    final innerWoodPath =
+        JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.030);
 
-    // 1. Soft drop shadow onto the emerald felt table
+    // 1. Soft drop shadow onto the emerald felt table (cached once in RepaintBoundary!)
     canvas.save();
     canvas.translate(0, s * 0.012);
     canvas.drawPath(
@@ -358,7 +321,7 @@ class JackarooBoardPainter extends CustomPainter {
     );
 
     // 4. Warm polished honey-oak / walnut wooden tabletop clipped to scalloped inner contour
-    final woodImg = vfx.woodBoardImage;
+    final woodImg = woodBoardImage;
     canvas.save();
     canvas.clipPath(innerWoodPath);
     if (woodImg != null) {
@@ -369,7 +332,6 @@ class JackarooBoardPainter extends CustomPainter {
         fit: BoxFit.cover,
         filterQuality: FilterQuality.medium,
       );
-      // Light warm honey tint so dark carved holes & vivid marbles pop cleanly
       canvas.drawRect(
         outerRect,
         Paint()..color = const Color(0xFFE7C28D).withValues(alpha: 0.24),
@@ -398,14 +360,15 @@ class JackarooBoardPainter extends CustomPainter {
       );
       final grainPaint = Paint()
         ..color = const Color(0xFF6B3E17).withValues(alpha: 0.08)
-        ..strokeWidth = 1.1;
+        ..strokeWidth = 1.1
+        ..style = PaintingStyle.stroke;
       for (int i = 1; i < 28; i++) {
         final y = (s / 28) * i;
         final wave = math.sin(i * 0.7) * 5.0;
         final p = Path()
           ..moveTo(0, y)
           ..quadraticBezierTo(s * 0.5, y + wave, s, y - wave * 0.5);
-        canvas.drawPath(p, grainPaint..style = PaintingStyle.stroke);
+        canvas.drawPath(p, grainPaint);
       }
     }
     canvas.restore();
@@ -473,7 +436,6 @@ class JackarooBoardPainter extends CustomPainter {
   }
 
   void _drawTrackGrooves(Canvas canvas, double s) {
-    // Subtle carved wooden guide line connecting the 76 track holes
     final path = Path();
     for (int i = 0; i < JackarooEngine.trackLength; i++) {
       final pt =
@@ -496,32 +458,11 @@ class JackarooBoardPainter extends CustomPainter {
     );
   }
 
-  void _drawKennelPockets(Canvas canvas, double s, double holeR) {
-    final pulse = 0.5 + 0.5 * math.sin(vfx.pulsePhase * 2 * math.pi);
+  void _drawKennelHoles(Canvas canvas, double s, double holeR) {
     for (int p = 0; p < JackarooEngine.playerCount; p++) {
-      final pts = List.generate(
-        JackarooEngine.marblesPerPlayer,
-        (slot) => JackarooBoardLayout.kennelPoint(p, slot, s,
-            perspectiveSeat: perspectiveSeat),
-      );
-      final center = Offset(
-        pts.map((e) => e.dx).reduce((a, b) => a + b) / pts.length,
-        pts.map((e) => e.dy).reduce((a, b) => a + b) / pts.length,
-      );
-
-      final isActive = p == currentPlayer;
-      if (isActive) {
-        canvas.drawCircle(
-          center,
-          s * 0.082,
-          Paint()
-            ..color = seats[p].color.withValues(alpha: 0.12 + 0.12 * pulse)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-        );
-      }
-
-      // Clean carved diamond-cluster kennel holes directly on the wood (matching Yalla Jackaroo)
-      for (final pt in pts) {
+      for (int slot = 0; slot < JackarooEngine.marblesPerPlayer; slot++) {
+        final pt = JackarooBoardLayout.kennelPoint(p, slot, s,
+            perspectiveSeat: perspectiveSeat);
         _drawHole(
           canvas,
           pt,
@@ -553,7 +494,13 @@ class JackarooBoardPainter extends CustomPainter {
       for (int h = 0; h < JackarooEngine.homeLength; h++) {
         final pt = JackarooBoardLayout.homePoint(p, h, s,
             perspectiveSeat: perspectiveSeat);
-        _drawHole(canvas, pt, holeR * 1.12, accentRing: seats[p].color, isHome: true);
+        _drawHole(
+          canvas,
+          pt,
+          holeR * 1.12,
+          accentRing: seats[p].color,
+          isHome: true,
+        );
       }
     }
   }
@@ -592,7 +539,6 @@ class JackarooBoardPainter extends CustomPainter {
     bool isKennel = false,
   }) {
     if (isBaseStart && accentRing != null) {
-      // Iconic colored rounded-square start cell frame (matching reference video!)
       final sq = RRect.fromRectAndRadius(
         Rect.fromCircle(center: center, radius: radius * 1.24),
         Radius.circular(radius * 0.42),
@@ -641,6 +587,54 @@ class JackarooBoardPainter extends CustomPainter {
     }
   }
 
+  @override
+  bool shouldRepaint(covariant JackarooStaticBoardPainter oldDelegate) {
+    return oldDelegate.woodBoardImage != woodBoardImage ||
+        oldDelegate.perspectiveSeat != perspectiveSeat ||
+        oldDelegate.seats != seats;
+  }
+}
+
+/// Ultra-lightweight 60–120fps DYNAMIC overlay painter (ONLY marbles, glows,
+/// destination previews, trails, ripples, and particles — ZERO `MaskFilter.blur`
+/// passes per frame and ZERO static board redraw!).
+class JackarooBoardPainter extends CustomPainter {
+  JackarooBoardPainter({
+    required Listenable repaint,
+    required this.vfx,
+    required this.marbles,
+    required this.seats,
+    required this.currentPlayer,
+    this.perspectiveSeat = 0,
+    this.selectableMarbleIds = const {},
+    this.selectedMarbleId,
+    this.previewTrackIndices = const {},
+    this.previewHomeTargets = const [],
+  }) : super(repaint: repaint);
+
+  final JackarooVfxState vfx;
+  final List<JackarooMarble> marbles;
+  final List<JackarooSeatProfile> seats;
+  final int currentPlayer;
+  final int perspectiveSeat;
+  final Set<int> selectableMarbleIds;
+  final int? selectedMarbleId;
+  final Set<int> previewTrackIndices;
+  final List<({int owner, int homeIndex})> previewHomeTargets;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = math.min(size.width, size.height);
+    final holeR = JackarooBoardLayout.holeRadius(s);
+    final marbleR = JackarooBoardLayout.marbleRadius(s);
+
+    _drawDestinationPreviews(canvas, s, holeR);
+    _drawRipples(canvas);
+    _drawMotionTrails(canvas, marbleR);
+    _drawMarbles(canvas, s, marbleR);
+    _drawParticles(canvas);
+  }
+
   void _drawDestinationPreviews(Canvas canvas, double s, double holeR) {
     if (previewTrackIndices.isEmpty && previewHomeTargets.isEmpty) return;
     final pulse = 0.5 + 0.5 * math.sin(vfx.pulsePhase * 2 * math.pi);
@@ -650,7 +644,8 @@ class JackarooBoardPainter extends CustomPainter {
         pt,
         holeR * (1.55 + 0.42 * pulse),
         Paint()
-          ..color = const Color(0xFF38BDF8).withValues(alpha: 0.28 + 0.22 * pulse),
+          ..color =
+              const Color(0xFF38BDF8).withValues(alpha: 0.28 + 0.22 * pulse),
       );
       canvas.drawCircle(
         pt,
@@ -668,8 +663,8 @@ class JackarooBoardPainter extends CustomPainter {
     }
 
     for (final t in previewTrackIndices) {
-      drawTarget(
-          JackarooBoardLayout.trackPoint(t, s, perspectiveSeat: perspectiveSeat));
+      drawTarget(JackarooBoardLayout.trackPoint(t, s,
+          perspectiveSeat: perspectiveSeat));
     }
     for (final h in previewHomeTargets) {
       drawTarget(JackarooBoardLayout.homePoint(h.owner, h.homeIndex, s,
@@ -683,7 +678,8 @@ class JackarooBoardPainter extends CustomPainter {
     }
     for (final r in vfx.ripples) {
       if (vfx.vfxProgress < r.delay) continue;
-      final t = ((vfx.vfxProgress - r.delay) / (1.0 - r.delay)).clamp(0.0, 1.0);
+      final t =
+          ((vfx.vfxProgress - r.delay) / (1.0 - r.delay)).clamp(0.0, 1.0);
       final eased = Curves.easeOutCubic.transform(t);
       final radius = r.maxRadius * (0.25 + 0.75 * eased);
       final alpha = (1.0 - t).clamp(0.0, 1.0);
@@ -707,16 +703,18 @@ class JackarooBoardPainter extends CustomPainter {
       final trailColor = m.trailColor ??
           (m.isKingKill
               ? const Color(0xFFFF6B2C)
-              : (m.isSwapArc ? const Color(0xFFC084FC) : seats[m.owner].accentColor));
-      const trailSamples = 7;
+              : (m.isSwapArc
+                  ? const Color(0xFFFACC15)
+                  : const Color(0xFFFDE047)));
+      const trailSamples = 8;
       for (int i = 1; i <= trailSamples; i++) {
-        final backT = (t - i * 0.032).clamp(0.0, 1.0);
+        final backT = (t - i * 0.026).clamp(0.0, 1.0);
         final sample = m.sample(backT);
-        final fade = (1.0 - i / (trailSamples + 1)) * 0.48;
+        final fade = (1.0 - i / (trailSamples + 1)) * 0.55;
         final pos = Offset(sample.ground.dx, sample.ground.dy - sample.lift);
         canvas.drawCircle(
           pos,
-          marbleR * (0.78 - i * 0.08),
+          marbleR * (0.85 - i * 0.08),
           Paint()..color = trailColor.withValues(alpha: fade),
         );
       }
@@ -741,14 +739,12 @@ class JackarooBoardPainter extends CustomPainter {
       if (isSelected) {
         canvas.drawCircle(
           pos,
-          marbleR * 1.62,
-          Paint()
-            ..color = Colors.white.withValues(alpha: 0.34)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          marbleR * 1.68,
+          Paint()..color = Colors.white.withValues(alpha: 0.28),
         );
         canvas.drawCircle(
           pos,
-          marbleR * 1.46,
+          marbleR * 1.44,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.6
@@ -757,11 +753,12 @@ class JackarooBoardPainter extends CustomPainter {
       } else if (isSelectable) {
         canvas.drawCircle(
           pos,
-          marbleR * (1.30 + 0.30 * pulse),
+          marbleR * (1.28 + 0.28 * pulse),
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.3
-            ..color = const Color(0xFFFDE047).withValues(alpha: 0.65 + 0.35 * pulse),
+            ..strokeWidth = 2.4
+            ..color =
+                const Color(0xFFFDE047).withValues(alpha: 0.65 + 0.35 * pulse),
         );
       }
 
@@ -778,7 +775,7 @@ class JackarooBoardPainter extends CustomPainter {
       );
     }
 
-    // 2. Actively moving marbles (120fps smooth rolling glide + squash/stretch)
+    // 2. Actively moving marbles (silky 60–120fps hop & glide + squash/stretch)
     for (final anim in vfx.motions) {
       final st = anim.sample(vfx.motionProgress);
       _drawCrystalMarble(
@@ -793,11 +790,11 @@ class JackarooBoardPainter extends CustomPainter {
         isProtected: anim.isProtectedAtEnd && vfx.motionProgress > 0.84,
         glowColor: anim.isKingKill
             ? const Color(0xFFFF6B2C)
-            : (anim.isSwapArc ? const Color(0xFFC084FC) : null),
+            : (anim.isSwapArc ? const Color(0xFFFACC15) : null),
       );
     }
 
-    // 3. Captured marbles flying back to Kennel in parabolic knock-back arcs!
+    // 3. Captured marbles flying back to Kennel in parabolic knock-back arcs
     for (final kb in vfx.knockbacks) {
       final st = kb.sample(vfx.knockbackProgress);
       _drawCrystalMarble(
@@ -815,8 +812,8 @@ class JackarooBoardPainter extends CustomPainter {
     }
   }
 
-  /// Draws a realistic 3D crystal glass marble with dynamic ground shadow,
-  /// subsurface caustic glow, rolling specular highlight, and base-shield ring.
+  /// Draws a crisp 3D crystal glass marble with GPU-friendly radial-gradient
+  /// contact shadow (ZERO `MaskFilter.blur` overhead!).
   void _drawCrystalMarble(
     Canvas canvas, {
     required Offset groundCenter,
@@ -831,57 +828,67 @@ class JackarooBoardPainter extends CustomPainter {
   }) {
     final center = Offset(groundCenter.dx, groundCenter.dy - lift);
 
-    // 1. Dynamic contact shadow on the wooden board (softens & shrinks as marble lifts!)
-    final shadowScale = (1.0 - lift * 0.009).clamp(0.55, 1.05);
+    // 1. Fast soft contact shadow on the wooden board (radial gradient, no GPU blur!)
+    final shadowScale = (1.0 - lift * 0.008).clamp(0.55, 1.05);
     final shadowAlpha = (0.48 - lift * 0.0065).clamp(0.14, 0.48);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(
-          groundCenter.dx + 1.4 + lift * 0.14,
-          groundCenter.dy + 2.4 + lift * 0.18,
-        ),
-        width: r * 2.05 * shadowScale,
-        height: r * 1.72 * shadowScale,
-      ),
+    final shadowCenter = Offset(
+      groundCenter.dx + 1.4 + lift * 0.14,
+      groundCenter.dy + 2.3 + lift * 0.16,
+    );
+    final shadowR = r * 1.25 * shadowScale;
+    canvas.drawCircle(
+      shadowCenter,
+      shadowR,
       Paint()
-        ..color = Colors.black.withValues(alpha: shadowAlpha)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 1.8 + lift * 0.12),
+        ..shader = RadialGradient(
+          colors: [
+            Colors.black.withValues(alpha: shadowAlpha),
+            Colors.black.withValues(alpha: shadowAlpha * 0.45),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Rect.fromCircle(center: shadowCenter, radius: shadowR)),
     );
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.scale(scaleX, scaleY);
 
-    // Optional action aura (King kill fire / Jack swap violet)
+    // Optional action aura (soft radial glow, no GPU blur!)
     if (glowColor != null) {
       canvas.drawCircle(
         Offset.zero,
-        r * 1.38,
+        r * 1.55,
         Paint()
-          ..color = glowColor.withValues(alpha: 0.40)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+          ..shader = RadialGradient(
+            colors: [
+              glowColor.withValues(alpha: 0.55),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromCircle(center: Offset.zero, radius: r * 1.55)),
       );
     }
 
-    // 2. Deep translucent crystal sphere body
+    // 2. Deep glossy 3D glass sphere body
     final spherePaint = Paint()
       ..shader = RadialGradient(
         center: const Alignment(-0.34, -0.38),
         radius: 0.96,
         colors: [
-          Color.lerp(seat.color, Colors.white, 0.62)!,
+          Color.lerp(seat.color, Colors.white, 0.65)!,
           seat.color,
-          Color.lerp(seat.color, Colors.black, 0.48)!,
+          Color.lerp(seat.color, Colors.black, 0.46)!,
         ],
         stops: const [0.0, 0.48, 1.0],
       ).createShader(Rect.fromCircle(center: Offset.zero, radius: r));
     canvas.drawCircle(Offset.zero, r, spherePaint);
 
-    // 3. Internal glass swirl / caustic glow (rotates slightly as marble rolls!)
+    // 3. Internal glass caustic swirl (rotates gently as marble hops/rolls)
     final swirlX = math.cos(rollAngle) * r * 0.22;
     final swirlY = math.sin(rollAngle) * r * 0.22;
+    final swirlCenter = Offset(r * 0.20 + swirlX * 0.35, r * 0.26 + swirlY * 0.35);
     canvas.drawCircle(
-      Offset(r * 0.20 + swirlX * 0.35, r * 0.26 + swirlY * 0.35),
+      swirlCenter,
       r * 0.44,
       Paint()
         ..shader = RadialGradient(
@@ -890,15 +897,10 @@ class JackarooBoardPainter extends CustomPainter {
                 .withValues(alpha: 0.62),
             Colors.transparent,
           ],
-        ).createShader(
-          Rect.fromCircle(
-            center: Offset(r * 0.20 + swirlX * 0.35, r * 0.26 + swirlY * 0.35),
-            radius: r * 0.44,
-          ),
-        ),
+        ).createShader(Rect.fromCircle(center: swirlCenter, radius: r * 0.44)),
     );
 
-    // 4. Primary glossy studio specular reflection (top-left)
+    // 4. Glossy studio specular highlight (top-left)
     canvas.save();
     canvas.rotate(-0.45);
     canvas.drawOval(
@@ -907,24 +909,22 @@ class JackarooBoardPainter extends CustomPainter {
         width: r * 0.60,
         height: r * 0.30,
       ),
-      Paint()..color = Colors.white.withValues(alpha: 0.78),
+      Paint()..color = Colors.white.withValues(alpha: 0.80),
     );
     canvas.restore();
 
-    // Secondary crisp pinpoint glint
     canvas.drawCircle(
       Offset(-r * 0.40, -r * 0.08),
       r * 0.11,
-      Paint()..color = Colors.white.withValues(alpha: 0.55),
+      Paint()..color = Colors.white.withValues(alpha: 0.58),
     );
 
-    // Subtle glass rim edge
     canvas.drawCircle(
       Offset.zero,
       r,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.15
+        ..strokeWidth = 1.1
         ..color = Colors.white.withValues(alpha: 0.44),
     );
 
@@ -932,7 +932,7 @@ class JackarooBoardPainter extends CustomPainter {
     if (isProtected) {
       canvas.drawCircle(
         Offset.zero,
-        r * 1.22,
+        r * 1.24,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.2
@@ -959,7 +959,6 @@ class JackarooBoardPainter extends CustomPainter {
       final paint = Paint()..color = p.color.withValues(alpha: alpha);
 
       if (p.isStar) {
-        // 4-point crisp sparkle diamond
         final path = Path()
           ..moveTo(pos.dx, pos.dy - rad * 1.7)
           ..lineTo(pos.dx + rad * 0.55, pos.dy - rad * 0.55)
@@ -978,12 +977,13 @@ class JackarooBoardPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant JackarooBoardPainter oldDelegate) =>
-      oldDelegate.marbles != marbles ||
-      oldDelegate.currentPlayer != currentPlayer ||
-      oldDelegate.perspectiveSeat != perspectiveSeat ||
-      oldDelegate.selectedMarbleId != selectedMarbleId ||
-      oldDelegate.selectableMarbleIds != selectableMarbleIds ||
-      oldDelegate.previewTrackIndices != previewTrackIndices ||
-      oldDelegate.previewHomeTargets != previewHomeTargets;
+  bool shouldRepaint(covariant JackarooBoardPainter oldDelegate) {
+    return oldDelegate.marbles != marbles ||
+        oldDelegate.currentPlayer != currentPlayer ||
+        oldDelegate.perspectiveSeat != perspectiveSeat ||
+        oldDelegate.selectedMarbleId != selectedMarbleId ||
+        oldDelegate.selectableMarbleIds != selectableMarbleIds ||
+        oldDelegate.previewTrackIndices != previewTrackIndices ||
+        oldDelegate.previewHomeTargets != previewHomeTargets;
+  }
 }
