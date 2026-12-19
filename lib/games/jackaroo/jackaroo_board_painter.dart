@@ -682,9 +682,10 @@ class JackarooStaticBoardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant JackarooStaticBoardPainter oldDelegate) {
+    // Seat colors are constant per seatIndex; avoid re-rasterizing the entire
+    // 108-hole scalloped wooden board on every remote move when `_seats` is rebuilt!
     return oldDelegate.woodBoardImage != woodBoardImage ||
-        oldDelegate.perspectiveSeat != perspectiveSeat ||
-        oldDelegate.seats != seats;
+        oldDelegate.perspectiveSeat != perspectiveSeat;
   }
 }
 

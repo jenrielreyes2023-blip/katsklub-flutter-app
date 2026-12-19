@@ -76,7 +76,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   final Map<int, String> _activeEmotes = {};
   final Map<int, Timer> _emoteTimers = {};
   Timer? _countdownTicker;
-  int _remainingTurnSeconds = 0;
+  final ValueNotifier<int> _remainingTurnSecondsNotifier = ValueNotifier<int>(0);
+  final List<Map<String, dynamic>> _remoteMoveQueue = [];
+  bool _drainingRemoteQueue = false;
 
   JackarooAiDifficulty _difficulty = JackarooAiDifficulty.smart;
   bool _sfxMuted = false;
@@ -331,8 +333,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           : ((deadline - DateTime.now().millisecondsSinceEpoch) / 1000)
               .ceil()
               .clamp(0, 30);
-      if (nextSec != _remainingTurnSeconds) {
-        setState(() => _remainingTurnSeconds = nextSec);
+      if (nextSec != _remainingTurnSecondsNotifier.value) {
+        // ValueNotifier updates ONLY the tiny countdown badge — zero full-screen rebuilds!
+        _remainingTurnSecondsNotifier.value = nextSec;
       }
     });
   }
@@ -363,42 +366,64 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     }
   }
 
-  Future<void> _onRemoteMoveApplied(dynamic raw) async {
+  void _onRemoteMoveApplied(dynamic raw) {
     if (!mounted || raw is! Map) return;
-    final data = Map<String, dynamic>.from(raw);
-    if (data['table'] is Map) {
-      final t = JackarooTableSummary.fromJson(
-        Map<String, dynamic>.from(data['table'] as Map),
-      );
-      if (_mpTable != null && t.tableId != _mpTable!.tableId) return;
-      _mpTable = t;
-      _seats = buildSeatProfilesFromRemote(t, widget.user.id);
+    _remoteMoveQueue.add(Map<String, dynamic>.from(raw));
+    if (!_drainingRemoteQueue) {
+      unawaited(_drainRemoteMoveQueue());
     }
-    if (data['state'] is! Map || data['move'] is! Map) return;
+  }
 
-    final nextState = JackarooRemoteState.fromJson(
-      Map<String, dynamic>.from(data['state'] as Map),
-    );
-    final move = parseRemoteMove(Map<String, dynamic>.from(data['move'] as Map));
-    final prevMarbles = (data['prevMarbles'] as List<dynamic>? ?? [])
-        .whereType<Map>()
-        .map((m) => parseRemoteMarble(Map<String, dynamic>.from(m)))
-        .toList();
-    final eventNames = (data['events'] as List<dynamic>? ?? [])
-        .map((e) => e.toString())
-        .toList();
-    final payouts = data['payouts'] is Map
-        ? Map<String, dynamic>.from(data['payouts'] as Map)
-        : const <String, dynamic>{};
-    final myPayout = (payouts[widget.user.id.toString()] as num?)?.toInt() ?? 0;
+  /// Strictly serializes incoming Socket.IO move animations in FIFO order so
+  /// two animations NEVER collide, cancel each other, or leak `stepSfxListener`s!
+  Future<void> _drainRemoteMoveQueue() async {
+    if (_drainingRemoteQueue) return;
+    _drainingRemoteQueue = true;
+    try {
+      while (mounted && _remoteMoveQueue.isNotEmpty) {
+        final data = _remoteMoveQueue.removeAt(0);
+        final speedScale = _remoteMoveQueue.isNotEmpty ? 0.65 : 1.0;
 
-    await _animateAndApplyRemoteMove(
-      move: move,
-      prevMarbles: prevMarbles.length == 16 ? prevMarbles : _marbles,
-      nextState: nextState,
-      eventNames: eventNames,
-      myPayout: myPayout,
-    );
+        if (data['table'] is Map) {
+          final t = JackarooTableSummary.fromJson(
+            Map<String, dynamic>.from(data['table'] as Map),
+          );
+          if (_mpTable != null && t.tableId != _mpTable!.tableId) continue;
+          _mpTable = t;
+          _seats = buildSeatProfilesFromRemote(t, widget.user.id);
+        }
+        if (data['state'] is! Map || data['move'] is! Map) continue;
+
+        final nextState = JackarooRemoteState.fromJson(
+          Map<String, dynamic>.from(data['state'] as Map),
+        );
+        final move =
+            parseRemoteMove(Map<String, dynamic>.from(data['move'] as Map));
+        final prevMarbles = (data['prevMarbles'] as List<dynamic>? ?? [])
+            .whereType<Map>()
+            .map((m) => parseRemoteMarble(Map<String, dynamic>.from(m)))
+            .toList();
+        final eventNames = (data['events'] as List<dynamic>? ?? [])
+            .map((e) => e.toString())
+            .toList();
+        final payouts = data['payouts'] is Map
+            ? Map<String, dynamic>.from(data['payouts'] as Map)
+            : const <String, dynamic>{};
+        final myPayout =
+            (payouts[widget.user.id.toString()] as num?)?.toInt() ?? 0;
+
+        await _animateAndApplyRemoteMove(
+          move: move,
+          prevMarbles: prevMarbles.length == 16 ? prevMarbles : _marbles,
+          nextState: nextState,
+          eventNames: eventNames,
+          myPayout: myPayout,
+          speedScale: speedScale,
+        );
+      }
+    } finally {
+      _drainingRemoteQueue = false;
+    }
   }
 
   void _onRemoteEmote(dynamic raw) {
@@ -605,6 +630,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       }
     }
     _countdownTicker?.cancel();
+    _remainingTurnSecondsNotifier.dispose();
+    _remoteMoveQueue.clear();
     for (final t in _emoteTimers.values) {
       t.cancel();
     }
@@ -659,7 +686,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     _scheduleBannerClear();
   }
 
-  Future<void> _animateCardToCenter(JackarooCard card, int playedBy) async {
+  Future<void> _animateCardToCenter(
+    JackarooCard card,
+    int playedBy, {
+    double speedScale = 1.0,
+  }) async {
     _pileSeq += 1;
     final seq = _pileSeq;
     final h = (seq * 37 + card.id * 17) % 100;
@@ -685,6 +716,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       return;
     }
 
+    _cardFlightController.duration =
+        Duration(milliseconds: (255 * speedScale).round().clamp(120, 260));
     setState(() {
       _flyingCard = (
         card: card,
@@ -695,7 +728,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       );
     });
 
-    await _cardFlightController.forward(from: 0.0);
+    try {
+      await _cardFlightController.forward(from: 0.0);
+    } on TickerCanceled {
+      // Safe interruption if widget disposed mid-flight
+    }
     if (!mounted) return;
 
     setState(() {
@@ -1091,6 +1128,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     required JackarooRemoteState nextState,
     required List<String> eventNames,
     required int myPayout,
+    double speedScale = 1.0,
   }) async {
     final boardSize = _lastBoardSize;
     final motions = _buildMotionAnimations(move, prevMarbles, boardSize);
@@ -1111,11 +1149,12 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     }
 
     // 1. Silky flying card from player's hand/corner into center discard stack
-    await _animateCardToCenter(move.card, move.playerIndex);
+    await _animateCardToCenter(move.card, move.playerIndex,
+        speedScale: speedScale);
     if (!mounted) return;
 
     // 2. Crisp rhythmic marble hop animation along waypoints
-    await _runMarbleMotionAnimation(move, motions);
+    await _runMarbleMotionAnimation(move, motions, speedScale: speedScale);
     if (!mounted) return;
 
     // Commit final marble state in the exact same frame as clearing motions (zero blink!)
@@ -1138,7 +1177,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
     if (mounted) {
       setState(() => _isAnimating = false);
-      _maybePlayTurnBell();
+      if (_remoteMoveQueue.isEmpty) {
+        _maybePlayTurnBell();
+      }
     }
   }
 
@@ -1203,8 +1244,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   Future<void> _runMarbleMotionAnimation(
     JackarooMove move,
-    List<MarbleMotionAnim> motions,
-  ) async {
+    List<MarbleMotionAnim> motions, {
+    double speedScale = 1.0,
+  }) async {
     if (motions.isEmpty || _reduceMotion) return;
     final maxSteps = motions
         .map((m) => math.max(1, m.waypoints.length - 1))
@@ -1213,13 +1255,14 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final isSwap = move.type == JackarooMoveType.swapJack;
     final isShortHop = maxSteps <= 4 && !isSwap;
     // Crisp rhythmic step timing so every single wooden hole knock (tok-tok-tok-TAK!) lands cleanly
-    final durationMs = isSwap
-        ? 520
+    final baseMs = isSwap
+        ? 500
         : (isDeploy
-            ? 320
+            ? 310
             : (isShortHop
-                ? (170 + maxSteps * 98).clamp(260, 580)
-                : (190 + maxSteps * 76).clamp(540, 1180)));
+                ? (170 + maxSteps * 96).clamp(250, 560)
+                : (190 + maxSteps * 74).clamp(520, 1140)));
+    final durationMs = (baseMs * speedScale).round().clamp(160, 1140);
     _motionController.duration = Duration(milliseconds: durationMs);
     _vfx.motions = motions;
     _vfx.motionProgress = 0.0;
@@ -1251,8 +1294,14 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     }
 
     _motionController.addListener(stepSfxListener);
-    await _motionController.forward(from: 0.0);
-    _motionController.removeListener(stepSfxListener);
+    try {
+      await _motionController.forward(from: 0.0);
+    } on TickerCanceled {
+      // Safe interruption
+    } finally {
+      // GUARANTEED cleanup so listeners can NEVER accumulate mid-game!
+      _motionController.removeListener(stepSfxListener);
+    }
   }
 
   Future<void> _playMoveOutcomeVfxAndSfx({
@@ -1305,7 +1354,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       if (knockbacks.isNotEmpty && !_reduceMotion) {
         _vfx.knockbacks = knockbacks;
         _vfx.knockbackProgress = 0.0;
-        await _knockbackController.forward(from: 0.0);
+        try {
+          await _knockbackController.forward(from: 0.0);
+        } on TickerCanceled {
+          // Safe interruption
+        }
         _vfx.knockbacks = const [];
         _vfx.knockbackProgress = 0.0;
       }
@@ -2047,10 +2100,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         .where((m) => m.owner == seat.seatIndex && m.zone == MarbleZone.home)
         .length;
     final emote = _activeEmotes[seat.seatIndex];
-    final showTimer = _isMp && isTurn && _remainingTurnSeconds > 0;
-    final timerColor = _remainingTurnSeconds <= 5
-        ? const Color(0xFFEF4444)
-        : const Color(0xFFFACC15);
     final teamBadgeBg = teamLetter == 'A'
         ? const Color(0xFFDC2626)
         : const Color(0xFF0284C7);
@@ -2133,21 +2182,30 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                   fit: StackFit.expand,
                   children: [
                     _buildMiniAvatar(seat, radius: avatarSize / 2),
-                    if (showTimer)
-                      Container(
-                        color: Colors.black.withValues(alpha: 0.52),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '$_remainingTurnSeconds',
-                          style: TextStyle(
-                            color: timerColor,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w900,
-                            shadows: const [
-                              Shadow(color: Colors.black, blurRadius: 6),
-                            ],
-                          ),
-                        ),
+                    if (_isMp && isTurn)
+                      ValueListenableBuilder<int>(
+                        valueListenable: _remainingTurnSecondsNotifier,
+                        builder: (context, secs, _) {
+                          if (secs <= 0) return const SizedBox.shrink();
+                          final color = secs <= 5
+                              ? const Color(0xFFEF4444)
+                              : const Color(0xFFFACC15);
+                          return Container(
+                            color: Colors.black.withValues(alpha: 0.52),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '$secs',
+                              style: TextStyle(
+                                color: color,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w900,
+                                shadows: const [
+                                  Shadow(color: Colors.black, blurRadius: 6),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),
@@ -2493,33 +2551,36 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       );
     }
 
-    final timerBadge =
-        _isMp && _remainingTurnSeconds > 0 ? ' (${_remainingTurnSeconds}s)' : '';
-
     if (_selectedCard == null) {
-      final msg = _humanMustBurnOnly
-          ? (_mustBurnCurrentTurn
-              ? 'Opponent played 10! Tap a card to BURN$timerBadge 🔥'
-              : 'No playable move — tap a card to BURN$timerBadge')
-          : (controllingPartner
-              ? 'Play for Partner$timerBadge • Choose a card'
-              : 'Your Turn$timerBadge • Choose a card');
-      return Container(
-        height: 36,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Text(
-          msg,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: _humanMustBurnOnly
-                ? const Color(0xFFFDBA74)
-                : const Color(0xFFFEF08A),
-            fontWeight: FontWeight.w800,
-            fontSize: 13.5,
-            shadows: const [Shadow(color: Colors.black54, blurRadius: 5)],
-          ),
-        ),
+      return ValueListenableBuilder<int>(
+        valueListenable: _remainingTurnSecondsNotifier,
+        builder: (context, secs, _) {
+          final timerBadge = _isMp && secs > 0 ? ' (${secs}s)' : '';
+          final msg = _humanMustBurnOnly
+              ? (_mustBurnCurrentTurn
+                  ? 'Opponent played 10! Tap a card to BURN$timerBadge 🔥'
+                  : 'No playable move — tap a card to BURN$timerBadge')
+              : (controllingPartner
+                  ? 'Play for Partner$timerBadge • Choose a card'
+                  : 'Your Turn$timerBadge • Choose a card');
+          return Container(
+            height: 36,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              msg,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: _humanMustBurnOnly
+                    ? const Color(0xFFFDBA74)
+                    : const Color(0xFFFEF08A),
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+                shadows: const [Shadow(color: Colors.black54, blurRadius: 5)],
+              ),
+            ),
+          );
+        },
       );
     }
 
