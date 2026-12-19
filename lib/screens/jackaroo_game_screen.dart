@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +11,7 @@ import '../games/jackaroo/jackaroo_board_layout.dart';
 import '../games/jackaroo/jackaroo_board_painter.dart';
 import '../games/jackaroo/jackaroo_engine.dart';
 import '../games/jackaroo/jackaroo_models.dart';
+import '../games/jackaroo/jackaroo_resource_manager.dart';
 import '../games/jackaroo/jackaroo_sfx.dart';
 import '../models/user.dart';
 
@@ -54,8 +57,20 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   JackarooAiDifficulty _difficulty = JackarooAiDifficulty.smart;
   bool _sfxMuted = false;
+  bool _bgmEnabled = true;
   bool _reduceMotion = false;
   int _totalWins = 0;
+
+  // R2 Resource Loader state
+  bool _isLoadingResources = true;
+  JackarooLoadProgress _loadProgress = const JackarooLoadProgress(
+    downloadedBytes: 0,
+    totalBytes: 0,
+    statusText: 'Checking game resources...',
+    isDownloading: false,
+    isComplete: false,
+  );
+  String? _localCardBackPath;
 
   // Human interaction state
   JackarooCard? _selectedCard;
@@ -102,7 +117,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     super.initState();
     _engine = JackarooEngine();
     _ai = JackarooAi(difficulty: _difficulty);
-    _sfx = JackarooSfx(muted: _sfxMuted);
+    _sfx = JackarooSfx(
+      muted: _sfxMuted,
+      bgmEnabled: _bgmEnabled,
+      isInVoiceRoom: widget.voiceRoomTitle != null,
+    );
     _seats = _buildSeatProfiles();
 
     _pulseController = AnimationController(
@@ -145,8 +164,65 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       _vfxController,
     ]);
 
-    _loadWoodBoardTexture();
     _loadStats();
+    _initResources();
+  }
+
+  Future<void> _initResources() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingResources = true;
+        _loadProgress = const JackarooLoadProgress(
+          downloadedBytes: 0,
+          totalBytes: 0,
+          statusText: 'Checking game resources...',
+          isDownloading: false,
+          isComplete: false,
+        );
+      });
+    }
+
+    final ok = await JackarooResourceManager.instance.ensureResources(
+      onProgress: (p) {
+        if (mounted) {
+          setState(() => _loadProgress = p);
+        }
+      },
+    );
+
+    if (!mounted) return;
+
+    if (ok) {
+      await _decodeCachedAssets();
+      unawaited(_sfx.syncBgm());
+      // Brief pause so user sees 100% completion cleanly before board opens
+      await Future.delayed(const Duration(milliseconds: 220));
+      if (mounted) {
+        setState(() => _isLoadingResources = false);
+      }
+    } else if (_loadProgress.error == null) {
+      // Offline mode with no hard error -> enter board using built-in procedural fallback
+      _loadWoodBoardTexture();
+      if (mounted) setState(() => _isLoadingResources = false);
+    }
+  }
+
+  Future<void> _decodeCachedAssets() async {
+    final rm = JackarooResourceManager.instance;
+    _localCardBackPath = rm.localPathFor('card_back');
+    final boardPath = rm.localPathFor('wood_board');
+    if (boardPath != null && File(boardPath).existsSync()) {
+      try {
+        final bytes = await File(boardPath).readAsBytes();
+        final codec = await ui.instantiateImageCodec(bytes);
+        final frame = await codec.getNextFrame();
+        if (mounted) {
+          _vfx.woodBoardImage = frame.image;
+        }
+        return;
+      } catch (_) {}
+    }
+    _loadWoodBoardTexture();
   }
 
   void _loadWoodBoardTexture() {
@@ -645,25 +721,48 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       _tenBurnMode = false;
     });
 
-    // 1. Run silky 120fps marble roll/glide/swap animation via repaint notifier
+    // 1. Run silky 120fps Catmull-Rom marble glide/hop animation via repaint notifier
     if (motions.isNotEmpty && !_reduceMotion) {
       final maxSteps = motions
           .map((m) => math.max(1, m.waypoints.length - 1))
           .reduce(math.max);
+      final isShortHop = maxSteps <= 4 && move.type != JackarooMoveType.swapJack;
       final durationMs = move.type == JackarooMoveType.swapJack
-          ? 500
-          : (240 + maxSteps * 56).clamp(280, 780);
+          ? 540
+          : (isShortHop
+              ? (240 + maxSteps * 115).clamp(320, 720)
+              : (440 + maxSteps * 52).clamp(620, 1120));
       _motionController.duration = Duration(milliseconds: durationMs);
       _vfx.motions = motions;
       _vfx.motionProgress = 0.0;
 
-      int lastStepSound = -1;
+      // Play smooth wooden groove roll sound for longer glides (5-13 steps)
+      if (!isShortHop && move.type != JackarooMoveType.swapJack) {
+        _sfx.playMarbleRoll();
+      }
+
+      int lastStepSound = 0;
+      bool playedFinalLand = false;
       void stepSfxListener() {
         final t = _motionController.value;
-        final curStep = (t / 0.86 * maxSteps).floor();
-        if (curStep > lastStepSound && curStep < maxSteps) {
-          lastStepSound = curStep;
-          _sfx.playMarbleHop();
+        final moveFrac = (t / 0.87).clamp(0.0, 1.0);
+        final curStep = (moveFrac * maxSteps).floor();
+
+        if (move.type != JackarooMoveType.swapJack) {
+          if (curStep > lastStepSound && curStep < maxSteps) {
+            lastStepSound = curStep;
+            // For short hops play crisp wood tap per hole; for long glides every 2nd hole
+            if (isShortHop || curStep.isEven) {
+              _sfx.playMarbleStep(volume: isShortHop ? 0.62 : 0.36);
+            }
+          }
+          // Play rich glass-on-walnut landing clack right as marble settles into destination hole!
+          if (!playedFinalLand && t >= 0.87) {
+            playedFinalLand = true;
+            if (move.capturedMarbleIds.isEmpty) {
+              _sfx.playMarbleLand(volume: 0.88);
+            }
+          }
         }
       }
 
@@ -950,6 +1049,10 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoadingResources) {
+      return _buildResourceLoadingScreen();
+    }
+
     final teamAHome = _engine.countHomeMarblesForTeam(0);
     final teamBHome = _engine.countHomeMarblesForTeam(1);
     final controllingPartner = _engine.isPlayerHomeComplete(0);
@@ -1369,22 +1472,28 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 ],
               ),
               clipBehavior: Clip.antiAlias,
-              child: CachedNetworkImage(
-                imageUrl: JackarooAssets.cardBackUrl,
-                fit: BoxFit.cover,
-                placeholder: (_, __) => Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [Color(0xFF1E3A8A), Color(0xFF312E81)],
+              child: (_localCardBackPath != null &&
+                      File(_localCardBackPath!).existsSync())
+                  ? Image.file(
+                      File(_localCardBackPath!),
+                      fit: BoxFit.cover,
+                    )
+                  : CachedNetworkImage(
+                      imageUrl: JackarooAssets.cardBackUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF1E3A8A), Color(0xFF312E81)],
+                          ),
+                        ),
+                      ),
+                      errorWidget: (_, __, ___) => Container(
+                        color: const Color(0xFF1E3A8A),
+                        child: const Icon(Icons.style_rounded,
+                            color: Color(0xFFFDE68A), size: 16),
+                      ),
                     ),
-                  ),
-                ),
-                errorWidget: (_, __, ___) => Container(
-                  color: const Color(0xFF1E3A8A),
-                  child: const Icon(Icons.style_rounded,
-                      color: Color(0xFFFDE68A), size: 16),
-                ),
-              ),
             ),
             const SizedBox(width: 6),
             // Face-up Discard Pile (animated transition on every card played!)
@@ -2078,7 +2187,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
               const SizedBox(height: 12),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Sound Effects',
+                title: const Text('Wood-Marble SFX',
                     style: TextStyle(color: Colors.white, fontSize: 14)),
                 value: !_sfxMuted,
                 activeThumbColor: const Color(0xFF38BDF8),
@@ -2087,9 +2196,28 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                     _sfxMuted = !v;
                     _sfx.muted = _sfxMuted;
                   });
+                  unawaited(_sfx.syncBgm());
                   setSheetState(() {});
                 },
               ),
+              if (widget.voiceRoomTitle == null)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Table Lounge Music',
+                      style: TextStyle(color: Colors.white, fontSize: 14)),
+                  value: _bgmEnabled && !_sfxMuted,
+                  activeThumbColor: const Color(0xFFF59E0B),
+                  onChanged: _sfxMuted
+                      ? null
+                      : (v) {
+                          setState(() {
+                            _bgmEnabled = v;
+                            _sfx.bgmEnabled = v;
+                          });
+                          unawaited(_sfx.syncBgm());
+                          setSheetState(() {});
+                        },
+                ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Reduce Motion & Shake',
@@ -2147,6 +2275,213 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                       style: TextStyle(fontWeight: FontWeight.w900)),
                 ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+  Widget _buildResourceLoadingScreen() {
+    final p = _loadProgress;
+    final hasError = p.error != null;
+    final showBytes = p.totalBytes > 0;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0E1118),
+      body: SafeArea(
+        child: Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.2),
+              radius: 1.0,
+              colors: [Color(0xFF23192D), Color(0xFF0E1118)],
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.topLeft,
+                child: IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                      color: Colors.white, size: 20),
+                ),
+              ),
+              const Spacer(),
+              // Glowing 3D Jackaroo Icon
+              Container(
+                width: 112,
+                height: 112,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.7),
+                    width: 2.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                      blurRadius: 28,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: CachedNetworkImage(
+                  imageUrl: JackarooAssets.iconUrl,
+                  fit: BoxFit.cover,
+                  placeholder: (_, __) => Container(
+                    color: const Color(0xFF241B35),
+                    child: const Icon(Icons.casino_rounded,
+                        color: Color(0xFFF59E0B), size: 48),
+                  ),
+                  errorWidget: (_, __, ___) => Container(
+                    color: const Color(0xFF241B35),
+                    child: const Icon(Icons.casino_rounded,
+                        color: Color(0xFFF59E0B), size: 48),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'KATS JACKAROO',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.6,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                '2v2 Classic Wooden Board & Cards',
+                style: TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              // Progress Bar + Live MB Readout
+              if (!hasError) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        p.statusText,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFE2E8F0),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (showBytes)
+                      Text(
+                        '${p.percent}%',
+                        style: const TextStyle(
+                          color: Color(0xFFFACC15),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    height: 11,
+                    width: double.infinity,
+                    color: const Color(0xFF1E293B),
+                    child: showBytes
+                        ? FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: p.fraction.clamp(0.03, 1.0),
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFFF59E0B),
+                                    Color(0xFFFDE047),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        : const LinearProgressIndicator(
+                            backgroundColor: Color(0xFF1E293B),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Color(0xFFF59E0B),
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  showBytes
+                      ? 'Downloading Resources • ${p.downloadedMb} MB / ${p.totalMb} MB'
+                      : 'Connecting to KatsKlub CDN...',
+                  style: const TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ] else ...[
+                const Text(
+                  'Failed to download game resources',
+                  style: TextStyle(
+                    color: Color(0xFFF87171),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () {
+                          _loadWoodBoardTexture();
+                          setState(() => _isLoadingResources = false);
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.25)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: const Text('Play Offline'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: _initResources,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFF59E0B),
+                          foregroundColor: const Color(0xFF111827),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: const Text(
+                          'Retry Download',
+                          style: TextStyle(fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 28),
             ],
           ),
         ),

@@ -117,46 +117,88 @@ class MarbleMotionAnim {
       );
     }
 
-    // Reserve the final 14% of the timeline for a juicy landing squash-and-stretch settle
-    const movePhaseEnd = 0.86;
+    // Reserve the final 13% of the timeline for a gentle elastic settle into the carved wooden hole
+    const movePhaseEnd = 0.87;
     if (t >= movePhaseEnd) {
       final settleT = ((t - movePhaseEnd) / (1.0 - movePhaseEnd)).clamp(0.0, 1.0);
-      // Damped elastic settle: squash wide then spring back to 1.0
-      final wave = math.sin(settleT * math.pi * 1.5) * (1.0 - settleT);
-      final sx = 1.0 + wave * 0.14;
-      final sy = 1.0 - wave * 0.12;
+      final wave = math.sin(settleT * math.pi * 1.45) * (1.0 - settleT);
+      final sx = 1.0 + wave * 0.11;
+      final sy = 1.0 - wave * 0.09;
       return (
         ground: waypoints.last,
         lift: 0.0,
         scaleX: sx,
         scaleY: sy,
-        rollAngle: (waypoints.length - 1) * 1.4,
+        rollAngle: (waypoints.length - 1) * 1.55,
       );
     }
 
-    // Continuous smooth glide across all cells (subtle ease-in-out on whole path)
+    // Smooth global acceleration & deceleration across the entire journey
     final moveT = (t / movePhaseEnd).clamp(0.0, 1.0);
-    final easedGlobal = Curves.easeInOutSine.transform(moveT);
     final segments = waypoints.length - 1;
+    final isShortHop = segments <= 4;
+    final easedGlobal = isShortHop
+        ? Curves.easeInOutQuad.transform(moveT)
+        : Curves.easeInOutCubic.transform(moveT);
     final scaled = easedGlobal * segments;
     final segIdx = scaled.floor().clamp(0, segments - 1);
     final localT = (scaled - segIdx).clamp(0.0, 1.0);
 
-    // Smooth Catmull-like curve between consecutive waypoints
-    final ground = Offset.lerp(waypoints[segIdx], waypoints[segIdx + 1], localT)!;
+    // Smooth Catmull-Rom spline interpolation so 90° board corners & Home turns curve silkily!
+    final ground = _catmullRom(waypoints, segIdx, localT);
 
-    // Tactile rolling bounce: higher arc on deploy/short moves, smooth low skim on long glides
-    final baseBounce = segments == 1 ? 15.0 : (isKingKill ? 10.5 : 6.5);
-    final lift = math.sin(localT * math.pi) * baseBounce;
-    final stretch = 1.0 + math.sin(localT * math.pi) * 0.08;
+    // Short moves (1–4 steps / deploy): graceful tactile hop arcs into each hole
+    // Long moves (5–13 steps): silky continuous rolling glide along the wooden groove!
+    double lift;
+    double stretch;
+    if (segments == 1) {
+      // Single-step move or Base Deploy: lush smooth parabola
+      lift = math.pow(math.sin(localT * math.pi), 0.88).toDouble() * 17.0;
+      stretch = 1.0 + math.sin(localT * math.pi) * 0.11;
+    } else if (isShortHop) {
+      // 2–4 step smooth rhythmic hops
+      final hopWave = math.pow(math.sin(localT * math.pi), 0.90).toDouble();
+      lift = hopWave * 9.5;
+      stretch = 1.0 + hopWave * 0.065;
+    } else {
+      // 5–13 step buttery continuous marble glide along the carved wood rail
+      final glideArch = math.sin(easedGlobal * math.pi);
+      final subtleGrooveRipple = math.sin(localT * math.pi) * 2.2;
+      lift = glideArch * (isKingKill ? 9.5 : 5.2) + subtleGrooveRipple;
+      stretch = 1.0 + glideArch * 0.06;
+    }
 
     return (
       ground: ground,
       lift: lift,
       scaleX: stretch,
       scaleY: stretch,
-      rollAngle: scaled * 1.4,
+      rollAngle: scaled * 1.55,
     );
+  }
+
+  static Offset _catmullRom(List<Offset> pts, int segIdx, double t) {
+    if (pts.length <= 2) {
+      return Offset.lerp(pts.first, pts.last, t)!;
+    }
+    final p0 = pts[(segIdx - 1).clamp(0, pts.length - 1)];
+    final p1 = pts[segIdx];
+    final p2 = pts[(segIdx + 1).clamp(0, pts.length - 1)];
+    final p3 = pts[(segIdx + 2).clamp(0, pts.length - 1)];
+    final t2 = t * t;
+    final t3 = t2 * t;
+    // Centripetal-like soft Catmull-Rom (tension = 0.5) for ultra-clean corner rounding without overshoot
+    final x = 0.5 *
+        ((2 * p1.dx) +
+            (-p0.dx + p2.dx) * t +
+            (2 * p0.dx - 5 * p1.dx + 4 * p2.dx - p3.dx) * t2 +
+            (-p0.dx + 3 * p1.dx - 3 * p2.dx + p3.dx) * t3);
+    final y = 0.5 *
+        ((2 * p1.dy) +
+            (-p0.dy + p2.dy) * t +
+            (2 * p0.dy - 5 * p1.dy + 4 * p2.dy - p3.dy) * t2 +
+            (-p0.dy + 3 * p1.dy - 3 * p2.dy + p3.dy) * t3);
+    return Offset(x, y);
   }
 }
 
