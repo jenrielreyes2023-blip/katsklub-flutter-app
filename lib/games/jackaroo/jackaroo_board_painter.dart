@@ -314,13 +314,54 @@ class JackarooBoardPainter extends CustomPainter {
 
   void _drawWoodenBoard(Canvas canvas, double s) {
     final outerRect = Rect.fromLTWH(0, 0, s, s);
-    final outerRRect = RRect.fromRectAndRadius(outerRect, Radius.circular(s * 0.065));
+    final outerPath = JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.008);
+    final midEmeraldPath = JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.020);
+    final innerWoodPath = JackarooBoardLayout.buildScallopedBoardPath(s, inset: s * 0.030);
 
+    // 1. Soft drop shadow onto the emerald felt table
+    canvas.save();
+    canvas.translate(0, s * 0.012);
+    canvas.drawPath(
+      outerPath,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.45)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+    );
+    canvas.restore();
+
+    // 2. Metallic brushed-gold outer scalloped bevel
+    canvas.drawPath(
+      outerPath,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFFFDE68A),
+            Color(0xFFD4A24C),
+            Color(0xFF9A6B22),
+            Color(0xFFEBC56B),
+          ],
+          stops: [0.0, 0.35, 0.72, 1.0],
+        ).createShader(outerRect),
+    );
+
+    // 3. Deep emerald-green scalloped inlay trim
+    canvas.drawPath(
+      midEmeraldPath,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF145C3E), Color(0xFF0A3825)],
+        ).createShader(outerRect),
+    );
+
+    // 4. Warm polished honey-oak / walnut wooden tabletop clipped to scalloped inner contour
     final woodImg = vfx.woodBoardImage;
+    canvas.save();
+    canvas.clipPath(innerWoodPath);
     if (woodImg != null) {
-      // Draw loaded R2 luxury carved wooden tabletop texture cleanly clipped to rounded board
-      canvas.save();
-      canvas.clipRRect(outerRRect);
       paintImage(
         canvas: canvas,
         rect: outerRect,
@@ -328,96 +369,111 @@ class JackarooBoardPainter extends CustomPainter {
         fit: BoxFit.cover,
         filterQuality: FilterQuality.medium,
       );
-      // Warm subtle vignette to enhance marble contrast
+      // Light warm honey tint so dark carved holes & vivid marbles pop cleanly
+      canvas.drawRect(
+        outerRect,
+        Paint()..color = const Color(0xFFE7C28D).withValues(alpha: 0.24),
+      );
       canvas.drawRect(
         outerRect,
         Paint()
           ..shader = RadialGradient(
             colors: [
+              const Color(0xFFFFE7BE).withValues(alpha: 0.14),
               Colors.transparent,
-              Colors.black.withValues(alpha: 0.22),
+              Colors.black.withValues(alpha: 0.18),
             ],
-            stops: const [0.68, 1.0],
+            stops: const [0.0, 0.62, 1.0],
           ).createShader(outerRect),
       );
-      canvas.restore();
-
-      canvas.drawRRect(
-        outerRRect.deflate(1.0),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = const Color(0xFFE5BA73).withValues(alpha: 0.55),
-      );
     } else {
-      // Procedural walnut/oak fallback while R2 texture caches or if offline
-      final rimPaint = Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF5D3A1A), Color(0xFF3E230E), Color(0xFF2B1708)],
-        ).createShader(outerRect);
-      canvas.drawRRect(outerRRect, rimPaint);
-
-      canvas.drawRRect(
-        outerRRect.deflate(s * 0.008),
+      canvas.drawRect(
+        outerRect,
         Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = const Color(0xFFD4A75E).withValues(alpha: 0.45),
+          ..shader = const RadialGradient(
+            center: Alignment(0.0, -0.1),
+            radius: 0.92,
+            colors: [Color(0xFFE5C18E), Color(0xFFCFA26B), Color(0xFFB3824A)],
+          ).createShader(outerRect),
       );
-
-      final innerRect = outerRect.deflate(s * 0.024);
-      final innerRRect = RRect.fromRectAndRadius(innerRect, Radius.circular(s * 0.048));
-      final woodPaint = Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(0.0, -0.15),
-          radius: 0.92,
-          colors: [Color(0xFFC89B65), Color(0xFFA77541), Color(0xFF835529)],
-        ).createShader(innerRect);
-      canvas.drawRRect(innerRRect, woodPaint);
-
       final grainPaint = Paint()
-        ..color = const Color(0xFF4A2B11).withValues(alpha: 0.07)
-        ..strokeWidth = 1.0;
-      canvas.save();
-      canvas.clipRRect(innerRRect);
-      for (int i = 1; i < 24; i++) {
-        final y = (s / 24) * i;
-        canvas.drawLine(Offset(0, y), Offset(s, y + (i.isEven ? 3 : -3)), grainPaint);
+        ..color = const Color(0xFF6B3E17).withValues(alpha: 0.08)
+        ..strokeWidth = 1.1;
+      for (int i = 1; i < 28; i++) {
+        final y = (s / 28) * i;
+        final wave = math.sin(i * 0.7) * 5.0;
+        final p = Path()
+          ..moveTo(0, y)
+          ..quadraticBezierTo(s * 0.5, y + wave, s, y - wave * 0.5);
+        canvas.drawPath(p, grainPaint..style = PaintingStyle.stroke);
       }
-      canvas.restore();
     }
+    canvas.restore();
 
-    // Inner recessed emerald felt arena (center discard card sits here)
-    final centerRect = Rect.fromCenter(
-      center: Offset(s * 0.5, s * 0.5),
-      width: s * 0.305,
-      height: s * 0.305,
-    );
-    final centerRRect =
-        RRect.fromRectAndRadius(centerRect, Radius.circular(s * 0.046));
-    canvas.drawRRect(
-      centerRRect.shift(const Offset(0, 2)),
-      Paint()..color = Colors.black.withValues(alpha: 0.35),
-    );
-    canvas.drawRRect(
-      centerRRect,
-      Paint()
-        ..shader = const RadialGradient(
-          colors: [Color(0xFF215B42), Color(0xFF133827)],
-        ).createShader(centerRect),
-    );
-    canvas.drawRRect(
-      centerRRect,
+    // 5. Crisp inner gold hairline rim around the wooden playfield
+    canvas.drawPath(
+      innerWoodPath,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0
-        ..color = const Color(0xFFE5BA73).withValues(alpha: 0.65),
+        ..color = const Color(0xFFF3CF7A).withValues(alpha: 0.88),
+    );
+    canvas.drawPath(
+      outerPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = const Color(0xFFFFF3C4).withValues(alpha: 0.55),
+    );
+
+    // 6. Four ornate emerald-and-gold diamond gems at the 4 cardinal tips
+    final gemOffset = s * 0.020;
+    final gemPositions = [
+      Offset(s * 0.5, gemOffset),
+      Offset(s * 0.5, s - gemOffset),
+      Offset(gemOffset, s * 0.5),
+      Offset(s - gemOffset, s * 0.5),
+    ];
+    for (int i = 0; i < gemPositions.length; i++) {
+      _drawCardinalGem(canvas, gemPositions[i], s * 0.022, isHorizontal: i >= 2);
+    }
+  }
+
+  void _drawCardinalGem(
+    Canvas canvas,
+    Offset c,
+    double r, {
+    bool isHorizontal = false,
+  }) {
+    final rx = isHorizontal ? r * 1.15 : r * 0.68;
+    final ry = isHorizontal ? r * 0.68 : r * 1.15;
+    final gem = Path()
+      ..moveTo(c.dx, c.dy - ry)
+      ..lineTo(c.dx + rx, c.dy)
+      ..lineTo(c.dx, c.dy + ry)
+      ..lineTo(c.dx - rx, c.dy)
+      ..close();
+
+    canvas.drawPath(
+      gem,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF34D399), Color(0xFF047857), Color(0xFF064E3B)],
+        ).createShader(Rect.fromCenter(center: c, width: rx * 2, height: ry * 2)),
+    );
+    canvas.drawPath(
+      gem,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = const Color(0xFFFDE68A),
     );
   }
 
   void _drawTrackGrooves(Canvas canvas, double s) {
+    // Subtle carved wooden guide line connecting the 76 track holes
     final path = Path();
     for (int i = 0; i < JackarooEngine.trackLength; i++) {
       final pt =
@@ -434,42 +490,10 @@ class JackarooBoardPainter extends CustomPainter {
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = s * 0.024
-        ..color = const Color(0xFF3B1F0A).withValues(alpha: 0.32),
+        ..strokeWidth = s * 0.010
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0xFF5A3312).withValues(alpha: 0.16),
     );
-
-    // Directional chevron near each player's Base Start Cell
-    for (int p = 0; p < JackarooEngine.playerCount; p++) {
-      final start = JackarooEngine.startCell(p);
-      final p0 = JackarooBoardLayout.trackPoint(start, s,
-          perspectiveSeat: perspectiveSeat);
-      final p1 = JackarooBoardLayout.trackPoint(
-        (start + 1) % JackarooEngine.trackLength,
-        s,
-        perspectiveSeat: perspectiveSeat,
-      );
-      final mid = Offset.lerp(p0, p1, 0.52)!;
-      final dir = p1 - p0;
-      final len = dir.distance;
-      if (len > 0.001) {
-        final ux = dir.dx / len;
-        final uy = dir.dy / len;
-        final px = -uy;
-        final py = ux;
-        final sz = s * 0.0115;
-        final arrow = Path()
-          ..moveTo(mid.dx + ux * sz, mid.dy + uy * sz)
-          ..lineTo(mid.dx - ux * sz * 0.6 + px * sz * 0.72,
-              mid.dy - uy * sz * 0.6 + py * sz * 0.72)
-          ..lineTo(mid.dx - ux * sz * 0.6 - px * sz * 0.72,
-              mid.dy - uy * sz * 0.6 - py * sz * 0.72)
-          ..close();
-        canvas.drawPath(
-          arrow,
-          Paint()..color = seats[p].color.withValues(alpha: 0.92),
-        );
-      }
-    }
   }
 
   void _drawKennelPockets(Canvas canvas, double s, double holeR) {
@@ -486,63 +510,50 @@ class JackarooBoardPainter extends CustomPainter {
       );
 
       final isActive = p == currentPlayer;
-      final pocketRect = Rect.fromCenter(
-        center: center,
-        width: s * 0.165,
-        height: s * 0.155,
-      );
-      final pocketRRect =
-          RRect.fromRectAndRadius(pocketRect, Radius.circular(s * 0.032));
-
       if (isActive) {
-        canvas.drawRRect(
-          pocketRRect.inflate(2.5),
+        canvas.drawCircle(
+          center,
+          s * 0.082,
           Paint()
-            ..color = seats[p].color.withValues(alpha: 0.16 + 0.14 * pulse)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+            ..color = seats[p].color.withValues(alpha: 0.12 + 0.12 * pulse)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
         );
       }
 
-      canvas.drawRRect(
-        pocketRRect,
-        Paint()..color = const Color(0xFF2E1708).withValues(alpha: 0.56),
-      );
-      canvas.drawRRect(
-        pocketRRect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = isActive ? 2.4 : 1.3
-          ..color = seats[p].color.withValues(alpha: isActive ? 0.96 : 0.45),
-      );
-
+      // Clean carved diamond-cluster kennel holes directly on the wood (matching Yalla Jackaroo)
       for (final pt in pts) {
-        _drawHole(canvas, pt, holeR * 1.15, accentRing: seats[p].color);
+        _drawHole(
+          canvas,
+          pt,
+          holeR * 1.18,
+          accentRing: seats[p].color,
+          isKennel: true,
+        );
       }
     }
   }
 
   void _drawHomeLanes(Canvas canvas, double s, double holeR) {
     for (int p = 0; p < JackarooEngine.playerCount; p++) {
-      final gate = JackarooBoardLayout.trackPoint(
-          JackarooEngine.homeGateCell(p), s,
+      final firstHome = JackarooBoardLayout.homePoint(p, 0, s,
           perspectiveSeat: perspectiveSeat);
       final lastHome = JackarooBoardLayout.homePoint(
           p, JackarooEngine.homeLength - 1, s,
           perspectiveSeat: perspectiveSeat);
 
       canvas.drawLine(
-        gate,
+        firstHome,
         lastHome,
         Paint()
-          ..strokeWidth = holeR * 1.45
+          ..strokeWidth = holeR * 1.15
           ..strokeCap = StrokeCap.round
-          ..color = seats[p].color.withValues(alpha: 0.30),
+          ..color = seats[p].color.withValues(alpha: 0.22),
       );
 
       for (int h = 0; h < JackarooEngine.homeLength; h++) {
         final pt = JackarooBoardLayout.homePoint(p, h, s,
             perspectiveSeat: perspectiveSeat);
-        _drawHole(canvas, pt, holeR * 1.10, accentRing: seats[p].color, isHome: true);
+        _drawHole(canvas, pt, holeR * 1.12, accentRing: seats[p].color, isHome: true);
       }
     }
   }
@@ -551,10 +562,6 @@ class JackarooBoardPainter extends CustomPainter {
     final startCells = <int, int>{
       for (int p = 0; p < JackarooEngine.playerCount; p++)
         JackarooEngine.startCell(p): p,
-    };
-    final gateCells = <int, int>{
-      for (int p = 0; p < JackarooEngine.playerCount; p++)
-        JackarooEngine.homeGateCell(p): p,
     };
 
     for (int i = 0; i < JackarooEngine.trackLength; i++) {
@@ -565,17 +572,9 @@ class JackarooBoardPainter extends CustomPainter {
         _drawHole(
           canvas,
           pt,
-          holeR * 1.24,
+          holeR * 1.18,
           accentRing: seats[owner].color,
           isBaseStart: true,
-        );
-      } else if (gateCells.containsKey(i)) {
-        final owner = gateCells[i]!;
-        _drawHole(
-          canvas,
-          pt,
-          holeR * 1.10,
-          accentRing: seats[owner].accentColor,
         );
       } else {
         _drawHole(canvas, pt, holeR);
@@ -590,41 +589,54 @@ class JackarooBoardPainter extends CustomPainter {
     Color? accentRing,
     bool isBaseStart = false,
     bool isHome = false,
+    bool isKennel = false,
   }) {
+    if (isBaseStart && accentRing != null) {
+      // Iconic colored rounded-square start cell frame (matching reference video!)
+      final sq = RRect.fromRectAndRadius(
+        Rect.fromCircle(center: center, radius: radius * 1.24),
+        Radius.circular(radius * 0.42),
+      );
+      canvas.drawRRect(
+        sq,
+        Paint()..color = accentRing.withValues(alpha: 0.22),
+      );
+      canvas.drawRRect(
+        sq,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..color = accentRing.withValues(alpha: 0.96),
+      );
+    }
+
     canvas.drawCircle(
       center,
       radius,
       Paint()
         ..shader = const RadialGradient(
-          center: Alignment(-0.28, -0.28),
-          colors: [Color(0xFF3E220D), Color(0xFF1E0E04)],
+          center: Alignment(-0.25, -0.25),
+          colors: [Color(0xFF4D2B12), Color(0xFF2B1506)],
         ).createShader(Rect.fromCircle(center: center, radius: radius)),
     );
 
-    if (accentRing != null) {
+    if (accentRing != null && !isBaseStart) {
       canvas.drawCircle(
         center,
-        radius + 1.2,
+        radius + 1.1,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = isBaseStart ? 2.4 : (isHome ? 1.9 : 1.4)
-          ..color = accentRing.withValues(alpha: isBaseStart ? 0.96 : 0.80),
+          ..strokeWidth = (isHome || isKennel) ? 2.1 : 1.5
+          ..color = accentRing.withValues(alpha: 0.88),
       );
-      if (isBaseStart) {
-        canvas.drawCircle(
-          center,
-          radius * 0.44,
-          Paint()..color = accentRing.withValues(alpha: 0.48),
-        );
-      }
-    } else {
+    } else if (!isBaseStart) {
       canvas.drawCircle(
         center,
         radius,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.85
-          ..color = const Color(0xFFF3D5A3).withValues(alpha: 0.34),
+          ..strokeWidth = 0.8
+          ..color = const Color(0xFFFFE5B8).withValues(alpha: 0.32),
       );
     }
   }

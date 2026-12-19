@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -5,15 +6,12 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'jackaroo_resource_manager.dart';
 
-/// Studio Wood-Marble SFX & Lounge BGM controller for Jackaroo.
+/// Studio Wood-Marble SFX & Acoustic Lounge BGM controller for Jackaroo.
 ///
-/// Plays high-fidelity R2-cached physical-modeled MP3 clips (`DeviceFileSource`)
-/// through a fixed low-latency `AudioPlayer` pool with:
-/// - No-repeat random rotation across 4 marble-on-wood clack takes
-/// - Separate subtle wood-step tick & smooth wooden groove roll sound
-/// - Optional lounge BGM player (auto-disabled when inside a Voice Room)
-/// - `AndroidAudioFocus.none` + `mixWithOthers` so Zego Voice Room audio stays crisp
-/// - Seamless procedural fallback if user plays offline on first launch
+/// Plays crisp R2-cached physical-modeled MP3 clips (`DeviceFileSource`)
+/// through an 8-voice low-latency `AudioPlayer` pool so rapid 1–13 step
+/// wood-pocket marble knocks (`tok-tok-tok-TAK!`), card slaps, card deal bursts,
+/// deploy whooshes, and turn chimes never cut each other off.
 class JackarooSfx {
   JackarooSfx({
     this.muted = false,
@@ -32,6 +30,7 @@ class JackarooSfx {
   AudioPlayer? _bgmPlayer;
   int _poolCursor = 0;
   int _lastWoodTake = -1;
+  bool _disposed = false;
 
   late final Uint8List _fallbackWoodClick;
 
@@ -59,7 +58,8 @@ class JackarooSfx {
       ),
     );
 
-    for (int i = 0; i < 4; i++) {
+    // 8 voices so fast 7–13 step marble knocks & deal bursts overlap cleanly
+    for (int i = 0; i < 8; i++) {
       final p = AudioPlayer();
       p.setAudioContext(ctx);
       p.setReleaseMode(ReleaseMode.stop);
@@ -71,10 +71,11 @@ class JackarooSfx {
       ..setReleaseMode(ReleaseMode.loop);
   }
 
-  /// Starts gentle wooden-lounge BGM once R2 resources are cached (skipped inside Voice Rooms).
+  /// Starts gentle nylon-guitar lounge BGM once R2 resources are cached
+  /// (automatically paused inside Voice Rooms).
   Future<void> syncBgm() async {
     final bgm = _bgmPlayer;
-    if (bgm == null) return;
+    if (bgm == null || _disposed) return;
     if (muted || !bgmEnabled || isInVoiceRoom) {
       await bgm.stop().catchError((_) {});
       return;
@@ -82,14 +83,14 @@ class JackarooSfx {
     final path = JackarooResourceManager.instance.localPathFor('table_bgm');
     if (path != null && File(path).existsSync()) {
       try {
-        await bgm.setVolume(0.28);
+        await bgm.setVolume(0.24);
         await bgm.play(DeviceFileSource(path));
       } catch (_) {}
     }
   }
 
-  /// Realistic glass-marble settling into a carved walnut/oak pocket (rotated 4 takes).
-  void playMarbleLand({double volume = 0.85}) {
+  /// Realistic glass-marble settling into a carved walnut/oak pocket (4 rotated takes).
+  void playMarbleLand({double volume = 0.88}) {
     HapticFeedback.selectionClick();
     if (muted) return;
     int idx = _rng.nextInt(_woodTakeKeys.length);
@@ -100,29 +101,63 @@ class JackarooSfx {
     _playKey(_woodTakeKeys[idx], volume: volume);
   }
 
-  /// Soft single wood-tick as a marble hops/passes a hole.
-  void playMarbleStep({double volume = 0.52}) {
+  /// Crisp hollow-wood marble hop knock played per hole (`tok-tok-tok!`).
+  void playMarbleStep({double volume = 0.68}) {
     if (muted) return;
-    _playKey('marble_step', volume: volume);
+    // Slight natural volume & take variation keeps rapid 7-13 step hops lifelike
+    final v = (volume * (0.90 + _rng.nextDouble() * 0.16)).clamp(0.0, 1.0);
+    _playKey('marble_step', volume: v);
   }
 
-  /// Smooth glass-on-wood rolling glide sound for long 5–13 step moves.
-  void playMarbleRoll({double volume = 0.62}) {
-    HapticFeedback.selectionClick();
+  /// Smooth glass-on-wood rolling glide sound (subtle accent).
+  void playMarbleRoll({double volume = 0.45}) {
     if (muted) return;
     _playKey('marble_roll', volume: volume);
   }
 
+  /// Light crisp card lift/select flick.
   void playCardSelect() {
     HapticFeedback.selectionClick();
     if (muted) return;
     _playKey('card_flip', volume: 0.72);
   }
 
+  /// Snappy paper card toss + dry table slap when any player throws a card to center.
+  void playCardPlay({double volume = 0.82}) {
+    if (muted) return;
+    _playKey('card_play', volume: volume);
+  }
+
+  /// Single light card-deal flick.
+  void playCardDeal({double volume = 0.56}) {
+    if (muted) return;
+    _playKey('card_deal', volume: volume);
+  }
+
+  /// Rapid 4-card deal flutter when a new round is dealt.
+  void playCardDealBurst() {
+    if (muted) return;
+    for (int i = 0; i < 4; i++) {
+      Future.delayed(Duration(milliseconds: i * 68), () {
+        if (!_disposed && !muted) {
+          playCardDeal(volume: 0.52 + i * 0.04);
+        }
+      });
+    }
+  }
+
+  /// Delicate bright crystal bell chime when it becomes the human player's turn.
+  void playTurnBell({double volume = 0.68}) {
+    HapticFeedback.lightImpact();
+    if (muted) return;
+    _playKey('turn_bell', volume: volume);
+  }
+
+  /// Rising airy whoosh into a punchy wood-pocket pop when deploying out of base.
   void playDeploy() {
     HapticFeedback.lightImpact();
     if (muted) return;
-    playMarbleLand(volume: 0.92);
+    _playKey('marble_deploy', volume: 0.90);
   }
 
   void playCapture() {
@@ -140,13 +175,13 @@ class JackarooSfx {
   void playSwap() {
     HapticFeedback.mediumImpact();
     if (muted) return;
-    _playKey('card_swap', volume: 0.80);
+    _playKey('card_swap', volume: 0.86);
   }
 
   void playBurn() {
     HapticFeedback.lightImpact();
     if (muted) return;
-    _playKey('card_burn', volume: 0.75);
+    _playKey('card_burn', volume: 0.78);
   }
 
   void playVictory() {
@@ -156,7 +191,7 @@ class JackarooSfx {
   }
 
   void _playKey(String key, {double volume = 0.8}) {
-    if (_pool.isEmpty) return;
+    if (_disposed || _pool.isEmpty) return;
     final player = _pool[_poolCursor];
     _poolCursor = (_poolCursor + 1) % _pool.length;
 
@@ -164,6 +199,7 @@ class JackarooSfx {
     final hasFile = localPath != null && File(localPath).existsSync();
 
     player.setVolume(volume.clamp(0.0, 1.0)).then((_) {
+      if (_disposed) return null;
       if (hasFile) {
         return player.play(DeviceFileSource(localPath));
       }
@@ -172,6 +208,7 @@ class JackarooSfx {
   }
 
   void dispose() {
+    _disposed = true;
     _bgmPlayer?.dispose();
     _bgmPlayer = null;
     for (final p in _pool) {
@@ -180,20 +217,20 @@ class JackarooSfx {
     _pool.clear();
   }
 
-  /// Offline fallback: short warm wooden knock (not a sine beep).
+  /// Offline fallback: short crisp hollow wooden knock (not a sine beep).
   static Uint8List _buildFallbackWoodTap() {
     const sr = 22050;
-    const count = 2400; // ~108ms
+    const count = 1760; // ~80ms
     final samples = Int16List(count);
     final rng = math.Random(7);
     for (int i = 0; i < count; i++) {
       final t = i / sr;
-      final att = math.min(1.0, i / 12.0);
-      final wood = 0.45 * math.sin(2 * math.pi * 560 * t) * math.exp(-58 * t) +
-          0.35 * math.sin(2 * math.pi * 290 * t) * math.exp(-44 * t) +
-          0.22 * math.sin(2 * math.pi * 2480 * t) * math.exp(-150 * t) +
-          0.25 * (rng.nextDouble() * 2 - 1) * math.exp(-260 * t);
-      samples[i] = (wood * att * 0.72).clamp(-0.95, 0.95) * 32767 ~/ 1;
+      final att = math.min(1.0, i / 10.0);
+      final wood = 0.42 * math.sin(2 * math.pi * 430 * t) * math.exp(-52 * t) +
+          0.52 * math.sin(2 * math.pi * 920 * t) * math.exp(-78 * t) +
+          0.30 * math.sin(2 * math.pi * 1780 * t) * math.exp(-125 * t) +
+          0.22 * (rng.nextDouble() * 2 - 1) * math.exp(-320 * t);
+      samples[i] = (wood * att * 0.78).clamp(-0.95, 0.95) * 32767 ~/ 1;
     }
     final dataLen = samples.length * 2;
     final bd = ByteData(44 + dataLen);
@@ -202,6 +239,7 @@ class JackarooSfx {
         bd.setUint8(o + i, s.codeUnitAt(i));
       }
     }
+
     ws(0, 'RIFF');
     bd.setUint32(4, 36 + dataLen, Endian.little);
     ws(8, 'WAVE');

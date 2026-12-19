@@ -11,6 +11,7 @@ import '../games/jackaroo/jackaroo_assets.dart';
 import '../games/jackaroo/jackaroo_board_layout.dart';
 import '../games/jackaroo/jackaroo_board_painter.dart';
 import '../games/jackaroo/jackaroo_engine.dart';
+import '../games/jackaroo/jackaroo_lobby_background.dart';
 import '../games/jackaroo/jackaroo_models.dart';
 import '../games/jackaroo/jackaroo_multiplayer_models.dart';
 import '../games/jackaroo/jackaroo_resource_manager.dart';
@@ -118,7 +119,13 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
   Color _bannerColor = const Color(0xFFFACC15);
   Timer? _bannerTimer;
   Timer? _botTimer;
+  Timer? _swapCalloutTimer;
+  bool _showSwapCallout = false;
   double _lastBoardSize = 340.0;
+  int _lastTurnNotified = -1;
+  final List<({JackarooCard card, int? playedBy, double angle, Offset jitter, int seq})>
+      _centerPileHistory = [];
+  int _pileSeq = 0;
 
   static const List<String> _quickEmotes = ['🔥', '😂', '👏', '😱', '🤝', 'GG!'];
 
@@ -541,6 +548,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     }
     _botTimer?.cancel();
     _bannerTimer?.cancel();
+    _swapCalloutTimer?.cancel();
     _pulseController.dispose();
     _motionController.dispose();
     _knockbackController.dispose();
@@ -562,6 +570,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
     setState(() {
       _engine = JackarooEngine(seed: DateTime.now().microsecondsSinceEpoch);
+      _centerPileHistory.clear();
+      _showSwapCallout = false;
+      _lastTurnNotified = -1;
       _selectedCard = null;
       _selectedMarbleId = null;
       _selectedOptionSteps = null;
@@ -570,7 +581,46 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       _bannerText = 'New 2v2 Match! Your Turn';
       _bannerColor = const Color(0xFF38BDF8);
     });
+    _sfx.playCardDealBurst();
+    _maybePlayTurnBell();
     _scheduleBannerClear();
+  }
+
+  void _pushCenterCard(JackarooCard card, int? playedBy) {
+    _pileSeq += 1;
+    // Deterministic lively toss angle & subtle scatter jitter per played card
+    final h = (_pileSeq * 37 + card.id * 17) % 100;
+    final angle = ((h / 100.0) - 0.5) * 0.44;
+    final jx = ((((_pileSeq * 53 + card.id * 11) % 100) / 100.0) - 0.5) * 10.0;
+    final jy = ((((_pileSeq * 29 + card.id * 23) % 100) / 100.0) - 0.5) * 8.0;
+    _centerPileHistory.add((
+      card: card,
+      playedBy: playedBy,
+      angle: angle,
+      jitter: Offset(jx, jy),
+      seq: _pileSeq,
+    ));
+    if (_centerPileHistory.length > 4) {
+      _centerPileHistory.removeAt(0);
+    }
+  }
+
+  void _maybePlayTurnBell() {
+    if (!mounted || _winningTeam != null) return;
+    final active = _currentPlayer;
+    if (active == _mySeat && _lastTurnNotified != _turnNumber) {
+      _lastTurnNotified = _turnNumber;
+      _sfx.playTurnBell();
+    }
+  }
+
+  void _triggerSwapCallout() {
+    _swapCalloutTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _showSwapCallout = true);
+    _swapCalloutTimer = Timer(const Duration(milliseconds: 950), () {
+      if (mounted) setState(() => _showSwapCallout = false);
+    });
   }
 
   void _showBanner(String text, Color color) {
@@ -935,7 +985,13 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       _selectedMarbleId = null;
       _selectedOptionSteps = null;
       _tenBurnMode = false;
+      _pushCenterCard(move.card, move.playerIndex);
     });
+
+    _sfx.playCardPlay();
+    if (move.type == JackarooMoveType.swapJack) {
+      _triggerSwapCallout();
+    }
 
     await _runMarbleMotionAnimation(move, motions);
     if (!mounted) return;
@@ -956,7 +1012,10 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       dealtNewRound: eventNames.contains('newDeal'),
     );
 
-    if (mounted) setState(() => _isAnimating = false);
+    if (mounted) {
+      setState(() => _isAnimating = false);
+      _maybePlayTurnBell();
+    }
   }
 
   Future<void> _executeSoloMove(JackarooMove move) async {
@@ -973,7 +1032,13 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       _selectedMarbleId = null;
       _selectedOptionSteps = null;
       _tenBurnMode = false;
+      _pushCenterCard(move.card, move.playerIndex);
     });
+
+    _sfx.playCardPlay();
+    if (move.type == JackarooMoveType.swapJack) {
+      _triggerSwapCallout();
+    }
 
     await _runMarbleMotionAnimation(move, motions);
     if (!mounted) return;
@@ -994,8 +1059,12 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     if (!mounted) return;
     setState(() => _isAnimating = false);
 
-    if (_engine.winningTeam == null && !_seats[_engine.currentPlayer].isHuman) {
-      _scheduleBotTurn();
+    if (_engine.winningTeam == null) {
+      if (_seats[_engine.currentPlayer].isHuman) {
+        _maybePlayTurnBell();
+      } else {
+        _scheduleBotTurn();
+      }
     }
   }
 
@@ -1007,18 +1076,25 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final maxSteps = motions
         .map((m) => math.max(1, m.waypoints.length - 1))
         .reduce(math.max);
-    final isShortHop = maxSteps <= 4 && move.type != JackarooMoveType.swapJack;
-    final durationMs = move.type == JackarooMoveType.swapJack
+    final isDeploy = move.type == JackarooMoveType.deployFromBase;
+    final isSwap = move.type == JackarooMoveType.swapJack;
+    final isShortHop = maxSteps <= 4 && !isSwap;
+    // Crisp rhythmic step timing so every single wooden hole knock (tok-tok-tok-TAK!) lands cleanly
+    final durationMs = isSwap
         ? 540
-        : (isShortHop
-            ? (240 + maxSteps * 115).clamp(320, 720)
-            : (440 + maxSteps * 52).clamp(620, 1120));
+        : (isDeploy
+            ? 340
+            : (isShortHop
+                ? (210 + maxSteps * 105).clamp(300, 650)
+                : (260 + maxSteps * 74).clamp(580, 1220)));
     _motionController.duration = Duration(milliseconds: durationMs);
     _vfx.motions = motions;
     _vfx.motionProgress = 0.0;
 
-    if (!isShortHop && move.type != JackarooMoveType.swapJack) {
-      _sfx.playMarbleRoll();
+    if (isDeploy) {
+      _sfx.playDeploy();
+    } else if (isSwap) {
+      _sfx.playSwap();
     }
 
     int lastStepSound = 0;
@@ -1027,17 +1103,15 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       final t = _motionController.value;
       final moveFrac = (t / 0.87).clamp(0.0, 1.0);
       final curStep = (moveFrac * maxSteps).floor();
-      if (move.type != JackarooMoveType.swapJack) {
+      if (!isSwap && !isDeploy) {
         if (curStep > lastStepSound && curStep < maxSteps) {
           lastStepSound = curStep;
-          if (isShortHop || curStep.isEven) {
-            _sfx.playMarbleStep(volume: isShortHop ? 0.62 : 0.36);
-          }
+          _sfx.playMarbleStep(volume: isShortHop ? 0.72 : 0.64);
         }
         if (!playedFinalLand && t >= 0.87) {
           playedFinalLand = true;
           if (move.capturedMarbleIds.isEmpty) {
-            _sfx.playMarbleLand(volume: 0.88);
+            _sfx.playMarbleLand(volume: 0.90);
           }
         }
       }
@@ -1133,7 +1207,6 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       );
       _showBanner('$actorName SAFE HOME! 🏠✨', const Color(0xFF22C55E));
     } else if (events.contains('swap')) {
-      _sfx.playSwap();
       final origins = <Offset>[];
       if (move.marbleId != null) {
         origins.add(JackarooBoardLayout.marblePosition(
@@ -1177,7 +1250,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         const Color(0xFF94A3B8),
       );
     } else if (events.contains('deploy')) {
-      _sfx.playDeploy();
+      if (_reduceMotion) _sfx.playDeploy();
       if (move.targetTrackIndex != null) {
         _triggerImpactVfx(
           origins: [
@@ -1213,8 +1286,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     }
 
     if (dealtNewRound && winningTeam == null) {
-      Future.delayed(const Duration(milliseconds: 850), () {
+      Future.delayed(const Duration(milliseconds: 350), () {
         if (mounted && _winningTeam == null) {
+          _sfx.playCardDealBurst();
           _showBanner('New Round Dealt! 🃏', const Color(0xFF38BDF8));
         }
       });
@@ -1374,170 +1448,239 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final controllingPartner = _isSeatHomeComplete(_mySeat);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0E1118),
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Column(
-              children: [
-                _buildTopBar(myTeamHome, oppTeamHome),
-                if (widget.voiceRoomTitle != null) _buildVoiceRoomPill(),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _buildSeatChip(_seats[_leftSeat], isCompact: true),
-                      _buildSeatChip(_seats[_partnerSeat], isPartner: true),
-                      _buildSeatChip(_seats[_rightSeat], isCompact: true),
-                    ],
-                  ),
-                ),
+      backgroundColor: const Color(0xFF072318),
+      body: JackarooEmeraldBackdrop(
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  _buildTopBar(myTeamHome, oppTeamHome),
+                  if (widget.voiceRoomTitle != null) _buildVoiceRoomPill(),
 
-                // Main Square Wooden Jackaroo Board
-                Expanded(
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final boardSize =
-                              math.min(constraints.maxWidth, constraints.maxHeight);
-                          _lastBoardSize = boardSize;
+                  // Main Scalloped Board Stage wrapped by the 4 Corner Avatars
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        // Reserve generous top/bottom lip so corner avatars sit right outside
+                        // the scalloped board corners without covering any track or kennel hole
+                        final maxW = constraints.maxWidth;
+                        final maxH = constraints.maxHeight;
+                        final boardSize = math
+                            .min(maxW - 4.0, maxH - 72.0)
+                            .clamp(240.0, 520.0);
+                        _lastBoardSize = boardSize;
+                        final stageH = (boardSize + 68.0).clamp(boardSize, maxH);
 
-                          return AnimatedBuilder(
-                            animation: _shakeController,
-                            builder: (context, child) => Transform.translate(
-                              offset: _currentShakeOffset(),
-                              child: child,
-                            ),
-                            child: SizedBox(
-                              width: boardSize,
-                              height: boardSize,
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  RepaintBoundary(
-                                    child: GestureDetector(
-                                      onTapUp: (d) => _onBoardTap(d, boardSize),
-                                      child: CustomPaint(
-                                        size: Size(boardSize, boardSize),
-                                        painter: JackarooBoardPainter(
-                                          repaint: _boardRepaintListenable,
-                                          vfx: _vfx,
-                                          marbles: _marbles,
-                                          seats: _seats,
-                                          currentPlayer: _currentPlayer,
-                                          perspectiveSeat: _mySeat,
-                                          selectableMarbleIds: _selectableMarbleIds,
-                                          selectedMarbleId: _selectedMarbleId,
-                                          previewTrackIndices: _previewTrackIndices,
-                                          previewHomeTargets: _previewHomeTargets,
-                                        ),
-                                      ),
-                                    ),
+                        return Center(
+                          child: SizedBox(
+                            width: maxW,
+                            height: stageH,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              clipBehavior: Clip.none,
+                              children: [
+                                // Centered Scalloped Wooden Jackaroo Board
+                                AnimatedBuilder(
+                                  animation: _shakeController,
+                                  builder: (context, child) =>
+                                      Transform.translate(
+                                    offset: _currentShakeOffset(),
+                                    child: child,
                                   ),
-                                  IgnorePointer(
-                                    child: _buildCenterArena(boardSize),
-                                  ),
-                                  if (_bannerText != null)
-                                    Positioned(
-                                      top: boardSize * 0.14,
-                                      child: IgnorePointer(
-                                        child: AnimatedSwitcher(
-                                          duration: const Duration(milliseconds: 220),
-                                          child: Container(
-                                            key: ValueKey(_bannerText),
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 6,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFF111827)
-                                                  .withValues(alpha: 0.92),
-                                              borderRadius: BorderRadius.circular(20),
-                                              border: Border.all(
-                                                color: _bannerColor,
-                                                width: 1.5,
-                                              ),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: _bannerColor
-                                                      .withValues(alpha: 0.38),
-                                                  blurRadius: 12,
-                                                ),
-                                              ],
-                                            ),
-                                            child: Text(
-                                              _bannerText!,
-                                              style: TextStyle(
-                                                color: _bannerColor,
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 12.5,
+                                  child: SizedBox(
+                                    width: boardSize,
+                                    height: boardSize,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        RepaintBoundary(
+                                          child: GestureDetector(
+                                            onTapUp: (d) =>
+                                                _onBoardTap(d, boardSize),
+                                            child: CustomPaint(
+                                              size: Size(boardSize, boardSize),
+                                              painter: JackarooBoardPainter(
+                                                repaint: _boardRepaintListenable,
+                                                vfx: _vfx,
+                                                marbles: _marbles,
+                                                seats: _seats,
+                                                currentPlayer: _currentPlayer,
+                                                perspectiveSeat: _mySeat,
+                                                selectableMarbleIds:
+                                                    _selectableMarbleIds,
+                                                selectedMarbleId:
+                                                    _selectedMarbleId,
+                                                previewTrackIndices:
+                                                    _previewTrackIndices,
+                                                previewHomeTargets:
+                                                    _previewHomeTargets,
                                               ),
                                             ),
                                           ),
                                         ),
-                                      ),
+                                        IgnorePointer(
+                                          child: _buildCenterArena(boardSize),
+                                        ),
+                                        if (_showSwapCallout)
+                                          IgnorePointer(
+                                            child: _buildSwapCallout(),
+                                          ),
+                                        if (_bannerText != null &&
+                                            !_showSwapCallout)
+                                          Positioned(
+                                            top: boardSize * 0.13,
+                                            child: IgnorePointer(
+                                              child: AnimatedSwitcher(
+                                                duration: const Duration(
+                                                    milliseconds: 220),
+                                                child: Container(
+                                                  key: ValueKey(_bannerText),
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 14,
+                                                    vertical: 6,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: const Color(0xFF0A241A)
+                                                        .withValues(alpha: 0.92),
+                                                    borderRadius:
+                                                        BorderRadius.circular(20),
+                                                    border: Border.all(
+                                                      color: _bannerColor,
+                                                      width: 1.5,
+                                                    ),
+                                                    boxShadow: [
+                                                      BoxShadow(
+                                                        color: _bannerColor
+                                                            .withValues(
+                                                                alpha: 0.4),
+                                                        blurRadius: 12,
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  child: Text(
+                                                    _bannerText!,
+                                                    style: TextStyle(
+                                                      color: _bannerColor,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize: 12.5,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                ],
-                              ),
+                                  ),
+                                ),
+
+                                // 4 Corner Avatars wrapping the scalloped board
+                                // Top-Left: Left Opponent (Team B)
+                                Positioned(
+                                  left: 10,
+                                  top: 0,
+                                  child: _buildCornerAvatar(
+                                    _seats[_leftSeat],
+                                    teamLetter: 'B',
+                                    alignRight: false,
+                                    showCardFan: true,
+                                  ),
+                                ),
+                                // Top-Right: Partner / Ally (Team A)
+                                Positioned(
+                                  right: 10,
+                                  top: 0,
+                                  child: _buildCornerAvatar(
+                                    _seats[_partnerSeat],
+                                    teamLetter: 'A',
+                                    alignRight: true,
+                                    showCardFan: true,
+                                  ),
+                                ),
+                                // Bottom-Left: You (Team A)
+                                Positioned(
+                                  left: 10,
+                                  bottom: 0,
+                                  child: _buildCornerAvatar(
+                                    _seats[_mySeat],
+                                    teamLetter: 'A',
+                                    alignRight: false,
+                                    showCardFan: false,
+                                  ),
+                                ),
+                                // Bottom-Right: Right Opponent (Team B)
+                                Positioned(
+                                  right: 10,
+                                  bottom: 0,
+                                  child: _buildCornerAvatar(
+                                    _seats[_rightSeat],
+                                    teamLetter: 'B',
+                                    alignRight: true,
+                                    showCardFan: true,
+                                  ),
+                                ),
+                              ],
                             ),
-                          );
-                        },
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
-                ),
 
-                _buildContextualActionBar(controllingPartner),
-                if (_isMp) _buildQuickEmoteRow(),
-                _buildHumanHandArea(),
-              ],
-            ),
+                  _buildContextualActionBar(controllingPartner),
+                  _buildHumanHandArea(),
+                  _buildBottomControlBar(),
+                ],
+              ),
 
-            if (_winningTeam != null) _buildVictoryOverlay(),
-          ],
+              if (_winningTeam != null) _buildVictoryOverlay(),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildQuickEmoteRow() {
-    final myEmote = _activeEmotes[_mySeat];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
+  Widget _buildSwapCallout() {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.65, end: 1.0),
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutBack,
+      builder: (context, scale, child) =>
+          Transform.scale(scale: scale, child: child),
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          for (final e in _quickEmotes)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: InkWell(
-                onTap: () => _sendEmote(e),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: myEmote == e
-                        ? const Color(0xFFF59E0B).withValues(alpha: 0.25)
-                        : const Color(0xFF1A202C),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.08),
-                    ),
-                  ),
-                  child: Text(
-                    e,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-              ),
+          Text(
+            'SWAP',
+            style: TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 2.2,
+              foreground: Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 6
+                ..color = const Color(0xFF064E3B),
             ),
+          ),
+          const Text(
+            'SWAP',
+            style: TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 2.2,
+              color: Color(0xFF86EFAC),
+              shadows: [
+                Shadow(
+                  color: Color(0xFFFACC15),
+                  blurRadius: 16,
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -1550,48 +1693,23 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final opp2Color = _seats[_leftSeat].color;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
       child: Row(
         children: [
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                color: Colors.white, size: 19),
-            tooltip: 'Back',
+          _glassIconBtn(
+            icon: Icons.arrow_back_ios_new_rounded,
+            tooltip: 'Leave Table',
+            onTap: () => Navigator.of(context).pop(),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _isMp ? 'JACKAROO LIVE' : 'JACKAROO',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 15.5,
-                  letterSpacing: 1.0,
-                ),
-              ),
-              Text(
-                _isMp
-                    ? (_mpTable!.stake > 0
-                        ? '🪙 ${_mpTable!.stake} Coins • ${_mpTable!.tableId}'
-                        : 'Free 2v2 • ${_mpTable!.tableId}')
-                    : '2v2 Solo vs Bots',
-                style: const TextStyle(
-                  color: Color(0xFF94A3B8),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 10,
-                ),
-              ),
-            ],
-          ),
-          const Spacer(),
+          const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: const Color(0xFF1A202C),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+              color: Colors.black.withValues(alpha: 0.34),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: const Color(0xFFFDE68A).withValues(alpha: 0.28),
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1603,20 +1721,26 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                   '$myTeamHome/8',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                     fontSize: 12,
                   ),
                 ),
                 const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 6),
-                  child: Text('vs',
-                      style: TextStyle(color: Color(0xFF64748B), fontSize: 10)),
+                  padding: EdgeInsets.symmetric(horizontal: 5),
+                  child: Text(
+                    'vs',
+                    style: TextStyle(
+                      color: Color(0xFFA7F3D0),
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
                 Text(
                   '$oppTeamHome/8',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                     fontSize: 12,
                   ),
                 ),
@@ -1626,19 +1750,81 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
               ],
             ),
           ),
-          IconButton(
-            onPressed: _showRulesSheet,
-            icon: const Icon(Icons.help_outline_rounded,
-                color: Color(0xFFCBD5E1), size: 20),
-            tooltip: 'Card Rules',
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.34),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: const Color(0xFFFACC15).withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('🪙', style: TextStyle(fontSize: 12)),
+                const SizedBox(width: 4),
+                Text(
+                  _isMp
+                      ? (_mpTable!.stake > 0
+                          ? '${_mpTable!.stake}'
+                          : 'FREE 2v2')
+                      : 'SOLO 2v2',
+                  style: const TextStyle(
+                    color: Color(0xFFFDE68A),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
           ),
-          IconButton(
-            onPressed: _showSettingsSheet,
-            icon: const Icon(Icons.tune_rounded,
-                color: Color(0xFFCBD5E1), size: 20),
+          const SizedBox(width: 6),
+          _glassIconBtn(
+            icon: Icons.help_outline_rounded,
+            tooltip: 'Card Rules',
+            onTap: _showRulesSheet,
+          ),
+          const SizedBox(width: 6),
+          _glassIconBtn(
+            icon: Icons.tune_rounded,
             tooltip: 'Settings',
+            onTap: _showSettingsSheet,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _glassIconBtn({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    Color iconColor = Colors.white,
+    bool active = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: active
+                ? const Color(0xFFF59E0B).withValues(alpha: 0.28)
+                : Colors.black.withValues(alpha: 0.34),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: active
+                  ? const Color(0xFFFACC15)
+                  : Colors.white.withValues(alpha: 0.16),
+            ),
+          ),
+          child: Icon(icon, color: iconColor, size: 18),
+        ),
       ),
     );
   }
@@ -1652,26 +1838,26 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   Widget _buildVoiceRoomPill() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 2),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
         decoration: BoxDecoration(
-          color: const Color(0xFF10B981).withValues(alpha: 0.14),
+          color: const Color(0xFF10B981).withValues(alpha: 0.18),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: const Color(0xFF10B981).withValues(alpha: 0.35),
+            color: const Color(0xFF34D399).withValues(alpha: 0.45),
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.graphic_eq_rounded,
-                color: Color(0xFF34D399), size: 13),
+                color: Color(0xFF6EE7B7), size: 13),
             const SizedBox(width: 5),
             Text(
               'Voice Live • ${widget.voiceRoomTitle}',
               style: const TextStyle(
-                color: Color(0xFF6EE7B7),
+                color: Color(0xFFA7F3D0),
                 fontSize: 10.5,
                 fontWeight: FontWeight.w700,
               ),
@@ -1682,10 +1868,14 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     );
   }
 
-  Widget _buildSeatChip(
+  /// Iconic 4-corner circular player avatar matching the Yalla Jackaroo reference:
+  /// mini fanned card-backs behind opponent avatars, Team A/B badge, glowing turn ring,
+  /// countdown timer overlay on the avatar, name pill below, and emote bubble.
+  Widget _buildCornerAvatar(
     JackarooSeatProfile seat, {
-    bool isPartner = false,
-    bool isCompact = false,
+    required String teamLetter,
+    required bool alignRight,
+    required bool showCardFan,
   }) {
     final isTurn = _currentPlayer == seat.seatIndex;
     final cardCount = _handCountFor(seat.seatIndex);
@@ -1696,141 +1886,236 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final showTimer = _isMp && isTurn && _remainingTurnSeconds > 0;
     final timerColor = _remainingTurnSeconds <= 5
         ? const Color(0xFFEF4444)
-        : (_remainingTurnSeconds <= 10
-            ? const Color(0xFFF59E0B)
-            : const Color(0xFF38BDF8));
+        : const Color(0xFFFACC15);
+    final teamBadgeBg = teamLetter == 'A'
+        ? const Color(0xFFDC2626)
+        : const Color(0xFF0284C7);
 
-    return Stack(
-      clipBehavior: Clip.none,
+    const avatarSize = 52.0;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment:
+          alignRight ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          padding: EdgeInsets.symmetric(
-            horizontal: isCompact ? 7 : 10,
-            vertical: 5,
-          ),
-          decoration: BoxDecoration(
-            color: isTurn
-                ? seat.color.withValues(alpha: 0.22)
-                : const Color(0xFF181C26),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isTurn ? seat.color : Colors.white.withValues(alpha: 0.08),
-              width: isTurn ? 1.8 : 1.0,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildMiniAvatar(seat, radius: isCompact ? 12 : 14),
-              const SizedBox(width: 6),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+        Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            // Mini fanned card-backs peeking behind avatar (for opponents & partner)
+            if (showCardFan && cardCount > 0)
+              Positioned(
+                top: -11,
+                child: SizedBox(
+                  width: 44,
+                  height: 22,
+                  child: Stack(
+                    alignment: Alignment.bottomCenter,
                     children: [
-                      ConstrainedBox(
-                        constraints:
-                            BoxConstraints(maxWidth: isCompact ? 62 : 76),
-                        child: Text(
-                          seat.name,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                      if (isPartner) ...[
-                        const SizedBox(width: 3),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF59E0B)
-                                .withValues(alpha: 0.25),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: const Text(
-                            'ALLY',
-                            style: TextStyle(
-                              color: Color(0xFFFDE68A),
-                              fontSize: 8,
-                              fontWeight: FontWeight.w900,
+                      for (int i = 0; i < math.min(cardCount, 5); i++)
+                        Transform.rotate(
+                          angle: (i - (math.min(cardCount, 5) - 1) / 2.0) * 0.22,
+                          alignment: Alignment.bottomCenter,
+                          child: Container(
+                            width: 14,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFFD97706), Color(0xFF92400E)],
+                              ),
+                              borderRadius: BorderRadius.circular(3),
+                              border: Border.all(
+                                color: const Color(0xFFFDE68A),
+                                width: 0.9,
+                              ),
                             ),
                           ),
                         ),
-                      ],
                     ],
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '🃏$cardCount  🏠$homeCount/4',
-                        style: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (showTimer) ...[
-                        const SizedBox(width: 5),
-                        Text(
-                          '${_remainingTurnSeconds}s',
-                          style: TextStyle(
-                            color: timerColor,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                ),
+              ),
+
+            // Circular Avatar with Active-Turn Golden Glow Ring
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              width: avatarSize,
+              height: avatarSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isTurn ? const Color(0xFFFACC15) : seat.color,
+                  width: isTurn ? 3.2 : 2.2,
+                ),
+                boxShadow: [
+                  if (isTurn)
+                    BoxShadow(
+                      color: const Color(0xFFFACC15).withValues(alpha: 0.65),
+                      blurRadius: 14,
+                      spreadRadius: 1.5,
+                    )
+                  else
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
                 ],
               ),
-            ],
-          ),
-        ),
-        if (emote != null)
-          Positioned(
-            right: -6,
-            top: -14,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: const Color(0xFF111827),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFACC15), width: 1.2),
-              ),
-              child: Text(
-                emote,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
+              child: ClipOval(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _buildMiniAvatar(seat, radius: avatarSize / 2),
+                    if (showTimer)
+                      Container(
+                        color: Colors.black.withValues(alpha: 0.52),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '$_remainingTurnSeconds',
+                          style: TextStyle(
+                            color: timerColor,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            shadows: const [
+                              Shadow(color: Colors.black, blurRadius: 6),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
+
+            // Team Badge (A / B) at bottom-right of avatar
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 19,
+                height: 19,
+                decoration: BoxDecoration(
+                  color: teamBadgeBg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFFDE68A), width: 1.4),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 3,
+                    ),
+                  ],
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  teamLetter,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    height: 1.0,
+                  ),
+                ),
+              ),
+            ),
+
+            // Home count tiny indicator when >= 1 marble is safely home
+            if (homeCount > 0)
+              Positioned(
+                left: -4,
+                bottom: -2,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF065F46),
+                    borderRadius: BorderRadius.circular(8),
+                    border:
+                        Border.all(color: const Color(0xFF6EE7B7), width: 1.0),
+                  ),
+                  child: Text(
+                    '🏠$homeCount',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+              ),
+
+            // Floating Emote Bubble beside avatar
+            if (emote != null)
+              Positioned(
+                left: alignRight ? -38 : null,
+                right: alignRight ? null : -38,
+                top: 6,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0A241A).withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(12),
+                    border:
+                        Border.all(color: const Color(0xFFFACC15), width: 1.3),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 6,
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    emote,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        // Sleek dark translucent name pill below avatar
+        Container(
+          constraints: const BoxConstraints(maxWidth: 78),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: isTurn ? 0.68 : 0.46),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isTurn
+                  ? const Color(0xFFFACC15).withValues(alpha: 0.8)
+                  : Colors.white.withValues(alpha: 0.14),
+              width: 1.0,
+            ),
           ),
+          child: Text(
+            seat.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: isTurn ? const Color(0xFFFDE68A) : Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 10,
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildMiniAvatar(JackarooSeatProfile seat, {double radius = 14}) {
+  Widget _buildMiniAvatar(JackarooSeatProfile seat, {double radius = 24}) {
     final hasUrl = seat.avatarUrl.trim().isNotEmpty;
     return Container(
       width: radius * 2,
       height: radius * 2,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: seat.color.withValues(alpha: 0.35),
-        border: Border.all(color: seat.color, width: 1.8),
-      ),
-      clipBehavior: Clip.antiAlias,
+      color: seat.color.withValues(alpha: 0.35),
       child: hasUrl
           ? CachedNetworkImage(
               imageUrl: seat.avatarUrl,
@@ -1841,7 +2126,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w900,
-                    fontSize: 11,
+                    fontSize: 16,
                   ),
                 ),
               ),
@@ -1852,149 +2137,107 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w900,
-                  fontSize: 11,
+                  fontSize: 16,
                 ),
               ),
             ),
     );
   }
 
+  /// Center tossed-card pile resting naturally on the open wooden center arena
+  /// (matching the reference video's angled discard stack).
   Widget _buildCenterArena(double boardSize) {
-    final cardW = boardSize * 0.125;
-    final cardH = boardSize * 0.185;
+    final cardW = boardSize * 0.162;
+    final cardH = boardSize * 0.232;
+    final pile = _centerPileHistory;
     final last = _lastPlayedCard;
-    final lastBy = _lastPlayedBy;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: cardW * 0.86,
-              height: cardH * 0.86,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: const Color(0xFFE5BA73), width: 1.2),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.48),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
+        SizedBox(
+          width: cardW * 1.48,
+          height: cardH * 1.24,
+          child: Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              if (pile.isEmpty && last == null)
+                // Opening deck stack before first card is played
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Transform.translate(
+                      offset: const Offset(-2, 2),
+                      child: Transform.rotate(
+                        angle: -0.08,
+                        child: _buildMiniCardBack(cardW * 0.88, cardH * 0.88),
+                      ),
+                    ),
+                    _buildMiniCardBack(cardW * 0.88, cardH * 0.88),
+                  ],
+                )
+              else if (pile.isEmpty && last != null)
+                Transform.rotate(
+                  angle: 0.08,
+                  child: _buildCenterPlayedCardFace(
+                    last,
+                    cardW,
+                    cardH,
+                    highlightBorder: _lastPlayedBy != null
+                        ? _seats[_lastPlayedBy!].color
+                        : null,
                   ),
-                ],
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: (_localCardBackPath != null &&
-                      File(_localCardBackPath!).existsSync())
-                  ? Image.file(File(_localCardBackPath!), fit: BoxFit.cover)
-                  : CachedNetworkImage(
-                      imageUrl: JackarooAssets.cardBackUrl,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Color(0xFF1E3A8A), Color(0xFF312E81)],
+                )
+              else
+                for (int i = 0; i < pile.length; i++)
+                  Transform.translate(
+                    offset: pile[i].jitter,
+                    child: Transform.rotate(
+                      angle: pile[i].angle,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        transitionBuilder: (child, anim) => ScaleTransition(
+                          scale: CurvedAnimation(
+                            parent: anim,
+                            curve: Curves.easeOutBack,
                           ),
+                          child: child,
                         ),
-                      ),
-                      errorWidget: (_, __, ___) => Container(
-                        color: const Color(0xFF1E3A8A),
-                        child: const Icon(Icons.style_rounded,
-                            color: Color(0xFFFDE68A), size: 16),
+                        child: _buildCenterPlayedCardFace(
+                          pile[i].card,
+                          cardW,
+                          cardH,
+                          key: ValueKey('pile_${pile[i].seq}'),
+                          isTop: i == pile.length - 1,
+                          highlightBorder: (i == pile.length - 1 &&
+                                  pile[i].playedBy != null)
+                              ? _seats[pile[i].playedBy!].color
+                              : null,
+                        ),
                       ),
                     ),
-            ),
-            const SizedBox(width: 6),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 240),
-              transitionBuilder: (child, anim) => ScaleTransition(
-                scale: CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
-                child: FadeTransition(opacity: anim, child: child),
-              ),
-              child: last != null
-                  ? Container(
-                      key: ValueKey('${last.id}_$_turnNumber'),
-                      width: cardW,
-                      height: cardH,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(
-                          color: lastBy != null
-                              ? _seats[lastBy].color
-                              : const Color(0xFFE2E8F0),
-                          width: 2.0,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.48),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            last.rankLabel,
-                            style: TextStyle(
-                              color: last.isRed
-                                  ? const Color(0xFFDC2626)
-                                  : const Color(0xFF111827),
-                              fontWeight: FontWeight.w900,
-                              fontSize: boardSize * 0.052,
-                              height: 1.0,
-                            ),
-                          ),
-                          Text(
-                            last.suitSymbol,
-                            style: TextStyle(
-                              color: last.isRed
-                                  ? const Color(0xFFDC2626)
-                                  : const Color(0xFF111827),
-                              fontSize: boardSize * 0.046,
-                              height: 1.0,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : Container(
-                      key: const ValueKey('empty_discard'),
-                      width: cardW,
-                      height: cardH,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(
-                          color: const Color(0xFFE5BA73).withValues(alpha: 0.45),
-                          width: 1.2,
-                        ),
-                      ),
-                      child: const Center(
-                        child: Icon(Icons.layers_rounded,
-                            color: Color(0xFFFDE68A), size: 18),
-                      ),
-                    ),
-            ),
-          ],
+                  ),
+            ],
+          ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.58),
-            borderRadius: BorderRadius.circular(8),
+            color: const Color(0xFF3E220D).withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: const Color(0xFFFDE68A).withValues(alpha: 0.4),
+              width: 0.8,
+            ),
           ),
           child: Text(
             'Deck $_drawPileCount',
             style: const TextStyle(
-              color: Color(0xFFE2E8F0),
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
+              color: Color(0xFFFEF3C7),
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ),
@@ -2002,22 +2245,95 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     );
   }
 
+  Widget _buildMiniCardBack(double w, double h) {
+    return Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE5BA73), width: 1.4),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.42),
+            blurRadius: 6,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: (_localCardBackPath != null &&
+              File(_localCardBackPath!).existsSync())
+          ? Image.file(File(_localCardBackPath!), fit: BoxFit.cover)
+          : CachedNetworkImage(
+              imageUrl: JackarooAssets.cardBackUrl,
+              fit: BoxFit.cover,
+              placeholder: (_, __) => Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF92400E), Color(0xFF451A03)],
+                  ),
+                ),
+              ),
+              errorWidget: (_, __, ___) => Container(
+                color: const Color(0xFF78350F),
+                child: const Icon(Icons.style_rounded,
+                    color: Color(0xFFFDE68A), size: 18),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildCenterPlayedCardFace(
+    JackarooCard card,
+    double w,
+    double h, {
+    Key? key,
+    bool isTop = true,
+    Color? highlightBorder,
+  }) {
+    final ink = card.isRed ? const Color(0xFFDC2626) : const Color(0xFF111827);
+    return Container(
+      key: key,
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: isTop ? Colors.white : const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: highlightBorder?.withValues(alpha: 0.65) ??
+              const Color(0xFFCBD5E1),
+          width: isTop ? 1.6 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isTop ? 0.36 : 0.22),
+            blurRadius: isTop ? 8 : 4,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: EdgeInsets.all(w * 0.08),
+      child: _buildCardFaceContent(card, ink, compact: true, cardWidth: w),
+    );
+  }
+
   Widget _buildContextualActionBar(bool controllingPartner) {
     if (!_isHumanTurn) {
       final activeName = _seats[_currentPlayer].name;
       return Container(
-        height: 40,
+        height: 36,
         alignment: Alignment.center,
         child: Text(
           _isAnimating
-              ? 'Rolling...'
+              ? ''
               : (_pendingServerMove
                   ? 'Sending move...'
                   : '$activeName is thinking...'),
           style: TextStyle(
-            color: _seats[_currentPlayer].accentColor,
+            color: const Color(0xFFD1FAE5).withValues(alpha: 0.9),
             fontWeight: FontWeight.w700,
-            fontSize: 12.5,
+            fontSize: 13,
+            shadows: const [Shadow(color: Colors.black54, blurRadius: 4)],
           ),
         ),
       );
@@ -2032,10 +2348,10 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
               ? 'Opponent played 10! Tap a card to BURN$timerBadge 🔥'
               : 'No playable move — tap a card to BURN$timerBadge')
           : (controllingPartner
-              ? 'Your marbles are Home! Play for Partner$timerBadge 🤝'
-              : 'Your Turn$timerBadge • Tap a glowing card to play');
+              ? 'Play for Partner$timerBadge • Choose a card'
+              : 'Your Turn$timerBadge • Choose a card');
       return Container(
-        height: 40,
+        height: 36,
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Text(
@@ -2043,10 +2359,11 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           textAlign: TextAlign.center,
           style: TextStyle(
             color: _humanMustBurnOnly
-                ? const Color(0xFFF97316)
-                : const Color(0xFFFDE68A),
+                ? const Color(0xFFFDBA74)
+                : const Color(0xFFFEF08A),
             fontWeight: FontWeight.w800,
-            fontSize: 12.5,
+            fontSize: 13.5,
+            shadows: const [Shadow(color: Colors.black54, blurRadius: 5)],
           ),
         ),
       );
@@ -2055,16 +2372,16 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     if (_humanMustBurnOnly) {
       final burnMove = _movesForSelectedCard.firstOrNull;
       return SizedBox(
-        height: 44,
+        height: 40,
         child: Center(
           child: ElevatedButton.icon(
             onPressed: burnMove != null ? () => _submitMove(burnMove) : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFDC2626),
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
+                  borderRadius: BorderRadius.circular(18)),
             ),
             icon: const Icon(Icons.local_fire_department_rounded, size: 16),
             label: Text(
@@ -2089,7 +2406,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           .firstOrNull;
 
       return SizedBox(
-        height: 44,
+        height: 40,
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -2134,7 +2451,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           .firstOrNull;
 
       return SizedBox(
-        height: 44,
+        height: 40,
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -2169,7 +2486,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           .firstOrNull;
 
       return SizedBox(
-        height: 44,
+        height: 40,
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -2205,7 +2522,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         ..sort();
 
       return SizedBox(
-        height: 44,
+        height: 40,
         child: ListView(
           scrollDirection: Axis.horizontal,
           shrinkWrap: true,
@@ -2234,19 +2551,22 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
       );
     }
 
-    String hint = '${card.shortRuleHint} • Tap a glowing marble';
-    if (card.rank == JackarooRank.jack && _selectedMarbleId != null) {
-      hint = 'Now tap another marble to SWAP 🔄';
+    String hint = 'Choose a marble';
+    if (card.rank == JackarooRank.jack) {
+      hint = _selectedMarbleId != null
+          ? 'Choose another marble to SWAP'
+          : 'Choose your marble to SWAP';
     }
     return Container(
-      height: 40,
+      height: 36,
       alignment: Alignment.center,
       child: Text(
         hint,
         style: const TextStyle(
-          color: Color(0xFF7DD3FC),
-          fontWeight: FontWeight.w700,
-          fontSize: 12.5,
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+          fontSize: 14,
+          shadows: [Shadow(color: Colors.black54, blurRadius: 5)],
         ),
       ),
     );
@@ -2256,22 +2576,22 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     required String label,
     required bool active,
     required VoidCallback onTap,
-    Color accent = const Color(0xFF38BDF8),
+    Color accent = const Color(0xFFFACC15),
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
           decoration: BoxDecoration(
             color: active
-                ? accent.withValues(alpha: 0.25)
-                : const Color(0xFF1E293B),
-            borderRadius: BorderRadius.circular(14),
+                ? accent.withValues(alpha: 0.28)
+                : Colors.black.withValues(alpha: 0.36),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: active ? accent : Colors.white.withValues(alpha: 0.14),
+              color: active ? accent : Colors.white.withValues(alpha: 0.22),
               width: active ? 1.8 : 1.0,
             ),
           ),
@@ -2279,7 +2599,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           child: Text(
             label,
             style: TextStyle(
-              color: active ? Colors.white : const Color(0xFFCBD5E1),
+              color: active ? Colors.white : const Color(0xFFE2E8F0),
               fontWeight: FontWeight.w800,
               fontSize: 12,
             ),
@@ -2289,44 +2609,52 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     );
   }
 
+  /// Centered crisp white Jackaroo cards floating directly on the emerald felt
+  /// (matching the reference video's clean, bold, high-contrast hand layout).
   Widget _buildHumanHandArea() {
     final hand = _myHand;
     final playableCardIds = {for (final m in _allHumanLegalMoves) m.card.id};
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF141822),
-        border: Border(
-          top: BorderSide(
-            color: _isHumanTurn
-                ? _seats[_mySeat].color.withValues(alpha: 0.72)
-                : Colors.white.withValues(alpha: 0.08),
-            width: _isHumanTurn ? 1.8 : 1.0,
-          ),
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
       child: SizedBox(
-        height: 98,
+        height: 112,
         child: hand.isEmpty
-            ? const Center(
+            ? Center(
                 child: Text(
-                  'Waiting for next deal...',
-                  style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                  'Dealing next round...',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.65),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               )
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (final card in hand)
-                    _buildPlayingCard(
-                      card: card,
-                      isPlayable:
-                          _isHumanTurn && playableCardIds.contains(card.id),
-                      isSelected: _selectedCard?.id == card.id,
-                      isBurnOnly: _humanMustBurnOnly,
+            : LayoutBuilder(
+                builder: (context, c) {
+                  final count = hand.length;
+                  final cardW = ((c.maxWidth - 20) / math.max(count, 4))
+                      .clamp(56.0, 74.0);
+                  final cardH = (cardW * 1.44).clamp(84.0, 106.0);
+                  return Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (int i = 0; i < count; i++)
+                          _buildPlayingCard(
+                            card: hand[i],
+                            width: cardW,
+                            height: cardH,
+                            isPlayable: _isHumanTurn &&
+                                playableCardIds.contains(hand[i].id),
+                            isSelected: _selectedCard?.id == hand[i].id,
+                            isBurnOnly: _humanMustBurnOnly,
+                          ),
+                      ],
                     ),
-                ],
+                  );
+                },
               ),
       ),
     );
@@ -2334,81 +2662,59 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   Widget _buildPlayingCard({
     required JackarooCard card,
+    required double width,
+    required double height,
     required bool isPlayable,
     required bool isSelected,
     required bool isBurnOnly,
   }) {
-    final textColor =
-        card.isRed ? const Color(0xFFDC2626) : const Color(0xFF111827);
+    final ink = card.isRed ? const Color(0xFFDC2626) : const Color(0xFF111827);
     final borderColor = isSelected
         ? (isBurnOnly ? const Color(0xFFEF4444) : const Color(0xFFFACC15))
-        : (isPlayable ? const Color(0xFF38BDF8) : const Color(0xFF475569));
+        : (isPlayable
+            ? const Color(0xFFE2E8F0)
+            : const Color(0xFF94A3B8).withValues(alpha: 0.55));
 
     return GestureDetector(
       onTap: isPlayable ? () => _onSelectCard(card) : null,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 190),
+        duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutBack,
-        width: 62,
-        height: 86,
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        transform: Matrix4.translationValues(0, isSelected ? -11 : 0, 0),
+        width: width,
+        height: height,
+        margin: const EdgeInsets.symmetric(horizontal: 2.0),
+        transform: Matrix4.translationValues(0, isSelected ? -14 : 0, 0),
         decoration: BoxDecoration(
-          color: isPlayable ? Colors.white : const Color(0xFFCBD5E1),
-          borderRadius: BorderRadius.circular(11),
+          color: isPlayable
+              ? const Color(0xFFFCFCFD)
+              : const Color(0xFFD5DCE2),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: borderColor,
-            width: isSelected ? 2.6 : (isPlayable ? 1.8 : 1.0),
+            width: isSelected ? 2.6 : 1.2,
           ),
           boxShadow: [
             BoxShadow(
               color: isSelected
-                  ? borderColor.withValues(alpha: 0.5)
-                  : Colors.black.withValues(alpha: 0.35),
-              blurRadius: isSelected ? 14 : 5,
-              offset: const Offset(0, 3),
+                  ? (isBurnOnly
+                          ? const Color(0xFFEF4444)
+                          : const Color(0xFFFACC15))
+                      .withValues(alpha: 0.55)
+                  : Colors.black.withValues(alpha: 0.36),
+              blurRadius: isSelected ? 14 : 6,
+              offset: Offset(0, isSelected ? 6 : 3),
             ),
           ],
         ),
         child: Opacity(
-          opacity: isPlayable ? 1.0 : 0.48,
+          opacity: isPlayable ? 1.0 : 0.72,
           child: Padding(
-            padding: const EdgeInsets.all(5),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Align(
-                  alignment: Alignment.topLeft,
-                  child: Text(
-                    '${card.rankLabel}${card.suitSymbol}',
-                    style: TextStyle(
-                      color: textColor,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 12.5,
-                      height: 1.0,
-                    ),
-                  ),
-                ),
-                Text(
-                  card.rankLabel,
-                  style: TextStyle(
-                    color: textColor,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 22,
-                    height: 1.0,
-                  ),
-                ),
-                Text(
-                  _miniTagFor(card.rank),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: textColor.withValues(alpha: 0.78),
-                    fontWeight: FontWeight.w800,
-                    fontSize: 8.5,
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(5, 4, 5, 5),
+            child: _buildCardFaceContent(
+              card,
+              ink,
+              compact: false,
+              cardWidth: width,
             ),
           ),
         ),
@@ -2416,27 +2722,376 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     );
   }
 
-  String _miniTagFor(JackarooRank rank) {
-    switch (rank) {
-      case JackarooRank.ace:
-        return 'OUT/1/11';
-      case JackarooRank.four:
-        return 'BACK 4';
-      case JackarooRank.five:
-        return 'ANY +5';
-      case JackarooRank.seven:
-        return 'SPLIT 7';
-      case JackarooRank.ten:
-        return '10/BURN';
-      case JackarooRank.jack:
-        return 'SWAP';
-      case JackarooRank.queen:
-        return '+12';
-      case JackarooRank.king:
-        return 'OUT/13⚔';
-      default:
-        return '+${rank.index + 1}';
+  /// Authentic Yalla-Jackaroo card face iconography:
+  /// Top-left stacked rank + suit, bold center rank + unmistakable rule graphic.
+  Widget _buildCardFaceContent(
+    JackarooCard card,
+    Color ink, {
+    required bool compact,
+    required double cardWidth,
+  }) {
+    final topSize = (cardWidth * (compact ? 0.22 : 0.20)).clamp(10.0, 15.0);
+    final suitSize = (cardWidth * (compact ? 0.20 : 0.18)).clamp(9.0, 13.5);
+    final bigSize = (cardWidth * (compact ? 0.44 : 0.46)).clamp(18.0, 32.0);
+    final subSize = (cardWidth * (compact ? 0.16 : 0.15)).clamp(8.0, 11.0);
+
+    Widget centerGraphic() {
+      switch (card.rank) {
+        case JackarooRank.five:
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '5',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: bigSize,
+                  height: 0.95,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final c in const [
+                    Color(0xFF22C55E),
+                    Color(0xFFF59E0B),
+                    Color(0xFFEF4444),
+                    Color(0xFF3B82F6),
+                  ])
+                    Container(
+                      width: compact ? 5 : 6.5,
+                      height: compact ? 5 : 6.5,
+                      margin: const EdgeInsets.symmetric(horizontal: 1.4),
+                      decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                    ),
+                ],
+              ),
+            ],
+          );
+        case JackarooRank.seven:
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '7',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: bigSize,
+                  height: 0.95,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '●+●=',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: subSize * 0.92,
+                  height: 1.0,
+                ),
+              ),
+            ],
+          );
+        case JackarooRank.four:
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '4',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: bigSize,
+                  height: 0.95,
+                ),
+              ),
+              Text(
+                '↩ -4',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: subSize,
+                  height: 1.05,
+                ),
+              ),
+            ],
+          );
+        case JackarooRank.ten:
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.local_fire_department_rounded,
+                color: ink,
+                size: bigSize * 0.85,
+              ),
+              Container(
+                width: cardWidth * 0.56,
+                height: 1.6,
+                margin: const EdgeInsets.symmetric(vertical: 2),
+                color: ink.withValues(alpha: 0.7),
+              ),
+              Text(
+                '10',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: subSize * 1.15,
+                  height: 1.0,
+                ),
+              ),
+            ],
+          );
+        case JackarooRank.ace:
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.arrow_circle_up_rounded,
+                color: ink,
+                size: bigSize * 0.82,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '1 • 11',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: subSize * 0.95,
+                  height: 1.0,
+                ),
+              ),
+            ],
+          );
+        case JackarooRank.king:
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.gavel_rounded,
+                color: ink,
+                size: bigSize * 0.78,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '13►⚔',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: subSize * 0.95,
+                  height: 1.0,
+                ),
+              ),
+            ],
+          );
+        case JackarooRank.jack:
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.swap_horiz_rounded,
+                color: ink,
+                size: bigSize * 0.92,
+              ),
+              Text(
+                'SWAP',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: subSize * 0.92,
+                  height: 1.0,
+                ),
+              ),
+            ],
+          );
+        case JackarooRank.queen:
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Q',
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: bigSize * 0.95,
+                  height: 0.95,
+                ),
+              ),
+              Text(
+                '+12',
+                style: TextStyle(
+                  color: ink.withValues(alpha: 0.85),
+                  fontWeight: FontWeight.w900,
+                  fontSize: subSize,
+                  height: 1.05,
+                ),
+              ),
+            ],
+          );
+        default:
+          return Text(
+            card.rankLabel,
+            style: TextStyle(
+              color: ink,
+              fontWeight: FontWeight.w900,
+              fontSize: bigSize * 1.05,
+              height: 1.0,
+            ),
+          );
+      }
     }
+
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          top: 0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                card.rankLabel,
+                style: TextStyle(
+                  color: ink,
+                  fontWeight: FontWeight.w900,
+                  fontSize: topSize,
+                  height: 0.95,
+                ),
+              ),
+              Text(
+                card.suitSymbol,
+                style: TextStyle(
+                  color: ink,
+                  fontSize: suitSize,
+                  height: 0.95,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Align(
+          alignment: const Alignment(0.10, 0.35),
+          child: centerGraphic(),
+        ),
+      ],
+    );
+  }
+
+  /// Compact bottom utility bar floating over the emerald felt
+  /// (Sound toggle, BGM toggle, Quick Emotes in MP / Solo status, Settings).
+  Widget _buildBottomControlBar() {
+    final myEmote = _activeEmotes[_mySeat];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+      child: Row(
+        children: [
+          _glassIconBtn(
+            icon: _sfxMuted
+                ? Icons.volume_off_rounded
+                : Icons.volume_up_rounded,
+            tooltip: _sfxMuted ? 'Unmute Sound' : 'Mute Sound',
+            iconColor: _sfxMuted ? const Color(0xFFFCA5A5) : Colors.white,
+            onTap: () {
+              setState(() {
+                _sfxMuted = !_sfxMuted;
+                _sfx.muted = _sfxMuted;
+              });
+              _sfx.syncBgm();
+            },
+          ),
+          const SizedBox(width: 8),
+          _glassIconBtn(
+            icon: _bgmEnabled && widget.voiceRoomTitle == null
+                ? Icons.music_note_rounded
+                : Icons.music_off_rounded,
+            tooltip: 'Toggle Lounge BGM',
+            iconColor: (_bgmEnabled && widget.voiceRoomTitle == null)
+                ? const Color(0xFF6EE7B7)
+                : const Color(0xFF94A3B8),
+            onTap: () {
+              setState(() {
+                _bgmEnabled = !_bgmEnabled;
+                _sfx.bgmEnabled = _bgmEnabled;
+              });
+              _sfx.syncBgm();
+            },
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _isMp
+                ? SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final e in _quickEmotes)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 5),
+                            child: InkWell(
+                              onTap: () => _sendEmote(e),
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: myEmote == e
+                                      ? const Color(0xFFF59E0B)
+                                          .withValues(alpha: 0.30)
+                                      : Colors.black.withValues(alpha: 0.32),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                  ),
+                                ),
+                                child: Text(
+                                  e,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  )
+                : Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.30),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Jackaroo 2v2 • Tap a card to play',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.62),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 8),
+          if (!_isMp)
+            _glassIconBtn(
+              icon: Icons.refresh_rounded,
+              tooltip: 'New Solo Match',
+              onTap: _startNewSoloGame,
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _buildVictoryOverlay() {
