@@ -8,14 +8,19 @@ class GameSoundService {
   static const String _wrongAsset = 'sounds/message_out.mp3';
 
   static bool _initialized = false;
+  static AudioPlayer? _sfxPlayer;
 
   static Future<void> ensureInitialized() async {
     if (_initialized) return;
     _initialized = true;
+    _sfxPlayer ??= AudioPlayer()
+      ..positionUpdater = null
+      ..setPlayerMode(PlayerMode.lowLatency)
+      ..setReleaseMode(ReleaseMode.stop);
     debugPrint("GameSoundService: Initialized");
   }
 
-  // Fire-and-forget sound playback using audioplayers (better for SFX)
+  // Fire-and-forget sound playback using a reused leak-free AudioPlayer
   static Future<void> playCorrect() async {
     _playSound(_correctAsset, 1.0);
   }
@@ -34,10 +39,12 @@ class GameSoundService {
 
   static void _playSound(String asset, double volume) async {
     try {
-      final player = AudioPlayer();
-      await player.setPlayerMode(PlayerMode.lowLatency);
+      final player = _sfxPlayer ??= AudioPlayer()
+        ..positionUpdater = null
+        ..setPlayerMode(PlayerMode.lowLatency)
+        ..setReleaseMode(ReleaseMode.stop);
+      await player.stop();
       await player.setVolume(volume);
-      await player.setReleaseMode(ReleaseMode.release);
       await player.play(AssetSource(asset), mode: PlayerMode.lowLatency);
       debugPrint("GameSoundService: Playing $asset at volume $volume");
     } catch (e) {

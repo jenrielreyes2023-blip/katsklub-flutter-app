@@ -95,7 +95,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     isDownloading: false,
     isComplete: false,
   );
-  String? _localCardBackPath;
+  File? _localCardBackFile;
 
   // Human interaction state
   JackarooCard? _selectedCard;
@@ -509,13 +509,22 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   Future<void> _decodeCachedAssets() async {
     final rm = JackarooResourceManager.instance;
-    _localCardBackPath = rm.localPathFor('card_back');
+    final cardBackPath = rm.localPathFor('card_back');
+    _localCardBackFile =
+        (cardBackPath != null && File(cardBackPath).existsSync())
+            ? File(cardBackPath)
+            : null;
     final boardPath = rm.localPathFor('wood_board');
     if (boardPath != null && File(boardPath).existsSync()) {
       try {
         final bytes = await File(boardPath).readAsBytes();
-        final codec = await ui.instantiateImageCodec(bytes);
+        final codec = await ui.instantiateImageCodec(
+          bytes,
+          targetWidth: 1024,
+          targetHeight: 1024,
+        );
         final frame = await codec.getNextFrame();
+        codec.dispose();
         if (mounted) {
           if (_ownsWoodImage) {
             _vfx.woodBoardImage?.dispose();
@@ -1731,8 +1740,10 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                                             ),
                                           ),
                                         ),
-                                        IgnorePointer(
-                                          child: _buildCenterArena(boardSize),
+                                        RepaintBoundary(
+                                          child: IgnorePointer(
+                                            child: _buildCenterArena(boardSize),
+                                          ),
                                         ),
                                         if (_flyingCard != null)
                                           IgnorePointer(
@@ -2342,6 +2353,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           ? CachedNetworkImage(
               imageUrl: seat.avatarUrl,
               fit: BoxFit.cover,
+              memCacheWidth: 160,
+              memCacheHeight: 160,
               errorWidget: (_, __, ___) => Center(
                 child: Text(
                   seat.name.isNotEmpty ? seat.name[0].toUpperCase() : '?',
@@ -2473,9 +2486,12 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         ],
       ),
       clipBehavior: Clip.antiAlias,
-      child: (_localCardBackPath != null &&
-              File(_localCardBackPath!).existsSync())
-          ? Image.file(File(_localCardBackPath!), fit: BoxFit.cover)
+      child: _localCardBackFile != null
+          ? Image.file(
+              _localCardBackFile!,
+              fit: BoxFit.cover,
+              cacheWidth: 240,
+            )
           : CachedNetworkImage(
               imageUrl: JackarooAssets.cardBackUrl,
               fit: BoxFit.cover,
@@ -2874,12 +2890,14 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
           ),
         );
       },
-      child: _buildCenterPlayedCardFace(
-        fc.card,
-        cardW,
-        cardH,
-        isTop: true,
-        highlightBorder: _seats[fc.playedBy].color,
+      child: RepaintBoundary(
+        child: _buildCenterPlayedCardFace(
+          fc.card,
+          cardW,
+          cardH,
+          isTop: true,
+          highlightBorder: _seats[fc.playedBy].color,
+        ),
       ),
     );
   }
@@ -2934,21 +2952,26 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                             tween: Tween(begin: 0.0, end: 1.0),
                             duration: Duration(milliseconds: 220 + i * 45),
                             curve: Curves.easeOutCubic,
-                            builder: (context, v, child) => Opacity(
-                              opacity: v,
-                              child: Transform.translate(
-                                offset: Offset(0, (1.0 - v) * 26.0),
-                                child: child,
+                            builder: (context, v, child) {
+                              if (v >= 0.999) return child!;
+                              return Opacity(
+                                opacity: v,
+                                child: Transform.translate(
+                                  offset: Offset(0, (1.0 - v) * 26.0),
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: RepaintBoundary(
+                              child: _buildPlayingCard(
+                                card: hand[i],
+                                width: cardW,
+                                height: cardH,
+                                isPlayable: _isHumanTurn &&
+                                    playableCardIds.contains(hand[i].id),
+                                isSelected: _selectedCard?.id == hand[i].id,
+                                isBurnOnly: _humanMustBurnOnly,
                               ),
-                            ),
-                            child: _buildPlayingCard(
-                              card: hand[i],
-                              width: cardW,
-                              height: cardH,
-                              isPlayable: _isHumanTurn &&
-                                  playableCardIds.contains(hand[i].id),
-                              isSelected: _selectedCard?.id == hand[i].id,
-                              isBurnOnly: _humanMustBurnOnly,
                             ),
                           ),
                         ),
@@ -2968,7 +2991,10 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     required bool isSelected,
     required bool isBurnOnly,
   }) {
-    final ink = card.isRed ? const Color(0xFFDC2626) : const Color(0xFF111827);
+    final baseInk =
+        card.isRed ? const Color(0xFFDC2626) : const Color(0xFF111827);
+    // Tint directly instead of wrapping in `Opacity` (eliminates offscreen GPU saveLayer!)
+    final ink = isPlayable ? baseInk : baseInk.withValues(alpha: 0.58);
     final borderColor = isSelected
         ? (isBurnOnly ? const Color(0xFFEF4444) : const Color(0xFFFACC15))
         : (isPlayable
@@ -3004,16 +3030,13 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
             ),
           ],
         ),
-        child: Opacity(
-          opacity: isPlayable ? 1.0 : 0.72,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(5, 4, 5, 5),
-            child: _buildCardFaceContent(
-              card,
-              ink,
-              compact: false,
-              cardWidth: width,
-            ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(5, 4, 5, 5),
+          child: _buildCardFaceContent(
+            card,
+            ink,
+            compact: false,
+            cardWidth: width,
           ),
         ),
       ),

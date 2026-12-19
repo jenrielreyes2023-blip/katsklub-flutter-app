@@ -729,31 +729,25 @@ class JackarooBoardPainter extends CustomPainter {
     _drawParticles(canvas);
   }
 
+  static final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+  static final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
+
   void _drawDestinationPreviews(Canvas canvas, double s, double holeR) {
     if (previewTrackIndices.isEmpty && previewHomeTargets.isEmpty) return;
     final pulse = 0.5 + 0.5 * math.sin(vfx.pulsePhase * 2 * math.pi);
 
     void drawTarget(Offset pt) {
-      canvas.drawCircle(
-        pt,
-        holeR * (1.55 + 0.42 * pulse),
-        Paint()
-          ..color =
-              const Color(0xFF38BDF8).withValues(alpha: 0.28 + 0.22 * pulse),
-      );
-      canvas.drawCircle(
-        pt,
-        holeR * 1.18,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..color = const Color(0xFF7DD3FC),
-      );
-      canvas.drawCircle(
-        pt,
-        holeR * 0.50,
-        Paint()..color = Colors.white.withValues(alpha: 0.95),
-      );
+      _fillPaint.color =
+          const Color(0xFF38BDF8).withValues(alpha: 0.28 + 0.22 * pulse);
+      canvas.drawCircle(pt, holeR * (1.55 + 0.42 * pulse), _fillPaint);
+
+      _strokePaint
+        ..strokeWidth = 2.5
+        ..color = const Color(0xFF7DD3FC);
+      canvas.drawCircle(pt, holeR * 1.18, _strokePaint);
+
+      _fillPaint.color = Colors.white.withValues(alpha: 0.95);
+      canvas.drawCircle(pt, holeR * 0.50, _fillPaint);
     }
 
     for (final t in previewTrackIndices) {
@@ -777,14 +771,10 @@ class JackarooBoardPainter extends CustomPainter {
       final eased = Curves.easeOutCubic.transform(t);
       final radius = r.maxRadius * (0.25 + 0.75 * eased);
       final alpha = (1.0 - t).clamp(0.0, 1.0);
-      canvas.drawCircle(
-        r.center,
-        radius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = r.strokeWidth * (1.0 - 0.55 * t)
-          ..color = r.color.withValues(alpha: alpha * 0.9),
-      );
+      _strokePaint
+        ..strokeWidth = r.strokeWidth * (1.0 - 0.55 * t)
+        ..color = r.color.withValues(alpha: alpha * 0.9);
+      canvas.drawCircle(r.center, radius, _strokePaint);
     }
   }
 
@@ -800,16 +790,17 @@ class JackarooBoardPainter extends CustomPainter {
               : (m.isSwapArc
                   ? const Color(0xFFFACC15)
                   : const Color(0xFFFDE047)));
-      const trailSamples = 8;
+      const trailSamples = 5;
       for (int i = 1; i <= trailSamples; i++) {
-        final backT = (t - i * 0.026).clamp(0.0, 1.0);
+        final backT = (t - i * 0.032).clamp(0.0, 1.0);
         final sample = m.sample(backT);
-        final fade = (1.0 - i / (trailSamples + 1)) * 0.55;
+        final fade = (1.0 - i / (trailSamples + 1)) * 0.52;
         final pos = Offset(sample.ground.dx, sample.ground.dy - sample.lift);
+        _fillPaint.color = trailColor.withValues(alpha: fade);
         canvas.drawCircle(
           pos,
-          marbleR * (0.85 - i * 0.08),
-          Paint()..color = trailColor.withValues(alpha: fade),
+          marbleR * (0.84 - i * 0.11),
+          _fillPaint,
         );
       }
     }
@@ -831,29 +822,18 @@ class JackarooBoardPainter extends CustomPainter {
       final isSelectable = selectableMarbleIds.contains(m.id);
 
       if (isSelected) {
-        canvas.drawCircle(
-          pos,
-          marbleR * 1.68,
-          Paint()..color = Colors.white.withValues(alpha: 0.28),
-        );
-        canvas.drawCircle(
-          pos,
-          marbleR * 1.44,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.6
-            ..color = Colors.white,
-        );
+        _fillPaint.color = Colors.white.withValues(alpha: 0.28);
+        canvas.drawCircle(pos, marbleR * 1.68, _fillPaint);
+        _strokePaint
+          ..strokeWidth = 2.6
+          ..color = Colors.white;
+        canvas.drawCircle(pos, marbleR * 1.44, _strokePaint);
       } else if (isSelectable) {
-        canvas.drawCircle(
-          pos,
-          marbleR * (1.28 + 0.28 * pulse),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.4
-            ..color =
-                const Color(0xFFFDE047).withValues(alpha: 0.65 + 0.35 * pulse),
-        );
+        _strokePaint
+          ..strokeWidth = 2.4
+          ..color =
+              const Color(0xFFFDE047).withValues(alpha: 0.65 + 0.35 * pulse);
+        canvas.drawCircle(pos, marbleR * (1.28 + 0.28 * pulse), _strokePaint);
       }
 
       _drawCrystalMarble(
@@ -910,7 +890,7 @@ class JackarooBoardPainter extends CustomPainter {
     ..filterQuality = FilterQuality.medium;
 
   /// Draws a crisp 3D crystal glass marble using pre-rendered GPU texture sprites
-  /// (ZERO `RadialGradient.createShader` allocations and ZERO `MaskFilter.blur` per frame!).
+  /// (ZERO `RadialGradient.createShader`, `MaskFilter.blur`, or `Paint` allocations per frame!).
   void _drawCrystalMarble(
     Canvas canvas, {
     required Offset groundCenter,
@@ -932,16 +912,10 @@ class JackarooBoardPainter extends CustomPainter {
       groundCenter.dx + 1.4 + lift * 0.14,
       groundCenter.dy + 2.3 + lift * 0.16,
     );
-    canvas.drawCircle(
-      shadowCenter,
-      r * 1.08 * shadowScale,
-      Paint()..color = Colors.black.withValues(alpha: shadowAlpha * 0.55),
-    );
-    canvas.drawCircle(
-      shadowCenter,
-      r * 0.80 * shadowScale,
-      Paint()..color = Colors.black.withValues(alpha: shadowAlpha),
-    );
+    _fillPaint.color = Colors.black.withValues(alpha: shadowAlpha * 0.55);
+    canvas.drawCircle(shadowCenter, r * 1.08 * shadowScale, _fillPaint);
+    _fillPaint.color = Colors.black.withValues(alpha: shadowAlpha);
+    canvas.drawCircle(shadowCenter, r * 0.80 * shadowScale, _fillPaint);
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
@@ -949,16 +923,10 @@ class JackarooBoardPainter extends CustomPainter {
 
     // Optional action aura (fast solid translucent rings, zero shader allocation!)
     if (glowColor != null) {
-      canvas.drawCircle(
-        Offset.zero,
-        r * 1.48,
-        Paint()..color = glowColor.withValues(alpha: 0.22),
-      );
-      canvas.drawCircle(
-        Offset.zero,
-        r * 1.24,
-        Paint()..color = glowColor.withValues(alpha: 0.32),
-      );
+      _fillPaint.color = glowColor.withValues(alpha: 0.22);
+      canvas.drawCircle(Offset.zero, r * 1.48, _fillPaint);
+      _fillPaint.color = glowColor.withValues(alpha: 0.32);
+      canvas.drawCircle(Offset.zero, r * 1.24, _fillPaint);
     }
 
     // 2. Blit pre-rendered 3× HD marble sprite (single GPU draw call, zero shaders!)
@@ -975,24 +943,18 @@ class JackarooBoardPainter extends CustomPainter {
       canvas.drawImageRect(sprite, src, dst, _spritePaint);
     } else {
       // Lightweight fallback before async sprite build completes (~1st frame only)
-      canvas.drawCircle(Offset.zero, r, Paint()..color = seat.color);
-      canvas.drawCircle(
-        Offset(-r * 0.25, -r * 0.30),
-        r * 0.28,
-        Paint()..color = Colors.white.withValues(alpha: 0.65),
-      );
+      _fillPaint.color = seat.color;
+      canvas.drawCircle(Offset.zero, r, _fillPaint);
+      _fillPaint.color = Colors.white.withValues(alpha: 0.65);
+      canvas.drawCircle(Offset(-r * 0.25, -r * 0.30), r * 0.28, _fillPaint);
     }
 
     // 3. Golden protection shield ring when protected on Base Start Cell
     if (isProtected) {
-      canvas.drawCircle(
-        Offset.zero,
-        r * 1.24,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2
-          ..color = const Color(0xFFFACC15),
-      );
+      _strokePaint
+        ..strokeWidth = 2.2
+        ..color = const Color(0xFFFACC15);
+      canvas.drawCircle(Offset.zero, r * 1.24, _strokePaint);
     }
 
     canvas.restore();
@@ -1011,7 +973,7 @@ class JackarooBoardPainter extends CustomPainter {
         p.origin.dy + math.sin(p.angle) * dist + p.gravity * t * t,
       );
       final rad = p.radius * (1.0 - 0.55 * t);
-      final paint = Paint()..color = p.color.withValues(alpha: alpha);
+      _fillPaint.color = p.color.withValues(alpha: alpha);
 
       if (p.isStar) {
         final path = Path()
@@ -1024,9 +986,9 @@ class JackarooBoardPainter extends CustomPainter {
           ..lineTo(pos.dx - rad * 1.7, pos.dy)
           ..lineTo(pos.dx - rad * 0.55, pos.dy - rad * 0.55)
           ..close();
-        canvas.drawPath(path, paint);
+        canvas.drawPath(path, _fillPaint);
       } else {
-        canvas.drawCircle(pos, rad, paint);
+        canvas.drawCircle(pos, rad, _fillPaint);
       }
     }
   }

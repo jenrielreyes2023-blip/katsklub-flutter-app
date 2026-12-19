@@ -19,10 +19,10 @@ class MessageSoundService {
     if (_initialized) return;
     _initialized = true;
     try {
-      _incomingPlayer = AudioPlayer();
-      _outgoingPlayer = AudioPlayer();
-      _messageAlertPlayer = AudioPlayer();
-      _notificationPlayer = AudioPlayer();
+      _incomingPlayer = AudioPlayer()..positionUpdater = null;
+      _outgoingPlayer = AudioPlayer()..positionUpdater = null;
+      _messageAlertPlayer = AudioPlayer()..positionUpdater = null;
+      _notificationPlayer = AudioPlayer()..positionUpdater = null;
       debugPrint("MessageSoundService: Initialized");
     } catch (e) {
       debugPrint("MessageSoundService init error: $e");
@@ -31,7 +31,7 @@ class MessageSoundService {
 
   static Future<void> playIncoming() async {
     try {
-      final player = _incomingPlayer ?? AudioPlayer();
+      final player = _incomingPlayer ?? (AudioPlayer()..positionUpdater = null);
       await player.stop();
       await player.play(AssetSource(_incomingAsset));
       debugPrint("MessageSoundService: Playing incoming sound");
@@ -42,7 +42,7 @@ class MessageSoundService {
 
   static Future<void> playOutgoing() async {
     try {
-      final player = _outgoingPlayer ?? AudioPlayer();
+      final player = _outgoingPlayer ?? (AudioPlayer()..positionUpdater = null);
       await player.stop();
       await player.play(AssetSource(_outgoingAsset));
       debugPrint("MessageSoundService: Playing outgoing sound");
@@ -53,7 +53,8 @@ class MessageSoundService {
 
   static Future<void> playMessageAlert() async {
     try {
-      final player = _messageAlertPlayer ?? AudioPlayer();
+      final player =
+          _messageAlertPlayer ?? (AudioPlayer()..positionUpdater = null);
       await player.stop();
       await player.play(AssetSource(_messageAlertAsset));
       debugPrint("MessageSoundService: Playing message alert sound");
@@ -64,7 +65,8 @@ class MessageSoundService {
 
   static Future<void> playNotification() async {
     try {
-      final player = _notificationPlayer ?? AudioPlayer();
+      final player =
+          _notificationPlayer ?? (AudioPlayer()..positionUpdater = null);
       await player.stop();
       await player.play(AssetSource(_notificationAsset));
       debugPrint("MessageSoundService: Playing notification sound");
