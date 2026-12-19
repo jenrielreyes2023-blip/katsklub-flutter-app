@@ -98,6 +98,7 @@ class _SignupScreenState extends State<SignupScreen> {
 
   final Map<String, UsernameAvailabilityResult> _usernameCheckCache =
       <String, UsernameAvailabilityResult>{};
+  final int _suggestionSeed = 10 + math.Random().nextInt(80);
 
   Timer? _usernameDebounce;
   List<CountryOption> _countries = const <CountryOption>[];
@@ -766,44 +767,49 @@ class _SignupScreenState extends State<SignupScreen> {
 
 
   Future<void> _prefillBestSuggestedUsername() async {
+    final candidates = _usernameSuggestionPool;
+    if (candidates.isEmpty) {
+      if (_normalizedUsername.isNotEmpty) {
+        _scheduleUsernameCheck(immediate: true);
+      }
+      return;
+    }
+
+    final toCheck = candidates
+        .where((c) => !_usernameCheckCache.containsKey(c))
+        .take(8)
+        .toList();
+
+    if (toCheck.isNotEmpty) {
+      await Future.wait(
+        toCheck.map((candidate) async {
+          final result =
+              await widget.authService.checkUsernameAvailability(candidate);
+          _usernameCheckCache[candidate] = result;
+        }),
+      );
+    }
+
+    if (!mounted) {
+      return;
+    }
+
     if (_normalizedUsername.isNotEmpty) {
+      setState(() {});
       _scheduleUsernameCheck(immediate: true);
       return;
     }
 
-    final suggestions = _usernameSuggestions;
-    if (suggestions.isEmpty) {
-      return;
-    }
-
-    for (final suggestion in suggestions) {
-      final cached = _usernameCheckCache[suggestion];
-      if (cached != null) {
-        if (cached.ok && cached.available) {
-          if (!mounted || _normalizedUsername.isNotEmpty) {
-            return;
-          }
-          _applySuggestedUsername(suggestion, cachedResult: cached);
-          return;
-        }
-        continue;
-      }
-
-      final result =
-          await widget.authService.checkUsernameAvailability(suggestion);
-      _usernameCheckCache[suggestion] = result;
-      if (!mounted || _normalizedUsername.isNotEmpty) {
-        return;
-      }
-      if (result.ok && result.available) {
-        _applySuggestedUsername(suggestion, cachedResult: result);
+    for (final candidate in candidates) {
+      final cached = _usernameCheckCache[candidate];
+      if (cached != null && cached.ok && cached.available) {
+        _applySuggestedUsername(candidate, cachedResult: cached);
         return;
       }
     }
 
-    if (_normalizedUsername.isEmpty) {
-      _selectSuggestedUsername(suggestions.first);
-    }
+    // All checked candidates were taken or failed to verify; refresh chips without prefilling a taken username.
+    setState(() {});
   }
 
   void _applySuggestedUsername(
@@ -1117,38 +1123,65 @@ class _SignupScreenState extends State<SignupScreen> {
     return value
         .trim()
         .toLowerCase()
-        .replaceAll(RegExp(r'\s+'), '_')
-        .replaceAll(RegExp(r'[^a-z0-9_]'), '');
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
   }
 
-  List<String> get _usernameSuggestions {
+  String _trimUsernameCandidate(String value) {
+    final trimmed = value.length > 24 ? value.substring(0, 24) : value;
+    return trimmed.replaceAll(RegExp(r'^_+|_+$'), '');
+  }
+
+  List<String> get _usernameSuggestionPool {
     final first = _normalizeSuggestionBase(_firstNameController.text);
     final last = _normalizeSuggestionBase(_lastNameController.text);
-    final emailBase = _normalizeSuggestionBase(
-      _normalizedEmail.split('@').isNotEmpty ? _normalizedEmail.split('@').first : '',
-    );
+    final emailBase = (!_isPhoneSignup && _normalizedEmail.contains('@'))
+        ? _normalizeSuggestionBase(_normalizedEmail.split('@').first)
+        : '';
     final year = DateTime.now().year;
-    final candidates = <String>[
+    final shortYear = year.toString().substring(2);
+    final seed1 = _suggestionSeed;
+    final seed2 = _suggestionSeed + 7;
+
+    final primaryBase = first.isNotEmpty
+        ? first
+        : (emailBase.isNotEmpty ? emailBase : 'kats');
+
+    final rawCandidates = <String>[
       if (first.isNotEmpty) first,
       if (first.isNotEmpty && last.isNotEmpty) '${first}_$last',
       if (first.isNotEmpty && last.isNotEmpty) '$first$last',
       if (first.isNotEmpty && last.isNotEmpty) '${first}_${last[0]}',
       if (first.isNotEmpty) '${first}_$year',
       if (emailBase.isNotEmpty) emailBase,
-      if (emailBase.isNotEmpty) '${emailBase}_$year',
-      if (first.isNotEmpty && last.isNotEmpty) '$first${year.toString().substring(2)}',
+      if (emailBase.isNotEmpty) '${emailBase}_$shortYear',
+      if (first.isNotEmpty) '$first$seed1',
+      if (first.isNotEmpty && last.isNotEmpty) '${first}_${last}_$seed1',
+      '${primaryBase}_$seed2',
+      'kats_$primaryBase',
     ];
 
     final results = <String>[];
-    for (final candidate in candidates) {
+    for (final raw in rawCandidates) {
+      final candidate = _trimUsernameCandidate(raw);
       if (_usernamePattern.hasMatch(candidate) && !results.contains(candidate)) {
         results.add(candidate);
       }
-      if (results.length == 5) {
-        break;
-      }
     }
     return results;
+  }
+
+  List<String> get _usernameSuggestions {
+    return _usernameSuggestionPool
+        .where((candidate) {
+          final cached = _usernameCheckCache[candidate];
+          if (cached != null && cached.ok && !cached.available) {
+            return false;
+          }
+          return true;
+        })
+        .take(5)
+        .toList();
   }
 
   String get _normalizedEmail => _emailController.text.trim().toLowerCase();
