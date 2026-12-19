@@ -80,8 +80,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       _sortMode == _CommentSortMode.newest ? 'newest' : 'relevance';
   final Map<int, List<PostComment>> _repliesByComment =
       <int, List<PostComment>>{};
+  final Map<int, bool> _repliesHasMore = <int, bool>{};
+  final Map<int, int?> _repliesNextAfterId = <int, int?>{};
   final Set<int> _expandedReplyThreads = <int>{};
   final Set<int> _loadingReplyThreads = <int>{};
+  final Set<int> _loadingMoreReplyThreads = <int>{};
   _ReplyTarget? _activeReplyTarget;
   String? _attachedGifUrl;
   int _musicCarouselIndex = 0;
@@ -224,8 +227,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       setState(() {
         _comments = page.comments;
         _repliesByComment.clear();
+        _repliesHasMore.clear();
+        _repliesNextAfterId.clear();
         _expandedReplyThreads.clear();
         _loadingReplyThreads.clear();
+        _loadingMoreReplyThreads.clear();
         _nextCommentsBeforeId = page.nextBeforeId;
         _hasMoreComments = page.hasMore;
         _isLoadingMoreComments = false;
@@ -521,16 +527,31 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       setState(() {
         if (activeReplyTarget != null) {
           final parentId = activeReplyTarget.parentCommentId;
+          final hadLoadedReplies = _repliesByComment.containsKey(parentId);
           final existingReplies =
               _repliesByComment[parentId] ?? const <PostComment>[];
-          _repliesByComment[parentId] = [result.comment, ...existingReplies]
+          final mergedReplies = [...existingReplies, result.comment]
               .fold<List<PostComment>>(<PostComment>[], (list, item) {
             if (list.any((existing) => existing.id == item.id)) {
               return list;
             }
             return [...list, item];
           });
+          _repliesByComment[parentId] = mergedReplies;
           _expandedReplyThreads.add(parentId);
+          _comments = _comments.map((comment) {
+            if (comment.id == parentId) {
+              if (!hadLoadedReplies && comment.replyCount > 0) {
+                _repliesHasMore[parentId] = true;
+                _repliesNextAfterId[parentId] = null;
+              }
+              final nextCount = comment.replyCount + 1 > mergedReplies.length
+                  ? comment.replyCount + 1
+                  : mergedReplies.length;
+              return comment.copyWith(replyCount: nextCount);
+            }
+            return comment;
+          }).toList();
         } else {
           _comments = [result.comment, ..._comments];
         }
@@ -591,6 +612,27 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     });
   }
 
+  List<PostComment> _mergeRepliesChronologically(
+    List<PostComment> existing,
+    List<PostComment> incoming,
+  ) {
+    final byId = <int, PostComment>{};
+    for (final item in existing) {
+      byId[item.id] = item;
+    }
+    for (final item in incoming) {
+      byId[item.id] = item;
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) {
+        final dateA = a.createdAt ?? DateTime(1970);
+        final dateB = b.createdAt ?? DateTime(1970);
+        final cmp = dateA.compareTo(dateB);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+    return merged;
+  }
+
   Future<void> _toggleReplies(PostComment comment) async {
     final commentId = comment.id;
     if (_expandedReplyThreads.contains(commentId)) {
@@ -614,17 +656,70 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
     });
 
     try {
-      final replies = await _feedService.loadCommentReplies(commentId);
+      final page = await _feedService.loadCommentRepliesPage(
+        commentId,
+        limit: 5,
+      );
       if (!mounted) {
         return;
       }
       setState(() {
-        _repliesByComment[commentId] = replies;
+        _repliesByComment[commentId] = page.replies;
+        _repliesHasMore[commentId] = page.hasMore;
+        _repliesNextAfterId[commentId] = page.nextAfterId;
+        _comments = _comments
+            .map((item) => item.id == commentId
+                ? item.copyWith(replyCount: page.totalCount)
+                : item)
+            .toList();
       });
     } finally {
       if (mounted) {
         setState(() {
           _loadingReplyThreads.remove(commentId);
+        });
+      }
+    }
+  }
+
+  Future<void> _loadMoreReplies(PostComment comment) async {
+    final commentId = comment.id;
+    if (_loadingMoreReplyThreads.contains(commentId) ||
+        _loadingReplyThreads.contains(commentId) ||
+        _repliesHasMore[commentId] != true) {
+      return;
+    }
+
+    setState(() {
+      _loadingMoreReplyThreads.add(commentId);
+    });
+
+    try {
+      final page = await _feedService.loadCommentRepliesPage(
+        commentId,
+        limit: 5,
+        afterId: _repliesNextAfterId[commentId],
+      );
+      if (!mounted) {
+        return;
+      }
+      final existing = _repliesByComment[commentId] ?? const <PostComment>[];
+      final merged = _mergeRepliesChronologically(existing, page.replies);
+      setState(() {
+        _repliesByComment[commentId] = merged;
+        _repliesHasMore[commentId] =
+            page.hasMore && merged.length < page.totalCount;
+        _repliesNextAfterId[commentId] = page.nextAfterId;
+        _comments = _comments
+            .map((item) => item.id == commentId
+                ? item.copyWith(replyCount: page.totalCount)
+                : item)
+            .toList();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loadingMoreReplyThreads.remove(commentId);
         });
       }
     }
@@ -1504,17 +1599,28 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                   _expandedReplyThreads.contains(comment.id);
                               final isLoadingReplies =
                                   _loadingReplyThreads.contains(comment.id);
+                              final hasMoreReplies =
+                                  _repliesHasMore[comment.id] == true &&
+                                      replies.length < comment.replyCount;
+                              final isLoadingMoreReplies =
+                                  _loadingMoreReplyThreads.contains(comment.id);
 
                               return PostDetailCommentThreadBlock(
                                 comment: comment,
                                 replies: replies,
                                 isRepliesExpanded: isRepliesExpanded,
                                 isLoadingReplies: isLoadingReplies,
+                                hasMoreReplies: hasMoreReplies,
+                                isLoadingMoreReplies: isLoadingMoreReplies,
                                 onLike: () => _toggleLikeComment(comment),
                                 onLikeReply: _toggleLikeComment,
                                 onReply: () => _startReply(comment),
-                                onToggleReplies: comment.replyCount > 0
+                                onToggleReplies: comment.replyCount > 0 ||
+                                        replies.isNotEmpty
                                     ? () => _toggleReplies(comment)
+                                    : null,
+                                onLoadMoreReplies: hasMoreReplies
+                                    ? () => _loadMoreReplies(comment)
                                     : null,
                                 onReplyToReply: (reply) =>
                                     _startReplyToReply(comment, reply),

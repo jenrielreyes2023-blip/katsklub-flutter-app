@@ -137,6 +137,20 @@ class CommentPageResult {
   final int? nextBeforeId;
 }
 
+class CommentRepliesPageResult {
+  const CommentRepliesPageResult({
+    required this.replies,
+    required this.totalCount,
+    required this.hasMore,
+    required this.nextAfterId,
+  });
+
+  final List<PostComment> replies;
+  final int totalCount;
+  final bool hasMore;
+  final int? nextAfterId;
+}
+
 class CommentCreateResult {
   const CommentCreateResult({
     required this.comment,
@@ -2254,6 +2268,52 @@ class FeedService {
         .map(PostComment.fromJson)
         .where((comment) => comment.id > 0)
         .toList();
+  }
+
+  Future<CommentRepliesPageResult> loadCommentRepliesPage(
+    int commentId, {
+    int limit = 5,
+    int? afterId,
+  }) async {
+    if (commentId <= 0) {
+      return const CommentRepliesPageResult(
+        replies: <PostComment>[],
+        totalCount: 0,
+        hasMore: false,
+        nextAfterId: null,
+      );
+    }
+
+    final cleanLimit = limit < 1
+        ? 5
+        : limit > 50
+            ? 50
+            : limit;
+    final query = StringBuffer('/api/comments/$commentId/replies?limit=$cleanLimit');
+    if (afterId != null && afterId > 0) {
+      query.write('&afterId=$afterId');
+    }
+
+    final data = await _authenticatedGet(query.toString());
+    final rawReplies = data['replies'];
+    final parsedReplies = rawReplies is List
+        ? rawReplies
+            .whereType<Map<String, dynamic>>()
+            .map(PostComment.fromJson)
+            .where((comment) => comment.id > 0)
+            .toList()
+        : const <PostComment>[];
+    final totalCount =
+        _readNullableInt(data['totalCount']) ?? parsedReplies.length;
+    final hasMore = data['hasMore'] == true;
+    final nextAfterId = _readNullableInt(data['nextAfterId']);
+
+    return CommentRepliesPageResult(
+      replies: parsedReplies,
+      totalCount: totalCount,
+      hasMore: hasMore,
+      nextAfterId: nextAfterId,
+    );
   }
 
   Future<User?> loadUserProfile(String username) async {

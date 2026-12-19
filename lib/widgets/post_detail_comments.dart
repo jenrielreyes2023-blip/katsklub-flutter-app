@@ -258,12 +258,15 @@ class PostDetailCommentThreadBlock extends StatelessWidget {
     required this.replies,
     required this.isRepliesExpanded,
     required this.isLoadingReplies,
+    this.hasMoreReplies = false,
+    this.isLoadingMoreReplies = false,
     required this.onLike,
     required this.onLikeReply,
     required this.onReply,
     required this.onReplyToReply,
     required this.onLongPressComment,
     this.onToggleReplies,
+    this.onLoadMoreReplies,
     this.commentKey,
     this.replyKeyResolver,
     this.highlightedCommentId,
@@ -274,12 +277,15 @@ class PostDetailCommentThreadBlock extends StatelessWidget {
   final List<PostComment> replies;
   final bool isRepliesExpanded;
   final bool isLoadingReplies;
+  final bool hasMoreReplies;
+  final bool isLoadingMoreReplies;
   final VoidCallback onLike;
   final ValueChanged<PostComment> onLikeReply;
   final VoidCallback onReply;
   final ValueChanged<PostComment> onReplyToReply;
   final ValueChanged<PostComment> onLongPressComment;
   final VoidCallback? onToggleReplies;
+  final VoidCallback? onLoadMoreReplies;
   final GlobalKey? commentKey;
   final GlobalKey? Function(int id)? replyKeyResolver;
   final int? highlightedCommentId;
@@ -335,6 +341,7 @@ class PostDetailCommentThreadBlock extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: 42),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   for (final reply in replies)
                     Padding(
@@ -347,6 +354,40 @@ class PostDetailCommentThreadBlock extends StatelessWidget {
                           onLike: () => onLikeReply(reply),
                           onReply: () => onReplyToReply(reply),
                           onLongPress: () => onLongPressComment(reply),
+                        ),
+                      ),
+                    ),
+                  if (hasMoreReplies || isLoadingMoreReplies)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: GestureDetector(
+                        onTap: isLoadingMoreReplies ? null : onLoadMoreReplies,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 24,
+                              height: 1.5,
+                              color: const Color(0xFFD1D5DB),
+                              margin: const EdgeInsets.only(right: 8),
+                            ),
+                            Text(
+                              isLoadingMoreReplies
+                                  ? 'Loading more replies...'
+                                  : () {
+                                      final remaining =
+                                          comment.replyCount - replies.length;
+                                      if (remaining <= 1) {
+                                        return 'View 1 more reply';
+                                      }
+                                      return 'View $remaining more replies';
+                                    }(),
+                              style: KatsText.viewReplies(
+                                context,
+                                isLoading: isLoadingMoreReplies,
+                              ).copyWith(fontSize: 10.sp),
+                            ),
+                          ],
                         ),
                       ),
                     ),

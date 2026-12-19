@@ -162,8 +162,11 @@ class _CommentsSheetState extends State<_CommentsSheet> {
   CommentSortMode _sortMode = CommentSortMode.relevance;
   List<PostComment> _comments = [];
   final Map<int, List<PostComment>> _repliesByComment = <int, List<PostComment>>{};
+  final Map<int, bool> _repliesHasMore = <int, bool>{};
+  final Map<int, int?> _repliesNextAfterId = <int, int?>{};
   final Set<int> _expandedReplyThreads = <int>{};
   final Set<int> _loadingReplyThreads = <int>{};
+  final Set<int> _loadingMoreReplyThreads = <int>{};
   int _totalCount = 0;
   int? _nextBeforeId;
   _ReplyTarget? _activeReplyTarget;
@@ -411,22 +414,28 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       setState(() {
         if (activeReplyTarget != null) {
           final parentId = activeReplyTarget.parentCommentId;
+          final hadLoadedReplies = _repliesByComment.containsKey(parentId);
           final existingReplies =
               _repliesByComment[parentId] ?? const <PostComment>[];
-          _repliesByComment[parentId] = [...existingReplies, result.comment]
+          final mergedReplies = [...existingReplies, result.comment]
               .fold<List<PostComment>>(<PostComment>[], (list, item) {
             if (list.any((existing) => existing.id == item.id)) {
               return list;
             }
             return [...list, item];
           });
+          _repliesByComment[parentId] = mergedReplies;
           _expandedReplyThreads.add(parentId);
           _comments = _comments.map((comment) {
             if (comment.id == parentId) {
-              updatedParent = _copyCommentWithReplyCount(
-                comment,
-                _repliesByComment[parentId]!.length,
-              );
+              if (!hadLoadedReplies && comment.replyCount > 0) {
+                _repliesHasMore[parentId] = true;
+                _repliesNextAfterId[parentId] = null;
+              }
+              final nextCount = comment.replyCount + 1 > mergedReplies.length
+                  ? comment.replyCount + 1
+                  : mergedReplies.length;
+              updatedParent = _copyCommentWithReplyCount(comment, nextCount);
               return updatedParent!;
             }
             return comment;
@@ -521,6 +530,27 @@ class _CommentsSheetState extends State<_CommentsSheet> {
     });
   }
 
+  List<PostComment> _mergeRepliesChronologically(
+    List<PostComment> existing,
+    List<PostComment> incoming,
+  ) {
+    final byId = <int, PostComment>{};
+    for (final item in existing) {
+      byId[item.id] = item;
+    }
+    for (final item in incoming) {
+      byId[item.id] = item;
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) {
+        final dateA = a.createdAt ?? DateTime(1970);
+        final dateB = b.createdAt ?? DateTime(1970);
+        final cmp = dateA.compareTo(dateB);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+    return merged;
+  }
+
   Future<void> _toggleReplies(PostComment comment) async {
     final commentId = comment.id;
     if (_expandedReplyThreads.contains(commentId)) {
@@ -537,24 +567,33 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       return;
     }
 
+    if (_loadingReplyThreads.contains(commentId)) {
+      return;
+    }
+
     setState(() {
       _loadingReplyThreads.add(commentId);
     });
 
     try {
-      final replies = await _feedService.loadCommentReplies(commentId);
+      final page = await _feedService.loadCommentRepliesPage(
+        commentId,
+        limit: 5,
+      );
       if (!mounted) {
         return;
       }
 
       PostComment? updatedComment;
       setState(() {
-        _repliesByComment[commentId] = replies;
+        _repliesByComment[commentId] = page.replies;
+        _repliesHasMore[commentId] = page.hasMore;
+        _repliesNextAfterId[commentId] = page.nextAfterId;
         _expandedReplyThreads.add(commentId);
         _loadingReplyThreads.remove(commentId);
         _comments = _comments.map((item) {
           if (item.id == commentId) {
-            updatedComment = _copyCommentWithReplyCount(item, replies.length);
+            updatedComment = _copyCommentWithReplyCount(item, page.totalCount);
             return updatedComment!;
           }
           return item;
@@ -571,6 +610,60 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Unable to load replies.')),
+      );
+    }
+  }
+
+  Future<void> _loadMoreReplies(PostComment comment) async {
+    final commentId = comment.id;
+    if (_loadingMoreReplyThreads.contains(commentId) ||
+        _loadingReplyThreads.contains(commentId) ||
+        _repliesHasMore[commentId] != true) {
+      return;
+    }
+
+    setState(() {
+      _loadingMoreReplyThreads.add(commentId);
+    });
+
+    try {
+      final page = await _feedService.loadCommentRepliesPage(
+        commentId,
+        limit: 5,
+        afterId: _repliesNextAfterId[commentId],
+      );
+      if (!mounted) {
+        return;
+      }
+
+      final existing = _repliesByComment[commentId] ?? const <PostComment>[];
+      final merged = _mergeRepliesChronologically(existing, page.replies);
+      PostComment? updatedComment;
+      setState(() {
+        _repliesByComment[commentId] = merged;
+        _repliesHasMore[commentId] =
+            page.hasMore && merged.length < page.totalCount;
+        _repliesNextAfterId[commentId] = page.nextAfterId;
+        _loadingMoreReplyThreads.remove(commentId);
+        _comments = _comments.map((item) {
+          if (item.id == commentId) {
+            updatedComment = _copyCommentWithReplyCount(item, page.totalCount);
+            return updatedComment!;
+          }
+          return item;
+        }).toList();
+      });
+      _syncCacheInPlace(updated: updatedComment);
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _loadingMoreReplyThreads.remove(commentId);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to load more replies.')),
       );
     }
   }
@@ -905,6 +998,10 @@ class _CommentsSheetState extends State<_CommentsSheet> {
         final replies = _repliesByComment[comment.id] ?? const <PostComment>[];
         final isRepliesExpanded = _expandedReplyThreads.contains(comment.id);
         final isLoadingReplies = _loadingReplyThreads.contains(comment.id);
+        final hasMoreReplies = _repliesHasMore[comment.id] == true &&
+            replies.length < comment.replyCount;
+        final isLoadingMoreReplies =
+            _loadingMoreReplyThreads.contains(comment.id);
 
         return RepaintBoundary(
           child: _CommentTile(
@@ -913,9 +1010,12 @@ class _CommentsSheetState extends State<_CommentsSheet> {
             replies: replies,
             isRepliesExpanded: isRepliesExpanded,
             isLoadingReplies: isLoadingReplies,
+            hasMoreReplies: hasMoreReplies,
+            isLoadingMoreReplies: isLoadingMoreReplies,
             onReply: _startReply,
             onToggleReplies:
                 comment.replyCount > 0 ? _toggleReplies : null,
+            onLoadMoreReplies: hasMoreReplies ? _loadMoreReplies : null,
             onReplyToReply: _startReplyToReply,
             onHashtagTap: _openHashtag,
             onMentionTap: _openMention,
@@ -1045,12 +1145,15 @@ class _CommentTile extends StatelessWidget {
     required this.replies,
     required this.isRepliesExpanded,
     required this.isLoadingReplies,
+    this.hasMoreReplies = false,
+    this.isLoadingMoreReplies = false,
     required this.onReply,
     required this.onReplyToReply,
     required this.onHashtagTap,
     required this.onMentionTap,
     required this.onLikeComment,
     this.onToggleReplies,
+    this.onLoadMoreReplies,
     super.key,
   });
 
@@ -1058,12 +1161,15 @@ class _CommentTile extends StatelessWidget {
   final List<PostComment> replies;
   final bool isRepliesExpanded;
   final bool isLoadingReplies;
+  final bool hasMoreReplies;
+  final bool isLoadingMoreReplies;
   final ValueChanged<PostComment> onReply;
   final void Function(PostComment parent, PostComment reply) onReplyToReply;
   final ValueChanged<String> onHashtagTap;
   final ValueChanged<String> onMentionTap;
   final ValueChanged<PostComment> onLikeComment;
   final ValueChanged<PostComment>? onToggleReplies;
+  final ValueChanged<PostComment>? onLoadMoreReplies;
 
   @override
   Widget build(BuildContext context) {
@@ -1271,20 +1377,57 @@ class _CommentTile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(46, 10, 0, 0),
             child: Column(
-              children: replies
-                  .map(
-                    (reply) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _ReplyTile(
-                        reply: reply,
-                        onReply: () => onReplyToReply(comment, reply),
-                        onHashtagTap: onHashtagTap,
-                        onMentionTap: onMentionTap,
-                        onLikeReply: onLikeComment,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...replies.map(
+                  (reply) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _ReplyTile(
+                      reply: reply,
+                      onReply: () => onReplyToReply(comment, reply),
+                      onHashtagTap: onHashtagTap,
+                      onMentionTap: onMentionTap,
+                      onLikeReply: onLikeComment,
+                    ),
+                  ),
+                ),
+                if (hasMoreReplies || isLoadingMoreReplies)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: InkWell(
+                      onTap: isLoadingMoreReplies || onLoadMoreReplies == null
+                          ? null
+                          : () => onLoadMoreReplies!(comment),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 20,
+                            height: 1.5,
+                            color: dotColor,
+                            margin: const EdgeInsets.only(right: 8),
+                          ),
+                          Text(
+                            isLoadingMoreReplies
+                                ? 'Loading more replies...'
+                                : () {
+                                    final remaining =
+                                        comment.replyCount - replies.length;
+                                    if (remaining <= 1) {
+                                      return 'View 1 more reply';
+                                    }
+                                    return 'View $remaining more replies';
+                                  }(),
+                            style: KatsText.viewReplies(
+                              context,
+                              isLoading: isLoadingMoreReplies,
+                            ).copyWith(fontSize: 10.sp),
+                          ),
+                        ],
                       ),
                     ),
-                  )
-                  .toList(),
+                  ),
+              ],
             ),
           ),
       ],
