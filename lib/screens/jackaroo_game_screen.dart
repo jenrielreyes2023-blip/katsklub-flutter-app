@@ -124,6 +124,13 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   ImageStream? _woodImageStream;
   ImageStreamListener? _woodImageListener;
+  bool _ownsWoodImage = false;
+
+  // Memoized legal moves for the current Solo turn (prevents recomputing 10× per build!)
+  int _cachedMovesTurn = -1;
+  int _cachedMovesHandLen = -1;
+  bool _cachedMovesMustBurn = false;
+  List<JackarooMove> _cachedSoloLegalMoves = const [];
 
   double _shakeTrauma = 0.0;
   String? _bannerText;
@@ -214,11 +221,9 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1450),
-    )
-      ..addListener(() {
+    )..addListener(() {
         _vfx.pulsePhase = _pulseController.value;
-      })
-      ..repeat();
+      });
 
     _motionController = AnimationController(
       vsync: this,
@@ -259,7 +264,41 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     ]);
 
     _loadStats();
+    _initMarbleSprites();
     _initResources();
+  }
+
+  Future<void> _initMarbleSprites() async {
+    try {
+      final sprites = await JackarooVfxState.buildMarbleSprites(_seats);
+      if (!mounted) {
+        for (final img in sprites.values) {
+          img.dispose();
+        }
+        return;
+      }
+      _vfx.disposeSprites();
+      _vfx.marbleSprites.addAll(sprites);
+      setState(() {});
+    } catch (_) {}
+  }
+
+  /// Runs `_pulseController` ONLY when glowing selectable marbles or preview targets
+  /// are on screen — drops idle GPU/CPU usage to 0% so the phone never thermally throttles!
+  void _syncPulseAnimation(bool shouldPulse) {
+    if (_reduceMotion) {
+      if (_pulseController.isAnimating) _pulseController.stop();
+      return;
+    }
+    if (shouldPulse) {
+      if (!_pulseController.isAnimating) {
+        _pulseController.repeat();
+      }
+    } else {
+      if (_pulseController.isAnimating) {
+        _pulseController.stop();
+      }
+    }
   }
 
   // ---------- Socket.IO Live Multiplayer Sync ----------
@@ -404,8 +443,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   Future<void> _initResources() async {
     if (JackarooResourceManager.instance.isReady) {
-      _sfx.invalidatePathCache();
       await _decodeCachedAssets();
+      unawaited(_sfx.preloadHotSounds());
       unawaited(_sfx.syncBgm());
       if (mounted) setState(() => _isLoadingResources = false);
       return;
@@ -432,8 +471,8 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
     if (!mounted) return;
     if (ok) {
-      _sfx.invalidatePathCache();
       await _decodeCachedAssets();
+      unawaited(_sfx.preloadHotSounds());
       unawaited(_sfx.syncBgm());
       await Future.delayed(const Duration(milliseconds: 200));
       if (mounted) setState(() => _isLoadingResources = false);
@@ -452,7 +491,15 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
         final bytes = await File(boardPath).readAsBytes();
         final codec = await ui.instantiateImageCodec(bytes);
         final frame = await codec.getNextFrame();
-        if (mounted) _vfx.woodBoardImage = frame.image;
+        if (mounted) {
+          if (_ownsWoodImage) {
+            _vfx.woodBoardImage?.dispose();
+          }
+          _vfx.woodBoardImage = frame.image;
+          _ownsWoodImage = true;
+        } else {
+          frame.image.dispose();
+        }
         return;
       } catch (_) {}
     }
@@ -567,6 +614,12 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     _botTimer?.cancel();
     _bannerTimer?.cancel();
     _swapCalloutTimer?.cancel();
+    _vfx.disposeSprites();
+    if (_ownsWoodImage) {
+      _vfx.woodBoardImage?.dispose();
+      _vfx.woodBoardImage = null;
+      _ownsWoodImage = false;
+    }
     _pulseController.dispose();
     _motionController.dispose();
     _knockbackController.dispose();
@@ -589,6 +642,7 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
     setState(() {
       _engine = JackarooEngine(seed: DateTime.now().microsecondsSinceEpoch);
+      _cachedMovesTurn = -1;
       _centerPileHistory.clear();
       _showSwapCallout = false;
       _lastTurnNotified = -1;
@@ -759,9 +813,21 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
 
   List<JackarooMove> get _allHumanLegalMoves {
     if (!_isHumanTurn) return const [];
-    return _isMp
-        ? (_remoteState?.legalMoves ?? const [])
-        : _engine.getLegalMoves(0);
+    if (_isMp) {
+      return _remoteState?.legalMoves ?? const [];
+    }
+    final turn = _engine.turnNumber;
+    final handLen = _engine.hands[0].length;
+    final mustBurn = _engine.mustBurnCurrentTurn;
+    if (_cachedMovesTurn != turn ||
+        _cachedMovesHandLen != handLen ||
+        _cachedMovesMustBurn != mustBurn) {
+      _cachedSoloLegalMoves = _engine.getLegalMoves(0);
+      _cachedMovesTurn = turn;
+      _cachedMovesHandLen = handLen;
+      _cachedMovesMustBurn = mustBurn;
+    }
+    return _cachedSoloLegalMoves;
   }
 
   bool get _humanMustBurnOnly =>
@@ -1513,6 +1579,14 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
     final myTeamHome = _homeCountForTeam(_myTeam);
     final oppTeamHome = _homeCountForTeam(1 - _myTeam);
     final controllingPartner = _isSeatHomeComplete(_mySeat);
+    final selectableIds = _selectableMarbleIds;
+    final previewTracks = _previewTrackIndices;
+    final previewHomes = _previewHomeTargets;
+    _syncPulseAnimation(
+      selectableIds.isNotEmpty ||
+          previewTracks.isNotEmpty ||
+          previewHomes.isNotEmpty,
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFF072318),
@@ -1593,13 +1667,13 @@ class _JackarooGameScreenState extends State<JackarooGameScreen>
                                                 currentPlayer: _currentPlayer,
                                                 perspectiveSeat: _mySeat,
                                                 selectableMarbleIds:
-                                                    _selectableMarbleIds,
+                                                    selectableIds,
                                                 selectedMarbleId:
                                                     _selectedMarbleId,
                                                 previewTrackIndices:
-                                                    _previewTrackIndices,
+                                                    previewTracks,
                                                 previewHomeTargets:
-                                                    _previewHomeTargets,
+                                                    previewHomes,
                                               ),
                                             ),
                                           ),

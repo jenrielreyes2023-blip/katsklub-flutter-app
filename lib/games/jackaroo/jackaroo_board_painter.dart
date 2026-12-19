@@ -236,11 +236,104 @@ class JackarooVfxState {
   /// Optional loaded R2 wood board texture image.
   ui.Image? woodBoardImage;
 
+  /// Pre-rendered high-DPI 3D crystal marble sprites (one per seat 0..3)
+  /// so drawing 16 marbles at 120fps allocates ZERO GPU shaders per frame!
+  final Map<int, ui.Image> marbleSprites = {};
+
   void clearAnimations() {
     motions = const [];
     knockbacks = const [];
     motionProgress = 0.0;
     knockbackProgress = 0.0;
+  }
+
+  void disposeSprites() {
+    for (final img in marbleSprites.values) {
+      img.dispose();
+    }
+    marbleSprites.clear();
+  }
+
+  /// Pre-renders crisp 3× high-DPI 3D crystal marble sprites into GPU textures
+  /// once at match start. Eliminates 5,000+ shader allocations/sec!
+  static Future<Map<int, ui.Image>> buildMarbleSprites(
+    List<JackarooSeatProfile> seats,
+  ) async {
+    const int size = 96; // Crisp at up to 3x DPR for ~32dp max marble diameter
+    const double half = size / 2.0;
+    const double r = half * 0.86;
+    final out = <int, ui.Image>{};
+
+    for (final seat in seats) {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(
+        recorder,
+        const Rect.fromLTWH(0, 0, 96, 96),
+      );
+      canvas.translate(half, half);
+
+      // 1. Deep glossy 3D glass sphere body
+      final spherePaint = Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.34, -0.38),
+          radius: 0.96,
+          colors: [
+            Color.lerp(seat.color, Colors.white, 0.65)!,
+            seat.color,
+            Color.lerp(seat.color, Colors.black, 0.46)!,
+          ],
+          stops: const [0.0, 0.48, 1.0],
+        ).createShader(Rect.fromCircle(center: Offset.zero, radius: r));
+      canvas.drawCircle(Offset.zero, r, spherePaint);
+
+      // 2. Internal glass caustic glow
+      final swirlCenter = Offset(r * 0.22, r * 0.28);
+      canvas.drawCircle(
+        swirlCenter,
+        r * 0.44,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              Color.lerp(seat.accentColor, Colors.white, 0.45)!
+                  .withValues(alpha: 0.62),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromCircle(center: swirlCenter, radius: r * 0.44)),
+      );
+
+      // 3. Glossy studio specular highlight (top-left)
+      canvas.save();
+      canvas.rotate(-0.45);
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(-r * 0.14, -r * 0.38),
+          width: r * 0.60,
+          height: r * 0.30,
+        ),
+        Paint()..color = Colors.white.withValues(alpha: 0.82),
+      );
+      canvas.restore();
+
+      canvas.drawCircle(
+        Offset(-r * 0.40, -r * 0.08),
+        r * 0.11,
+        Paint()..color = Colors.white.withValues(alpha: 0.60),
+      );
+
+      canvas.drawCircle(
+        Offset.zero,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..color = Colors.white.withValues(alpha: 0.44),
+      );
+
+      final picture = recorder.endRecording();
+      out[seat.seatIndex] = await picture.toImage(size, size);
+      picture.dispose();
+    }
+    return out;
   }
 }
 
@@ -812,8 +905,11 @@ class JackarooBoardPainter extends CustomPainter {
     }
   }
 
-  /// Draws a crisp 3D crystal glass marble with GPU-friendly radial-gradient
-  /// contact shadow (ZERO `MaskFilter.blur` overhead!).
+  static final Paint _spritePaint = Paint()
+    ..filterQuality = FilterQuality.medium;
+
+  /// Draws a crisp 3D crystal glass marble using pre-rendered GPU texture sprites
+  /// (ZERO `RadialGradient.createShader` allocations and ZERO `MaskFilter.blur` per frame!).
   void _drawCrystalMarble(
     Canvas canvas, {
     required Offset groundCenter,
@@ -828,107 +924,65 @@ class JackarooBoardPainter extends CustomPainter {
   }) {
     final center = Offset(groundCenter.dx, groundCenter.dy - lift);
 
-    // 1. Fast soft contact shadow on the wooden board (radial gradient, no GPU blur!)
+    // 1. Lightweight flat-alpha layered contact shadow (ZERO shader/blur allocation!)
     final shadowScale = (1.0 - lift * 0.008).clamp(0.55, 1.05);
-    final shadowAlpha = (0.48 - lift * 0.0065).clamp(0.14, 0.48);
+    final shadowAlpha = (0.34 - lift * 0.005).clamp(0.10, 0.34);
     final shadowCenter = Offset(
       groundCenter.dx + 1.4 + lift * 0.14,
       groundCenter.dy + 2.3 + lift * 0.16,
     );
-    final shadowR = r * 1.25 * shadowScale;
     canvas.drawCircle(
       shadowCenter,
-      shadowR,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            Colors.black.withValues(alpha: shadowAlpha),
-            Colors.black.withValues(alpha: shadowAlpha * 0.45),
-            Colors.transparent,
-          ],
-          stops: const [0.0, 0.55, 1.0],
-        ).createShader(Rect.fromCircle(center: shadowCenter, radius: shadowR)),
+      r * 1.08 * shadowScale,
+      Paint()..color = Colors.black.withValues(alpha: shadowAlpha * 0.55),
+    );
+    canvas.drawCircle(
+      shadowCenter,
+      r * 0.80 * shadowScale,
+      Paint()..color = Colors.black.withValues(alpha: shadowAlpha),
     );
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.scale(scaleX, scaleY);
 
-    // Optional action aura (soft radial glow, no GPU blur!)
+    // Optional action aura (fast solid translucent rings, zero shader allocation!)
     if (glowColor != null) {
       canvas.drawCircle(
         Offset.zero,
-        r * 1.55,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              glowColor.withValues(alpha: 0.55),
-              Colors.transparent,
-            ],
-          ).createShader(Rect.fromCircle(center: Offset.zero, radius: r * 1.55)),
+        r * 1.48,
+        Paint()..color = glowColor.withValues(alpha: 0.22),
+      );
+      canvas.drawCircle(
+        Offset.zero,
+        r * 1.24,
+        Paint()..color = glowColor.withValues(alpha: 0.32),
       );
     }
 
-    // 2. Deep glossy 3D glass sphere body
-    final spherePaint = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(-0.34, -0.38),
-        radius: 0.96,
-        colors: [
-          Color.lerp(seat.color, Colors.white, 0.65)!,
-          seat.color,
-          Color.lerp(seat.color, Colors.black, 0.46)!,
-        ],
-        stops: const [0.0, 0.48, 1.0],
-      ).createShader(Rect.fromCircle(center: Offset.zero, radius: r));
-    canvas.drawCircle(Offset.zero, r, spherePaint);
+    // 2. Blit pre-rendered 3× HD marble sprite (single GPU draw call, zero shaders!)
+    final sprite = vfx.marbleSprites[seat.seatIndex];
+    if (sprite != null) {
+      final dstHalf = r / 0.86;
+      final dst = Rect.fromLTRB(-dstHalf, -dstHalf, dstHalf, dstHalf);
+      final src = Rect.fromLTWH(
+        0,
+        0,
+        sprite.width.toDouble(),
+        sprite.height.toDouble(),
+      );
+      canvas.drawImageRect(sprite, src, dst, _spritePaint);
+    } else {
+      // Lightweight fallback before async sprite build completes (~1st frame only)
+      canvas.drawCircle(Offset.zero, r, Paint()..color = seat.color);
+      canvas.drawCircle(
+        Offset(-r * 0.25, -r * 0.30),
+        r * 0.28,
+        Paint()..color = Colors.white.withValues(alpha: 0.65),
+      );
+    }
 
-    // 3. Internal glass caustic swirl (rotates gently as marble hops/rolls)
-    final swirlX = math.cos(rollAngle) * r * 0.22;
-    final swirlY = math.sin(rollAngle) * r * 0.22;
-    final swirlCenter = Offset(r * 0.20 + swirlX * 0.35, r * 0.26 + swirlY * 0.35);
-    canvas.drawCircle(
-      swirlCenter,
-      r * 0.44,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            Color.lerp(seat.accentColor, Colors.white, 0.45)!
-                .withValues(alpha: 0.62),
-            Colors.transparent,
-          ],
-        ).createShader(Rect.fromCircle(center: swirlCenter, radius: r * 0.44)),
-    );
-
-    // 4. Glossy studio specular highlight (top-left)
-    canvas.save();
-    canvas.rotate(-0.45);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(-r * 0.14, -r * 0.38),
-        width: r * 0.60,
-        height: r * 0.30,
-      ),
-      Paint()..color = Colors.white.withValues(alpha: 0.80),
-    );
-    canvas.restore();
-
-    canvas.drawCircle(
-      Offset(-r * 0.40, -r * 0.08),
-      r * 0.11,
-      Paint()..color = Colors.white.withValues(alpha: 0.58),
-    );
-
-    canvas.drawCircle(
-      Offset.zero,
-      r,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = Colors.white.withValues(alpha: 0.44),
-    );
-
-    // 5. Golden protection shield ring when protected on Base Start Cell
+    // 3. Golden protection shield ring when protected on Base Start Cell
     if (isProtected) {
       canvas.drawCircle(
         Offset.zero,
