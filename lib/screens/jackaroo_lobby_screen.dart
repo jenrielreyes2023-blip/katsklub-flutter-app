@@ -30,15 +30,23 @@ class _TierBannerConfig {
   final Color pillTextColor;
 }
 
-/// Studio-polished Emerald Felt Jackaroo Lobby modeled after flagship mobile
-/// Jackaroo games: player rank card, mode pills, 4 illustrated tier banners,
-/// animated radar matchmaking, live Ranking leaderboard, and Custom Table room.
+/// Studio-polished Emerald Felt Jackaroo Lobby + Pre-Match Party Room:
+///
+/// Flow:
+/// 1. Tap any Tier Banner -> opens Pre-Match Party Room (NEVER auto-matches yet!).
+/// 2. Invite friends from your KatsKlub friendlist (or tap `+ Invite` on any seat).
+/// 3. Pick your Team/Partner seat.
+/// 4. Press **Start**:
+///    - 4/4 seated -> starts the live match DIRECTLY!
+///    - <4 seated (e.g. 2 partners) -> enters the Emerald Radar `Matching...` screen!
 class JackarooLobbyScreen extends StatefulWidget {
   const JackarooLobbyScreen({
     required this.user,
     this.voiceRoomId,
     this.voiceRoomTitle,
     this.voiceRoomPeers = const [],
+    this.acceptInviteTableId,
+    this.acceptInvitePreferredSeat,
     super.key,
   });
 
@@ -46,6 +54,10 @@ class JackarooLobbyScreen extends StatefulWidget {
   final String? voiceRoomId;
   final String? voiceRoomTitle;
   final List<JackarooPeerInfo> voiceRoomPeers;
+
+  /// Non-null when opening the lobby by accepting a friend's live Jackaroo invite.
+  final String? acceptInviteTableId;
+  final int? acceptInvitePreferredSeat;
 
   @override
   State<JackarooLobbyScreen> createState() => _JackarooLobbyScreenState();
@@ -56,12 +68,18 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
   double _coinsBalance = 0;
   int _wins = 0;
   int _gamesPlayed = 0;
-  bool _launchedGame = false;
+  bool _launchedChild = false;
 
   List<JackarooTableSummary> _openTables = const [];
   JackarooTableSummary? _waitingTable;
   String? _activeReconnectTableId;
   List<Map<String, dynamic>> _leaders = const [];
+
+  // Friend Invite sheet state
+  List<Map<String, dynamic>> _friends = const [];
+  bool _loadingFriends = false;
+  final Set<int> _invitedUserIds = {};
+  StateSetter? _inviteSheetSetState;
 
   static const List<_TierBannerConfig> _tiers = [
     _TierBannerConfig(
@@ -102,6 +120,17 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
   void initState() {
     super.initState();
     _bindSocket();
+
+    // If opened via accepting a friend's invite, join that exact table immediately!
+    if (widget.acceptInviteTableId != null &&
+        widget.acceptInviteTableId!.isNotEmpty) {
+      FeedService.getSocket()?.emit('jackaroo:respond_invite', {
+        'tableId': widget.acceptInviteTableId,
+        'accept': true,
+        if (widget.acceptInvitePreferredSeat != null)
+          'preferredSeat': widget.acceptInvitePreferredSeat,
+      });
+    }
   }
 
   void _bindSocket() {
@@ -111,15 +140,23 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
     socket.off('jackaroo:lobby_state');
     socket.off('jackaroo:tables_updated');
     socket.off('jackaroo:table_state');
+    socket.off('jackaroo:matching_started');
     socket.off('jackaroo:game_started');
     socket.off('jackaroo:leaderboard');
+    socket.off('jackaroo:friends_list');
+    socket.off('jackaroo:invite_sent');
+    socket.off('jackaroo:invite_declined');
     socket.off('jackaroo:error');
 
     socket.on('jackaroo:lobby_state', _onLobbyState);
     socket.on('jackaroo:tables_updated', _onTablesUpdated);
     socket.on('jackaroo:table_state', _onTableState);
+    socket.on('jackaroo:matching_started', _onMatchingStarted);
     socket.on('jackaroo:game_started', _onGameStarted);
     socket.on('jackaroo:leaderboard', _onLeaderboard);
+    socket.on('jackaroo:friends_list', _onFriendsList);
+    socket.on('jackaroo:invite_sent', _onInviteSent);
+    socket.on('jackaroo:invite_declined', _onInviteDeclined);
     socket.on('jackaroo:error', _onError);
 
     socket.emit('jackaroo:join_lobby');
@@ -132,15 +169,19 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
     socket.off('jackaroo:lobby_state', _onLobbyState);
     socket.off('jackaroo:tables_updated', _onTablesUpdated);
     socket.off('jackaroo:table_state', _onTableState);
+    socket.off('jackaroo:matching_started', _onMatchingStarted);
     socket.off('jackaroo:game_started', _onGameStarted);
     socket.off('jackaroo:leaderboard', _onLeaderboard);
+    socket.off('jackaroo:friends_list', _onFriendsList);
+    socket.off('jackaroo:invite_sent', _onInviteSent);
+    socket.off('jackaroo:invite_declined', _onInviteDeclined);
     socket.off('jackaroo:error', _onError);
     socket.emit('jackaroo:leave_lobby');
   }
 
   @override
   void dispose() {
-    if (!_launchedGame &&
+    if (!_launchedChild &&
         _waitingTable != null &&
         _waitingTable!.status == 'waiting') {
       FeedService.getSocket()?.emit('jackaroo:leave_table', {
@@ -190,6 +231,54 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
     setState(() => _leaders = list);
   }
 
+  void _onFriendsList(dynamic raw) {
+    if (!mounted || raw is! Map) return;
+    final list = (raw['friends'] as List<dynamic>? ?? [])
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m))
+        .toList();
+    _friends = list;
+    _loadingFriends = false;
+    _inviteSheetSetState?.call(() {});
+    if (mounted) setState(() {});
+  }
+
+  void _onInviteSent(dynamic raw) {
+    if (!mounted || raw is! Map) return;
+    final targetId = (raw['targetUserId'] as num?)?.toInt();
+    final targetName = raw['targetName']?.toString() ?? 'Friend';
+    final status = raw['status']?.toString() ?? 'sent';
+    if (targetId != null) {
+      _invitedUserIds.add(targetId);
+      _inviteSheetSetState?.call(() {});
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          status == 'joined'
+              ? '$targetName joined your table!'
+              : 'Invite sent to $targetName!',
+        ),
+        backgroundColor: const Color(0xFF15803D),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _onInviteDeclined(dynamic raw) {
+    if (!mounted || raw is! Map) return;
+    final byName = raw['byName']?.toString() ?? 'Friend';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$byName declined the invite'),
+        backgroundColor: const Color(0xFF475569),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   void _onTableState(dynamic raw) {
     if (!mounted || raw is! Map || raw['table'] is! Map) return;
     final table = JackarooTableSummary.fromJson(
@@ -202,7 +291,19 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
       _openLiveGame(table, state);
       return;
     }
+    if (table.status == 'matching') {
+      _openMatchmakingRadar(table);
+      return;
+    }
     setState(() => _waitingTable = table);
+  }
+
+  void _onMatchingStarted(dynamic raw) {
+    if (!mounted || raw is! Map || raw['table'] is! Map) return;
+    final table = JackarooTableSummary.fromJson(
+      Map<String, dynamic>.from(raw['table'] as Map),
+    );
+    _openMatchmakingRadar(table);
   }
 
   void _onGameStarted(dynamic raw) {
@@ -230,13 +331,46 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
     );
   }
 
+  void _openMatchmakingRadar(JackarooTableSummary table) {
+    if (_launchedChild) return;
+    _launchedChild = true;
+    HapticFeedback.mediumImpact();
+    _unbindSocket();
+
+    Navigator.of(context)
+        .push<JackarooTableSummary?>(
+      MaterialPageRoute(
+        builder: (_) => JackarooMatchmakingScreen(
+          user: widget.user,
+          tierTitle: table.title,
+          stake: table.stake,
+          modeLabel: _modeBadgeLabel,
+          initialTable: table,
+          voiceRoomTitle: table.voiceRoomTitle ?? widget.voiceRoomTitle,
+          voiceRoomPeers: widget.voiceRoomPeers,
+        ),
+      ),
+    )
+        .then((returnedTable) {
+      if (!mounted) return;
+      _launchedChild = false;
+      if (returnedTable != null && returnedTable.status == 'waiting') {
+        setState(() => _waitingTable = returnedTable);
+      } else if (_waitingTable != null && _waitingTable!.status == 'matching') {
+        setState(() => _waitingTable = null);
+      }
+      _bindSocket();
+    });
+  }
+
   void _openLiveGame(
     JackarooTableSummary table,
     JackarooRemoteState initialState,
   ) {
-    if (_launchedGame) return;
-    _launchedGame = true;
+    if (_launchedChild) return;
+    _launchedChild = true;
     HapticFeedback.mediumImpact();
+    _unbindSocket();
     Navigator.of(context)
         .push(
       MaterialPageRoute(
@@ -250,17 +384,45 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
     )
         .then((_) {
       if (!mounted) return;
-      _launchedGame = false;
+      _launchedChild = false;
       _waitingTable = null;
+      _invitedUserIds.clear();
       _bindSocket();
     });
   }
 
+  /// Tapping a Tier Banner enters the Pre-Match Party Room FIRST
+  /// (never auto-matches until Host presses Start!).
   void _onTapTierBanner(_TierBannerConfig tier) {
     HapticFeedback.lightImpact();
 
-    final isSolo = _selectedMode == _JackarooModeTab.soloAi;
-    if (!isSolo && tier.stake > 0 && _coinsBalance < tier.stake) {
+    // Solo AI tab -> straight to offline solo vs bots
+    if (_selectedMode == _JackarooModeTab.soloAi) {
+      _launchedChild = true;
+      _unbindSocket();
+      Navigator.of(context)
+          .push(
+        MaterialPageRoute(
+          builder: (_) => JackarooMatchmakingScreen(
+            user: widget.user,
+            tierTitle: _tierTitleForMode(tier),
+            stake: 0,
+            modeLabel: 'Solo AI',
+            isSoloPractice: true,
+            voiceRoomTitle: widget.voiceRoomTitle,
+            voiceRoomPeers: widget.voiceRoomPeers,
+          ),
+        ),
+      )
+          .then((_) {
+        if (!mounted) return;
+        _launchedChild = false;
+        _bindSocket();
+      });
+      return;
+    }
+
+    if (tier.stake > 0 && _coinsBalance < tier.stake) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -273,24 +435,12 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
       return;
     }
 
-    _unbindSocket();
-    Navigator.of(context)
-        .push(
-      MaterialPageRoute(
-        builder: (_) => JackarooMatchmakingScreen(
-          user: widget.user,
-          tierTitle: _tierTitleForMode(tier),
-          stake: isSolo ? 0 : tier.stake,
-          modeLabel: _modeBadgeLabel,
-          isSoloPractice: isSolo,
-          voiceRoomId: widget.voiceRoomId,
-          voiceRoomTitle: widget.voiceRoomTitle,
-          voiceRoomPeers: widget.voiceRoomPeers,
-        ),
-      ),
-    )
-        .then((_) {
-      if (mounted) _bindSocket();
+    _invitedUserIds.clear();
+    FeedService.getSocket()?.emit('jackaroo:create_table', {
+      'stake': tier.stake,
+      'title': _tierTitleForMode(tier),
+      if (widget.voiceRoomId != null) 'voiceRoomId': widget.voiceRoomId,
+      if (widget.voiceRoomTitle != null) 'voiceRoomTitle': widget.voiceRoomTitle,
     });
   }
 
@@ -320,15 +470,31 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
       return (name: 'Master', stars: 5, color: const Color(0xFFC084FC));
     }
     if (_wins >= 15) {
-      return (name: 'Gold ${_wins >= 22 ? "II" : "I"}', stars: (_wins - 15).clamp(1, 5), color: const Color(0xFFFACC15));
+      return (
+        name: 'Gold ${_wins >= 22 ? "II" : "I"}',
+        stars: (_wins - 15).clamp(1, 5),
+        color: const Color(0xFFFACC15),
+      );
     }
     if (_wins >= 6) {
-      return (name: 'Silver ${_wins >= 10 ? "II" : "I"}', stars: (_wins - 6).clamp(1, 5), color: const Color(0xFF94A3B8));
+      return (
+        name: 'Silver ${_wins >= 10 ? "II" : "I"}',
+        stars: (_wins - 6).clamp(1, 5),
+        color: const Color(0xFF94A3B8),
+      );
     }
     if (_wins >= 2) {
-      return (name: 'Bronze I', stars: _wins.clamp(1, 5), color: const Color(0xFFD97706));
+      return (
+        name: 'Bronze I',
+        stars: _wins.clamp(1, 5),
+        color: const Color(0xFFD97706),
+      );
     }
-    return (name: 'Iron I', stars: _wins.clamp(0, 5), color: const Color(0xFF9CA3AF));
+    return (
+      name: 'Iron I',
+      stars: _wins.clamp(0, 5),
+      color: const Color(0xFF9CA3AF),
+    );
   }
 
   int? _myWeeklyRank() {
@@ -346,12 +512,14 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
       body: JackarooEmeraldBackdrop(
         child: SafeArea(
           child: _waitingTable != null
-              ? _buildWaitingTableView(_waitingTable!)
+              ? _buildPreMatchRoomView(_waitingTable!)
               : _buildMainLobby(),
         ),
       ),
     );
   }
+
+  // ---------- Main Emerald Lobby ----------
 
   Widget _buildMainLobby() {
     final winRate =
@@ -363,7 +531,7 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
       children: [
         Column(
           children: [
-            // 1. Top Header Bar: (<) Jackaroo  ...  [🪙 82 (+)]
+            // Header
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 14, 10),
               child: Row(
@@ -420,7 +588,6 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
                     ),
                   ],
                   const Spacer(),
-                  // Gold Coin Balance Pill + (+) Button
                   GestureDetector(
                     onTap: () {
                       Navigator.of(context)
@@ -480,7 +647,6 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
               ),
             ),
 
-            // 2. Scrollable Content (Player Stats Card + Mode Tabs + 4 Illustrated Banners)
             Expanded(
               child: RefreshIndicator(
                 color: const Color(0xFFF5B237),
@@ -585,12 +751,10 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
                               ],
                             ),
                           ),
-                          // Bottom Rank Strip
                           InkWell(
                             onTap: _showRankingSheet,
                             child: Container(
-                              padding:
-                                  const EdgeInsets.fromLTRB(14, 9, 12, 9),
+                              padding: const EdgeInsets.fromLTRB(14, 9, 12, 9),
                               color: Colors.black.withValues(alpha: 0.24),
                               child: Row(
                                 children: [
@@ -606,7 +770,8 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
                                         ],
                                       ),
                                       border: Border.all(
-                                        color: Colors.white.withValues(alpha: 0.45),
+                                        color:
+                                            Colors.white.withValues(alpha: 0.45),
                                         width: 1.5,
                                       ),
                                     ),
@@ -670,7 +835,6 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
                       ),
                     ),
 
-                    // Active Reconnect Pill if player left a live match
                     if (_activeReconnectTableId != null)
                       Container(
                         margin: const EdgeInsets.only(top: 10),
@@ -724,7 +888,7 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
                         ),
                       ),
 
-                    // 3. Mode Selector Pills: [2 v 2]  [1 v 1]  [Solo AI]
+                    // Mode Tabs
                     Padding(
                       padding: const EdgeInsets.only(top: 12, bottom: 12),
                       child: Row(
@@ -738,7 +902,7 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
                       ),
                     ),
 
-                    // 4. Four Studio-Illustrated Tier Banner Cards
+                    // 4 Illustrated Tier Banner Cards
                     for (final tier in _tiers) ...[
                       _buildTierBannerCard(tier),
                       const SizedBox(height: 11),
@@ -750,7 +914,6 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
           ],
         ),
 
-        // 5. Bottom-Left Floating Glossy Ranking Orb
         Positioned(
           left: 16,
           bottom: 12,
@@ -763,7 +926,6 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
           ),
         ),
 
-        // 6. Bottom-Right Floating Glossy Create/Tables Orb
         Positioned(
           right: 16,
           bottom: 12,
@@ -779,6 +941,699 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
       ],
     );
   }
+
+  // ---------- Pre-Match Party Room (Invite Friends + Seat Picker + Smart Start) ----------
+
+  Widget _buildPreMatchRoomView(JackarooTableSummary table) {
+    final isHost = table.hostUserId.toString() == widget.user.id.toString();
+    final occupied = table.seats.where((s) => s != null).length;
+    final isFull = occupied >= 4;
+
+    return Column(
+      children: [
+        // Top Header
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 12, 6),
+          child: Row(
+            children: [
+              GestureDetector(
+                onTap: () {
+                  FeedService.getSocket()?.emit('jackaroo:leave_table', {
+                    'tableId': table.tableId,
+                  });
+                  setState(() => _waitingTable = null);
+                },
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.chevron_left_rounded,
+                    color: Colors.white,
+                    size: 24,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      table.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 16.5,
+                      ),
+                    ),
+                    Text(
+                      'Room ${table.tableId} • ${table.stake > 0 ? "🪙 ${table.stake} (Win ${table.stake * 2})" : "Free Play"} • $occupied/4',
+                      style: const TextStyle(
+                        color: Color(0xFFFDE68A),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Quick Invite Friend button in top-right
+              if (!isFull)
+                GestureDetector(
+                  onTap: () => _openInviteFriendsSheet(table),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF34D399), Color(0xFF059669)],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.person_add_alt_1_rounded,
+                            color: Colors.white, size: 15),
+                        SizedBox(width: 5),
+                        Text(
+                          'Invite',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+
+        // Helpful status pill
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            child: Text(
+              isFull
+                  ? 'All 4 seats ready! Press Start to jump straight into the match.'
+                  : 'Invite your partner or friends first — matching only starts when you press Start!',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Color(0xFFA7F3D0),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+
+        // 2v2 Team Seat Grid
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              _buildTeamCard(
+                'TEAM A • YOUR SQUAD (RED & GOLD)',
+                const Color(0xFFF5B237),
+                [(0, 'Red', table.seats[0]), (2, 'Gold', table.seats[2])],
+                table,
+                isHost,
+              ),
+              const SizedBox(height: 14),
+              _buildTeamCard(
+                'TEAM B • RIVALS (BLUE & GREEN)',
+                const Color(0xFF38BDF8),
+                [(1, 'Blue', table.seats[1]), (3, 'Green', table.seats[3])],
+                table,
+                isHost,
+              ),
+            ],
+          ),
+        ),
+
+        // Bottom Actions: Invite Friends + Smart Start Button
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+          child: Column(
+            children: [
+              if (!isFull)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openInviteFriendsSheet(table),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(
+                          color: Color(0xFF34D399),
+                          width: 1.5,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
+                      icon: const Icon(Icons.group_add_rounded,
+                          color: Color(0xFF6EE7B7), size: 19),
+                      label: const Text(
+                        'Invite from Friendlist',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (isHost)
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      HapticFeedback.mediumImpact();
+                      FeedService.getSocket()?.emit('jackaroo:begin_match', {
+                        'tableId': table.tableId,
+                      });
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFF5B237),
+                      foregroundColor: const Color(0xFF2D1B02),
+                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    icon: Icon(
+                      isFull
+                          ? Icons.play_arrow_rounded
+                          : Icons.radar_rounded,
+                      size: 22,
+                    ),
+                    label: Text(
+                      isFull
+                          ? 'Start Match Now! (4/4 Ready)'
+                          : 'Start & Matchmaking ($occupied/4)',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.30),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'Ready! Waiting for Host to press Start...',
+                    style: TextStyle(
+                      color: Color(0xFFFDE68A),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTeamCard(
+    String title,
+    Color color,
+    List<(int, String, JackarooRemoteSeat?)> seats,
+    JackarooTableSummary table,
+    bool isHost,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.42)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.0,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (int i = 0; i < seats.length; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: _buildWaitingSeat(
+                    seatIndex: seats[i].$1,
+                    label: seats[i].$2,
+                    seat: seats[i].$3,
+                    table: table,
+                    isHost: isHost,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWaitingSeat({
+    required int seatIndex,
+    required String label,
+    required JackarooRemoteSeat? seat,
+    required JackarooTableSummary table,
+    required bool isHost,
+  }) {
+    final c = kJackarooSeatColors[seatIndex];
+    final isMe = seat != null &&
+        !seat.isBot &&
+        seat.userId.toString() == widget.user.id.toString();
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GestureDetector(
+          onTap: seat == null
+              ? () {
+                  HapticFeedback.selectionClick();
+                  FeedService.getSocket()?.emit('jackaroo:switch_seat', {
+                    'tableId': table.tableId,
+                    'seatIndex': seatIndex,
+                  });
+                }
+              : null,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+            decoration: BoxDecoration(
+              color: seat != null
+                  ? c.withValues(alpha: 0.18)
+                  : Colors.black.withValues(alpha: 0.24),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isMe
+                    ? Colors.white
+                    : (seat != null
+                        ? c
+                        : Colors.white.withValues(alpha: 0.15)),
+                width: isMe ? 2.0 : 1.2,
+              ),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  width: 50,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: c.withValues(alpha: 0.28),
+                    border: Border.all(color: c, width: 2),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: seat != null && seat.avatarUrl.isNotEmpty
+                      ? CachedNetworkImage(
+                          imageUrl: seat.avatarUrl,
+                          fit: BoxFit.cover,
+                          errorWidget: (_, __, ___) =>
+                              Icon(Icons.person_rounded, color: c),
+                        )
+                      : Icon(
+                          seat == null
+                              ? Icons.person_add_rounded
+                              : Icons.person_rounded,
+                          color: seat == null ? Colors.white54 : c,
+                          size: 25,
+                        ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  seat != null ? seat.fullName : 'Empty ($label)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: seat != null ? Colors.white : Colors.white60,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                if (seat == null)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _openInviteFriendsSheet(
+                          table,
+                          preferredSeat: seatIndex,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981)
+                                .withValues(alpha: 0.28),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: const Color(0xFF34D399)
+                                  .withValues(alpha: 0.6),
+                            ),
+                          ),
+                          child: const Text(
+                            '+ Invite',
+                            style: TextStyle(
+                              color: Color(0xFF6EE7B7),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Text(
+                    isMe
+                        ? 'You ($label)'
+                        : (seat.isBot ? 'Persona • $label' : label),
+                    style: TextStyle(
+                      color: isMe ? const Color(0xFFFDE68A) : Colors.white70,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        // Allow Host to remove an invited Persona Bot from a seat
+        if (isHost && seat != null && seat.isBot)
+          Positioned(
+            right: 6,
+            top: 6,
+            child: GestureDetector(
+              onTap: () {
+                FeedService.getSocket()?.emit('jackaroo:kick_bot', {
+                  'tableId': table.tableId,
+                  'seatIndex': seatIndex,
+                });
+              },
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close_rounded,
+                    color: Colors.white70, size: 14),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ---------- Friendlist Invite Bottom Sheet ----------
+
+  void _openInviteFriendsSheet(
+    JackarooTableSummary table, {
+    int? preferredSeat,
+  }) {
+    HapticFeedback.selectionClick();
+    _loadingFriends = true;
+    FeedService.getSocket()?.emit('jackaroo:get_friends');
+    String query = '';
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0C2A1F),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          _inviteSheetSetState = setSheetState;
+          final seatedIds = {
+            for (final s in (_waitingTable ?? table).seats)
+              if (s != null) s.userId.toString(),
+          };
+
+          final filtered = _friends.where((f) {
+            if (query.trim().isEmpty) return true;
+            final q = query.trim().toLowerCase();
+            final name = (f['fullName'] ?? '').toString().toLowerCase();
+            final uname = (f['username'] ?? '').toString().toLowerCase();
+            return name.contains(q) || uname.contains(q);
+          }).toList();
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              16,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.group_add_rounded,
+                        color: Color(0xFF34D399), size: 22),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Invite Friends to Jackaroo',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 16.5,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded,
+                          color: Colors.white60, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                  decoration: InputDecoration(
+                    hintText: 'Search friends...',
+                    hintStyle: const TextStyle(color: Colors.white54),
+                    prefixIcon:
+                        const Icon(Icons.search_rounded, color: Colors.white54),
+                    filled: true,
+                    fillColor: Colors.black.withValues(alpha: 0.28),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onChanged: (v) => setSheetState(() => query = v),
+                ),
+                const SizedBox(height: 12),
+                if (_loadingFriends)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
+                    child: Center(
+                      child:
+                          CircularProgressIndicator(color: Color(0xFFF5B237)),
+                    ),
+                  )
+                else if (filtered.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 30),
+                    child: Center(
+                      child: Text(
+                        'No friends found yet.\nFollow friends on KatsKlub to invite them here!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white60, fontSize: 13),
+                      ),
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 340),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => Divider(
+                        color: Colors.white.withValues(alpha: 0.07),
+                        height: 1,
+                      ),
+                      itemBuilder: (_, i) {
+                        final f = filtered[i];
+                        final uid = (f['userId'] as num?)?.toInt() ?? 0;
+                        final name = f['fullName']?.toString() ?? 'User';
+                        final uname = f['username']?.toString() ?? '';
+                        final avatar = f['avatarUrl']?.toString() ?? '';
+                        final isOnline = f['isOnline'] == true;
+                        final isPersona = f['isPersona'] == true;
+                        final alreadySeated = seatedIds.contains(uid.toString());
+                        final alreadyInvited = _invitedUserIds.contains(uid);
+
+                        return ListTile(
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 2),
+                          leading: Stack(
+                            children: [
+                              CircleAvatar(
+                                radius: 20,
+                                backgroundColor: const Color(0xFF14533C),
+                                backgroundImage: avatar.isNotEmpty
+                                    ? CachedNetworkImageProvider(avatar)
+                                    : null,
+                                child: avatar.isEmpty
+                                    ? Text(name[0].toUpperCase(),
+                                        style: const TextStyle(
+                                            color: Colors.white))
+                                    : null,
+                              ),
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                  width: 11,
+                                  height: 11,
+                                  decoration: BoxDecoration(
+                                    color: isOnline
+                                        ? const Color(0xFF22C55E)
+                                        : const Color(0xFF64748B),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: const Color(0xFF0C2A1F),
+                                      width: 1.8,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          title: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '@$uname • ${isPersona ? "Ready Bot" : (isOnline ? "Online" : "Offline")}',
+                            style: TextStyle(
+                              color: isOnline
+                                  ? const Color(0xFF6EE7B7)
+                                  : Colors.white54,
+                              fontSize: 11,
+                            ),
+                          ),
+                          trailing: alreadySeated
+                              ? const Text(
+                                  'Seated ✓',
+                                  style: TextStyle(
+                                    color: Color(0xFFFDE68A),
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                  ),
+                                )
+                              : ElevatedButton(
+                                  onPressed: (!isOnline || alreadyInvited)
+                                      ? null
+                                      : () {
+                                          HapticFeedback.lightImpact();
+                                          FeedService.getSocket()?.emit(
+                                            'jackaroo:invite_friend',
+                                            {
+                                              'tableId': table.tableId,
+                                              'targetUserId': uid,
+                                              if (preferredSeat != null)
+                                                'preferredSeat': preferredSeat,
+                                            },
+                                          );
+                                          setSheetState(
+                                            () => _invitedUserIds.add(uid),
+                                          );
+                                        },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFFF5B237),
+                                    foregroundColor: const Color(0xFF2D1B02),
+                                    disabledBackgroundColor:
+                                        Colors.white.withValues(alpha: 0.12),
+                                    disabledForegroundColor: Colors.white54,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 6),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    alreadyInvited ? 'Invited' : 'Invite',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    ).whenComplete(() => _inviteSheetSetState = null);
+  }
+
+  // ---------- Helper UI Widgets ----------
 
   Widget _avatarInitial() {
     final ch = (widget.user.fullName?.isNotEmpty == true
@@ -864,31 +1719,25 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Full-bleed studio-illustrated R2 banner artwork
             CachedNetworkImage(
               imageUrl: tier.bannerUrl,
               fit: BoxFit.cover,
               alignment: Alignment.centerRight,
               errorWidget: (_, __, ___) => const SizedBox.shrink(),
             ),
-            // Subtle top glossy highlight edge
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               height: 1.5,
-              child: ColoredBox(
-                color: Colors.white.withValues(alpha: 0.35),
-              ),
+              child: ColoredBox(color: Colors.white.withValues(alpha: 0.35)),
             ),
-            // Crisp Game Typography Overlay on Left Side
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Compact mode pill ("2 v 2" / "1 v 1" / "Solo AI")
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
@@ -906,14 +1755,12 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
                     ),
                   ),
                   const SizedBox(height: 5),
-                  // Outlined bold mobile-game headline
                   _outlinedGameText(
                     displayTitle,
                     fontSize: 23,
                     strokeWidth: 3.6,
                   ),
                   const SizedBox(height: 5),
-                  // Entry + Win Pill Row
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1101,8 +1948,6 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
     );
   }
 
-  // ---------- Ranking Leaderboard Sheet ----------
-
   void _showRankingSheet() {
     FeedService.getSocket()?.emit('jackaroo:get_leaderboard');
     showModalBottomSheet<void>(
@@ -1227,8 +2072,6 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
     );
   }
 
-  // ---------- Create Custom Table / Browse Open Tables Sheet ----------
-
   void _showCreateOrBrowseSheet() {
     int chosenStake = 0;
     showModalBottomSheet<void>(
@@ -1298,6 +2141,7 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
                 child: ElevatedButton.icon(
                   onPressed: () {
                     Navigator.pop(ctx);
+                    _invitedUserIds.clear();
                     FeedService.getSocket()?.emit('jackaroo:create_table', {
                       'stake': chosenStake,
                       if (widget.voiceRoomId != null)
@@ -1402,265 +2246,6 @@ class _JackarooLobbyScreenState extends State<JackarooLobbyScreen> {
               ],
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  // ---------- Custom Waiting Table Seat Picker (when user tapped Create) ----------
-
-  Widget _buildWaitingTableView(JackarooTableSummary table) {
-    final isHost = table.hostUserId.toString() == widget.user.id.toString();
-    final emptyCount = table.seats.where((s) => s == null).length;
-
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 14, 6),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: () {
-                  FeedService.getSocket()?.emit('jackaroo:leave_table', {
-                    'tableId': table.tableId,
-                  });
-                  setState(() => _waitingTable = null);
-                },
-                icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                    color: Colors.white, size: 20),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      table.title,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 16,
-                      ),
-                    ),
-                    Text(
-                      'Code: ${table.tableId} • ${table.stake > 0 ? "🪙 ${table.stake} (Win ${table.stake * 2})" : "Free Play"}',
-                      style: const TextStyle(
-                        color: Color(0xFFFDE68A),
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        const Text(
-          'Tap any empty seat to choose your Team (2v2)',
-          style: TextStyle(color: Color(0xFFA7F3D0), fontSize: 12.5),
-        ),
-        const SizedBox(height: 16),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Column(
-              children: [
-                _buildTeamCard(
-                  'TEAM A • RED & GOLD',
-                  const Color(0xFFF5B237),
-                  [(0, 'Red', table.seats[0]), (2, 'Gold', table.seats[2])],
-                  table.tableId,
-                ),
-                const SizedBox(height: 14),
-                _buildTeamCard(
-                  'TEAM B • BLUE & GREEN',
-                  const Color(0xFF38BDF8),
-                  [(1, 'Blue', table.seats[1]), (3, 'Green', table.seats[3])],
-                  table.tableId,
-                ),
-              ],
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
-          child: isHost
-              ? SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      HapticFeedback.mediumImpact();
-                      FeedService.getSocket()?.emit('jackaroo:start_game', {
-                        'tableId': table.tableId,
-                        'fillWithBots': true,
-                      });
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF5B237),
-                      foregroundColor: const Color(0xFF2D1B02),
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16)),
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 22),
-                    label: Text(
-                      emptyCount > 0
-                          ? 'Start Match (+$emptyCount Persona ${emptyCount == 1 ? "Bot" : "Bots"})'
-                          : 'Start 4-Player Match!',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w900, fontSize: 15),
-                    ),
-                  ),
-                )
-              : Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.30),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  alignment: Alignment.center,
-                  child: const Text(
-                    'Waiting for Table Host to start...',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTeamCard(
-    String title,
-    Color color,
-    List<(int, String, JackarooRemoteSeat?)> seats,
-    String tableId,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.28),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.0,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              for (int i = 0; i < seats.length; i++) ...[
-                if (i > 0) const SizedBox(width: 10),
-                Expanded(
-                  child: _buildWaitingSeat(
-                    seatIndex: seats[i].$1,
-                    label: seats[i].$2,
-                    seat: seats[i].$3,
-                    tableId: tableId,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWaitingSeat({
-    required int seatIndex,
-    required String label,
-    required JackarooRemoteSeat? seat,
-    required String tableId,
-  }) {
-    final c = kJackarooSeatColors[seatIndex];
-    final isMe = seat != null &&
-        !seat.isBot &&
-        seat.userId.toString() == widget.user.id.toString();
-
-    return GestureDetector(
-      onTap: seat == null
-          ? () {
-              HapticFeedback.selectionClick();
-              FeedService.getSocket()?.emit('jackaroo:switch_seat', {
-                'tableId': tableId,
-                'seatIndex': seatIndex,
-              });
-            }
-          : null,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-        decoration: BoxDecoration(
-          color: seat != null
-              ? c.withValues(alpha: 0.18)
-              : Colors.black.withValues(alpha: 0.25),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isMe
-                ? Colors.white
-                : (seat != null ? c : Colors.white.withValues(alpha: 0.15)),
-            width: isMe ? 2.0 : 1.2,
-          ),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: c.withValues(alpha: 0.28),
-                border: Border.all(color: c, width: 2),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: seat != null && seat.avatarUrl.isNotEmpty
-                  ? CachedNetworkImage(
-                      imageUrl: seat.avatarUrl,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) =>
-                          Icon(Icons.person_rounded, color: c),
-                    )
-                  : Icon(
-                      seat == null ? Icons.add_rounded : Icons.person_rounded,
-                      color: seat == null ? Colors.white54 : c,
-                      size: 26,
-                    ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              seat != null ? seat.fullName : 'Empty ($label)',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: seat != null ? Colors.white : Colors.white60,
-                fontWeight: FontWeight.w800,
-                fontSize: 12.5,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isMe ? 'You' : (seat == null ? 'Tap to sit' : label),
-              style: TextStyle(
-                color: isMe ? const Color(0xFFFDE68A) : Colors.white60,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
         ),
       ),
     );

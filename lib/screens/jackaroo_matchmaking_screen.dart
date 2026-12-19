@@ -9,20 +9,20 @@ import '../models/user.dart';
 import '../services/feed_service.dart';
 import 'jackaroo_game_screen.dart';
 
-/// Emerald radar matchmaking screen modeled after pro mobile Jackaroo lobbies.
+/// Emerald radar matchmaking screen shown ONLY after the host presses Start
+/// with fewer than 4 players (or for Solo AI quick launch).
 ///
-/// Connects to a live Socket.IO table (`jackaroo:quick_match` or `create_table`),
-/// animates concentric radar rings + VS orb + rotating gameplay tips, and
-/// automatically fills remaining seats with KatsKlub Smart Persona Bots after
-/// a short wait so players never get stuck waiting!
+/// Displays your team (you + seated partner) vs opponent slots on the radar,
+/// animates concentric radar rings + VS orb + rotating tips, and automatically
+/// enters the live game once opponents match or Persona Bots fill remaining slots.
 class JackarooMatchmakingScreen extends StatefulWidget {
   const JackarooMatchmakingScreen({
     required this.user,
     required this.tierTitle,
     required this.stake,
     required this.modeLabel,
+    this.initialTable,
     this.isSoloPractice = false,
-    this.voiceRoomId,
     this.voiceRoomTitle,
     this.voiceRoomPeers = const [],
     super.key,
@@ -32,8 +32,11 @@ class JackarooMatchmakingScreen extends StatefulWidget {
   final String tierTitle;
   final int stake;
   final String modeLabel;
+
+  /// Active server table already in `'matching'` state after host tapped Start.
+  final JackarooTableSummary? initialTable;
+
   final bool isSoloPractice;
-  final String? voiceRoomId;
   final String? voiceRoomTitle;
   final List<JackarooPeerInfo> voiceRoomPeers;
 
@@ -47,11 +50,12 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
   late final AnimationController _radarController;
   Timer? _elapsedTimer;
   Timer? _tipTimer;
-  Timer? _autoFillTimer;
+  Timer? _soloTimer;
 
   int _elapsedSec = 0;
   int _tipIndex = 0;
   bool _launched = false;
+  bool _poppedBack = false;
   JackarooTableSummary? _table;
 
   static const List<String> _tips = [
@@ -68,6 +72,7 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
   @override
   void initState() {
     super.initState();
+    _table = widget.initialTable;
     _radarController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2400),
@@ -82,8 +87,7 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
     });
 
     if (widget.isSoloPractice) {
-      // Short dramatic 1.8s matchmaking beat then launch Solo AI match
-      _autoFillTimer = Timer(const Duration(milliseconds: 1800), () {
+      _soloTimer = Timer(const Duration(milliseconds: 1600), () {
         if (!mounted || _launched) return;
         _launched = true;
         Navigator.of(context).pushReplacement(
@@ -97,60 +101,34 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
         );
       });
     } else {
-      _bindAndQueueLiveMatch();
+      _bindSocket();
     }
   }
 
-  void _bindAndQueueLiveMatch() {
+  void _bindSocket() {
     final socket = FeedService.getSocket();
-    if (socket == null) {
-      // Offline fallback -> launch Solo practice after 1.5s
-      _autoFillTimer = Timer(const Duration(milliseconds: 1500), () {
-        if (!mounted || _launched) return;
-        _launched = true;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => JackarooGameScreen(
-              user: widget.user,
-              voiceRoomTitle: widget.voiceRoomTitle,
-              voiceRoomPeers: widget.voiceRoomPeers,
-            ),
-          ),
-        );
-      });
-      return;
-    }
-
+    if (socket == null) return;
     socket.on('jackaroo:table_state', _onTableState);
+    socket.on('jackaroo:matching_started', _onMatchingUpdated);
     socket.on('jackaroo:game_started', _onGameStarted);
     socket.on('jackaroo:error', _onError);
-
-    if (widget.voiceRoomId != null && widget.voiceRoomId!.isNotEmpty) {
-      socket.emit('jackaroo:create_table', {
-        'stake': widget.stake,
-        'title': '${widget.voiceRoomTitle ?? "Voice Room"} • ${widget.tierTitle}',
-        'voiceRoomId': widget.voiceRoomId,
-        'voiceRoomTitle': widget.voiceRoomTitle,
-      });
-    } else {
-      socket.emit('jackaroo:quick_match', {'stake': widget.stake});
-    }
-
-    // After 4.5s, if we're host and seats aren't full yet, auto-start filling with Persona Bots!
-    _autoFillTimer = Timer(const Duration(milliseconds: 4500), () {
-      _tryStartWithBots();
-    });
   }
 
-  void _tryStartWithBots() {
-    if (!mounted || _launched || _table == null) return;
-    if (_table!.status != 'waiting') return;
-    if (_table!.hostUserId.toString() == widget.user.id.toString()) {
-      FeedService.getSocket()?.emit('jackaroo:start_game', {
-        'tableId': _table!.tableId,
-        'fillWithBots': true,
-      });
-    }
+  void _unbindSocket() {
+    final socket = FeedService.getSocket();
+    if (socket == null) return;
+    socket.off('jackaroo:table_state', _onTableState);
+    socket.off('jackaroo:matching_started', _onMatchingUpdated);
+    socket.off('jackaroo:game_started', _onGameStarted);
+    socket.off('jackaroo:error', _onError);
+  }
+
+  void _onMatchingUpdated(dynamic raw) {
+    if (!mounted || raw is! Map || raw['table'] is! Map) return;
+    final t = JackarooTableSummary.fromJson(
+      Map<String, dynamic>.from(raw['table'] as Map),
+    );
+    setState(() => _table = t);
   }
 
   void _onTableState(dynamic raw) {
@@ -165,12 +143,13 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
       _enterLiveGame(t, state);
       return;
     }
-    setState(() => _table = t);
-    // If all 4 human seats filled up immediately, start right away!
-    if (t.occupiedCount >= 4 &&
-        t.hostUserId.toString() == widget.user.id.toString()) {
-      _tryStartWithBots();
+    if (t.status == 'waiting' && !_poppedBack && !_launched) {
+      // Host cancelled matchmaking -> return cleanly to Pre-Match Party Room
+      _poppedBack = true;
+      Navigator.of(context).pop(t);
+      return;
     }
+    setState(() => _table = t);
   }
 
   void _onGameStarted(dynamic raw) {
@@ -188,7 +167,7 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
   void _onError(dynamic raw) {
     if (!mounted) return;
     final msg = (raw is Map ? raw['message']?.toString() : null) ??
-        'Could not join table';
+        'Matchmaking error';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
@@ -196,7 +175,10 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
         behavior: SnackBarBehavior.floating,
       ),
     );
-    Navigator.of(context).pop();
+    if (!_poppedBack) {
+      _poppedBack = true;
+      Navigator.of(context).pop();
+    }
   }
 
   void _enterLiveGame(JackarooTableSummary t, JackarooRemoteState state) {
@@ -216,35 +198,34 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
     );
   }
 
-  void _unbindSocket() {
-    final socket = FeedService.getSocket();
-    if (socket == null) return;
-    socket.off('jackaroo:table_state', _onTableState);
-    socket.off('jackaroo:game_started', _onGameStarted);
-    socket.off('jackaroo:error', _onError);
-  }
-
   void _cancelMatchmaking() {
     HapticFeedback.selectionClick();
-    if (_table != null && _table!.status == 'waiting') {
-      FeedService.getSocket()?.emit('jackaroo:leave_table', {
+    if (!widget.isSoloPractice && _table != null) {
+      FeedService.getSocket()?.emit('jackaroo:cancel_matching', {
         'tableId': _table!.tableId,
       });
     }
-    Navigator.of(context).pop();
+    if (!_poppedBack) {
+      _poppedBack = true;
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _startNowWithBots() {
+    if (_table == null || _launched) return;
+    HapticFeedback.mediumImpact();
+    FeedService.getSocket()?.emit('jackaroo:start_game', {
+      'tableId': _table!.tableId,
+      'fillWithBots': true,
+    });
   }
 
   @override
   void dispose() {
     _elapsedTimer?.cancel();
     _tipTimer?.cancel();
-    _autoFillTimer?.cancel();
+    _soloTimer?.cancel();
     _radarController.dispose();
-    if (!_launched && _table != null && _table!.status == 'waiting') {
-      FeedService.getSocket()?.emit('jackaroo:leave_table', {
-        'tableId': _table!.tableId,
-      });
-    }
     _unbindSocket();
     super.dispose();
   }
@@ -257,30 +238,58 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final myName = (widget.user.username?.trim().isNotEmpty == true)
-        ? widget.user.username!.trim()
-        : (widget.user.fullName ?? 'You');
+    final isHost = _table != null &&
+        _table!.hostUserId.toString() == widget.user.id.toString();
 
-    // Find opponent seat if someone already joined
-    JackarooRemoteSeat? otherHuman;
+    // Determine my team seats (Team A = 0 & 2, Team B = 1 & 3)
+    int myTeam = 0;
     if (_table != null) {
       for (final s in _table!.seats) {
-        if (s != null && s.userId.toString() != widget.user.id.toString()) {
-          otherHuman = s;
+        if (s != null &&
+            !s.isBot &&
+            s.userId.toString() == widget.user.id.toString()) {
+          myTeam = s.seatIndex % 2;
           break;
         }
       }
     }
 
-    final isHost = _table != null &&
-        _table!.hostUserId.toString() == widget.user.id.toString();
+    final myTeamSeats = _table != null
+        ? [
+            _table!.seats[myTeam == 0 ? 0 : 1],
+            _table!.seats[myTeam == 0 ? 2 : 3],
+          ]
+        : <JackarooRemoteSeat?>[
+            JackarooRemoteSeat(
+              seatIndex: 0,
+              userId: int.tryParse(widget.user.id ?? '0') ?? 0,
+              username: widget.user.username ?? 'You',
+              fullName: widget.user.fullName ?? widget.user.username ?? 'You',
+              avatarUrl: widget.user.avatarUrl ?? '',
+              isBot: false,
+              isConnected: true,
+            ),
+            null,
+          ];
+
+    final oppTeamSeats = _table != null
+        ? [
+            _table!.seats[myTeam == 0 ? 1 : 0],
+            _table!.seats[myTeam == 0 ? 3 : 2],
+          ]
+        : const <JackarooRemoteSeat?>[null, null];
+
+    final leftPrimary = myTeamSeats[0] ?? myTeamSeats[1];
+    final leftPartner = myTeamSeats[0] != null ? myTeamSeats[1] : null;
+    final rightPrimary = oppTeamSeats[0] ?? oppTeamSeats[1];
+    final rightPartner = oppTeamSeats[0] != null ? oppTeamSeats[1] : null;
 
     return Scaffold(
       body: JackarooEmeraldBackdrop(
         child: SafeArea(
           child: Column(
             children: [
-              // Top bar: Back | Tier Title | Start Now / Hide
+              // Top bar: Back/Cancel | Tier Title | Start Now (Host)
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 6, 12, 4),
                 child: Row(
@@ -304,41 +313,40 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
                         ),
                       ),
                     ),
-                    GestureDetector(
-                      onTap: isHost ? _tryStartWithBots : _cancelMatchmaking,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 11, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.30),
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.14),
+                    if (isHost)
+                      GestureDetector(
+                        onTap: _startNowWithBots,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 11, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.30),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: const Color(0xFFFACC15)
+                                  .withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.bolt_rounded,
+                                  color: Color(0xFFFACC15), size: 14),
+                              SizedBox(width: 3),
+                              Text(
+                                'Fill Now',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isHost ? Icons.bolt_rounded : Icons.home_rounded,
-                              color: isHost
-                                  ? const Color(0xFFFACC15)
-                                  : Colors.white,
-                              size: 14,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              isHost ? 'Start' : 'Hide',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                      )
+                    else
+                      const SizedBox(width: 48),
                   ],
                 ),
               ),
@@ -383,7 +391,7 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
                     Text(
                       widget.isSoloPractice
                           ? 'Estimated Time 00:02 • Solo AI'
-                          : 'Estimated Time 00:05 • ${widget.modeLabel}',
+                          : 'Estimated Time 00:06 • ${widget.modeLabel} (${_table?.occupiedCount ?? 1}/4)',
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.72),
                         fontSize: 12,
@@ -394,30 +402,51 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
                 ),
               ),
 
-              // Center Animated Radar Rings + Avatars + VS Orb
+              // Center Animated Radar Rings + Teams + VS Orb
               Expanded(
                 child: Center(
                   child: SizedBox(
-                    width: 280,
-                    height: 280,
+                    width: 300,
+                    height: 290,
                     child: Stack(
                       alignment: Alignment.center,
                       children: [
                         AnimatedBuilder(
                           animation: _radarController,
                           builder: (_, __) => CustomPaint(
-                            size: const Size(270, 270),
+                            size: const Size(276, 276),
                             painter: _RadarRingPainter(_radarController.value),
                           ),
                         ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            _buildPlayerOrb(
-                              name: myName,
-                              avatarUrl: widget.user.avatarUrl ?? '',
-                              isFilled: true,
-                              ringColor: const Color(0xFFF5B237),
+                            // Left side: Your Team (1 or 2 avatars stacked cleanly!)
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildPlayerOrb(
+                                  name: leftPrimary?.username ??
+                                      widget.user.username ??
+                                      'You',
+                                  avatarUrl: leftPrimary?.avatarUrl ??
+                                      widget.user.avatarUrl ??
+                                      '',
+                                  isFilled: true,
+                                  ringColor: const Color(0xFFF5B237),
+                                  size: leftPartner != null ? 54 : 64,
+                                ),
+                                if (leftPartner != null) ...[
+                                  const SizedBox(height: 10),
+                                  _buildPlayerOrb(
+                                    name: leftPartner.username,
+                                    avatarUrl: leftPartner.avatarUrl,
+                                    isFilled: true,
+                                    ringColor: const Color(0xFFFDE047),
+                                    size: 54,
+                                  ),
+                                ],
+                              ],
                             ),
                             const SizedBox(width: 14),
                             // Luminous VS Orb
@@ -455,13 +484,32 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
                               ),
                             ),
                             const SizedBox(width: 14),
-                            _buildPlayerOrb(
-                              name: otherHuman?.username ?? 'Empty',
-                              avatarUrl: otherHuman?.avatarUrl ?? '',
-                              isFilled: otherHuman != null,
-                              ringColor: otherHuman != null
-                                  ? const Color(0xFF38BDF8)
-                                  : Colors.white.withValues(alpha: 0.45),
+                            // Right side: Opponent Team slots
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildPlayerOrb(
+                                  name: rightPrimary?.username ?? 'Empty',
+                                  avatarUrl: rightPrimary?.avatarUrl ?? '',
+                                  isFilled: rightPrimary != null,
+                                  ringColor: rightPrimary != null
+                                      ? const Color(0xFF38BDF8)
+                                      : Colors.white.withValues(alpha: 0.45),
+                                  size: leftPartner != null ? 54 : 64,
+                                ),
+                                if (leftPartner != null) ...[
+                                  const SizedBox(height: 10),
+                                  _buildPlayerOrb(
+                                    name: rightPartner?.username ?? 'Empty',
+                                    avatarUrl: rightPartner?.avatarUrl ?? '',
+                                    isFilled: rightPartner != null,
+                                    ringColor: rightPartner != null
+                                        ? const Color(0xFF34D399)
+                                        : Colors.white.withValues(alpha: 0.45),
+                                    size: 54,
+                                  ),
+                                ],
+                              ],
                             ),
                           ],
                         ),
@@ -471,7 +519,7 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
                 ),
               ),
 
-              // Bottom Rotating Gameplay Tips Card (exact Yappi style!)
+              // Bottom Rotating Gameplay Tips Card
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
                 child: Container(
@@ -572,13 +620,14 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
     required String avatarUrl,
     required bool isFilled,
     required Color ringColor,
+    double size = 64,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 64,
-          height: 64,
+          width: size,
+          height: size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: Colors.white.withValues(alpha: isFilled ? 0.12 : 0.08),
@@ -595,7 +644,7 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
                       style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
-                        fontSize: 22,
+                        fontSize: 20,
                       ),
                     ),
                   ),
@@ -607,16 +656,16 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
                           style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w900,
-                            fontSize: 22,
+                            fontSize: 20,
                           ),
                         )
                       : const Icon(Icons.more_horiz_rounded,
-                          color: Colors.white70, size: 28),
+                          color: Colors.white70, size: 26),
                 ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 5),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
           decoration: BoxDecoration(
             color: Colors.black.withValues(alpha: 0.45),
             borderRadius: BorderRadius.circular(10),
@@ -628,7 +677,7 @@ class _JackarooMatchmakingScreenState extends State<JackarooMatchmakingScreen>
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 11.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -649,7 +698,6 @@ class _RadarRingPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final maxR = size.width * 0.48;
 
-    // 3 concentric translucent radar rings
     for (final frac in [0.46, 0.72, 0.98]) {
       canvas.drawCircle(
         center,
@@ -661,7 +709,6 @@ class _RadarRingPainter extends CustomPainter {
       );
     }
 
-    // Rotating glowing lavender sweep arc on outer ring
     final sweepStart = phase * 2 * math.pi;
     final rect = Rect.fromCircle(center: center, radius: maxR * 0.98);
     canvas.drawArc(
