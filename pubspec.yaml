@@ -1,7 +1,7 @@
 name: katsklub_flutter
 description: Flutter mobile app for KatsKlub
 publish_to: none
-version: 1.0.26+2072
+version: 1.0.27+2073
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

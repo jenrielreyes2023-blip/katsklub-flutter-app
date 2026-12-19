@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.26",
-  "latestBuildNumber": 2072,
+  "latestVersion": "1.0.27",
+  "latestBuildNumber": 2073,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New optional update v1.0.26: Brand-new Jackaroo 2v2 (solo & real-time multiplayer, scalloped wooden board, silky cached marble & card animations, studio wood-knock SFX & lounge BGM), Watch Party Anime tab & fullscreen controls, server-sorted comments & paginated replies, redesigned Weekly Rewards, and Voice Room audio fixes.",
+  "releaseNotes": "New update v1.0.27: Fixed Jackaroo mid-game stuttering & slow-motion balls (eliminated audioplayers per-frame callback accumulation & SoundPool replay bugs), smoother 100% native ARM64 rendering with zero GPU saveLayer overhead.",
   "forceUpdate": false
 }
