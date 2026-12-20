@@ -649,9 +649,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                   child: ValueListenableBuilder<bool>(
                     valueListenable: _headerEffectActiveNotifier,
                     builder: (context, isEffectActive, _) {
-                      if (!isEffectActive) {
-                        return const SizedBox.shrink();
-                      }
                       return ValueListenableBuilder<double>(
                         valueListenable: _effectScrollOffsetNotifier,
                         builder: (context, scrollOffset, effectChild) {
@@ -676,7 +673,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                             key: ValueKey(
                                 'profile_effect_${_profileUser.username}_${_profileUser.profileEffect}_$_effectVersion'),
                             effect: _profileUser.profileEffect!,
-                            isActive: true,
+                            isActive: isEffectActive,
                             applyBottomFade: false,
                           ),
                         ),
