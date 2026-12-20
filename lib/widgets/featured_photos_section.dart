@@ -56,7 +56,6 @@ Widget _buildFeaturedImage(
   String rawUrl, {
   BoxFit fit = BoxFit.cover,
   int? memCacheWidth,
-  int? memCacheHeight,
   double? iconSize,
 }) {
   final cleanUrl = rawUrl.trim();
@@ -86,7 +85,6 @@ Widget _buildFeaturedImage(
         width: double.infinity,
         height: double.infinity,
         cacheWidth: memCacheWidth,
-        cacheHeight: memCacheHeight,
         errorBuilder: (context, __, ___) {
           final isDark = Theme.of(context).brightness == Brightness.dark;
           return Container(
@@ -109,9 +107,6 @@ Widget _buildFeaturedImage(
     width: double.infinity,
     height: double.infinity,
     memCacheWidth: memCacheWidth,
-    memCacheHeight: memCacheHeight,
-    maxWidthDiskCache: memCacheWidth != null ? (memCacheWidth * 2) : null,
-    maxHeightDiskCache: memCacheHeight != null ? (memCacheHeight * 2) : null,
     fadeInDuration: const Duration(milliseconds: 200),
     fadeInCurve: Curves.easeOut,
     fadeOutDuration: Duration.zero,
@@ -716,7 +711,6 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
                   photo.photoUrl,
                   fit: BoxFit.cover,
                   memCacheWidth: 250,
-                  memCacheHeight: 375,
                 ),
                 if (photo.caption.isNotEmpty)
                   Positioned(
@@ -975,7 +969,6 @@ class _ManageFeaturedPhotosSheetState extends State<ManageFeaturedPhotosSheet> {
                                 photo.photoUrl,
                                 fit: BoxFit.cover,
                                 memCacheWidth: 250,
-                                memCacheHeight: 375,
                               ),
                             ),
                           ),
