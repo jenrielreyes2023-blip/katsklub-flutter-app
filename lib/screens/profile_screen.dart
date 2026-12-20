@@ -483,7 +483,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         math.max(avatarSize - overlap + 6.0, (58.h * textScale) + 2.0);
     const double bottomPad = 4.0;
     final double rawCoverHeight = topPadding +
-        (hasCover ? 106.h : (isOwnProfile ? 84.h : 74.h));
+        (hasCover ? 114.h : (isOwnProfile ? 84.h : 74.h));
     final double coverHeight =
         math.max(rawCoverHeight, pinnedBarHeight + 24.0);
     final double fadeEnd = math.max(
@@ -2489,6 +2489,16 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
         .clamp(0.0, coverHeight * 0.4);
     final avatarTop = anchorY - overlap;
     final identityTop = anchorY - 20.h;
+    final double coverBottomSolidHeight =
+        math.min(20.h + 2.0, coverVisibleHeight * 0.28);
+    final double coverBottomFadeHeight =
+        math.min(32.h, math.max(0.0, coverVisibleHeight - coverBottomSolidHeight));
+    final double coverBottomOverlayHeight =
+        coverBottomSolidHeight + coverBottomFadeHeight;
+    final double coverFadeEndStop = coverBottomOverlayHeight > 0
+        ? (coverBottomFadeHeight / coverBottomOverlayHeight).clamp(0.0, 1.0)
+        : 0.0;
+    final double coverFadeMidStop = coverFadeEndStop * 0.55;
     final heroContentOpacity =
         ((currentExtent - minExtent) / (belowCover + 24.0)).clamp(0.0, 1.0);
     final dividerAlpha = ((collapseT - 0.85) / 0.15).clamp(0.0, 1.0);
@@ -2529,63 +2539,108 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                     fit: StackFit.expand,
                     children: [
                       if (hasCover) ...[
+                        // Inset media clip 2px above the bottom horizon so no
+                        // fractional-pixel TextureLayer bleed can appear at the seam.
                         Positioned(
-                          top: -coverParallax,
+                          top: 0,
                           left: 0,
                           right: 0,
-                          height: coverHeight,
-                          child: ProfileCoverMedia(
-                            coverUrl: coverUrl,
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            height: coverHeight,
-                            placeholder: Container(
-                              color: isDark
-                                  ? const Color(0xFF1E1F28)
-                                  : const Color(0xFFE5E7EB),
-                              child: const Center(
-                                child: SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      Color(0xFFFF7A45),
+                          bottom: 2.0,
+                          child: ClipRect(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Positioned(
+                                  top: -coverParallax,
+                                  left: 0,
+                                  right: 0,
+                                  height: coverHeight,
+                                  child: ProfileCoverMedia(
+                                    coverUrl: coverUrl,
+                                    fit: BoxFit.cover,
+                                    width: double.infinity,
+                                    height: coverHeight,
+                                    placeholder: Container(
+                                      color: isDark
+                                          ? const Color(0xFF1E1F28)
+                                          : const Color(0xFFE5E7EB),
+                                      child: const Center(
+                                        child: SizedBox(
+                                          width: 24,
+                                          height: 24,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                              Color(0xFFFF7A45),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    errorWidget: Container(
+                                      color: isDark
+                                          ? const Color(0xFF1E1F28)
+                                          : const Color(0xFFE5E7EB),
+                                      child: Center(
+                                        child: Icon(
+                                          Icons.image_not_supported_outlined,
+                                          color: isDark
+                                              ? Colors.white24
+                                              : Colors.black26,
+                                          size: 28,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
+                              ],
                             ),
-                            errorWidget: Container(
-                              color: isDark
-                                  ? const Color(0xFF1E1F28)
-                                  : const Color(0xFFE5E7EB),
-                              child: Center(
-                                child: Icon(
-                                  Icons.image_not_supported_outlined,
-                                  color:
-                                      isDark ? Colors.white24 : Colors.black26,
-                                  size: 28,
-                                ),
+                          ),
+                        ),
+                        // Top scrim for crisp status bar & floating icons
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: const [0.0, 0.24, 0.44],
+                                colors: [
+                                  Colors.black.withValues(alpha: 0.42),
+                                  Colors.black.withValues(alpha: 0.14),
+                                  Colors.black.withValues(alpha: 0.0),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                        // Top scrim for crisp status bar & floating icons + silky bottom dissolve
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              stops: const [0.0, 0.22, 0.42, 0.65, 0.86, 1.0],
-                              colors: [
-                                Colors.black.withValues(alpha: 0.42),
-                                Colors.black.withValues(alpha: 0.16),
-                                Colors.transparent,
-                                scaffoldBg.withValues(alpha: 0.28),
-                                scaffoldBg.withValues(alpha: 0.86),
-                                scaffoldBg,
-                              ],
+                        // Smooth bottom dissolve finishing into a solid scaffoldBg
+                        // band above Name so no live wallpaper slit shows between
+                        // Name and @username.
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: coverBottomOverlayHeight,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: [
+                                  0.0,
+                                  coverFadeMidStop,
+                                  coverFadeEndStop,
+                                  1.0,
+                                ],
+                                colors: [
+                                  scaffoldBg.withValues(alpha: 0.0),
+                                  scaffoldBg.withValues(alpha: 0.48),
+                                  scaffoldBg,
+                                  scaffoldBg,
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -2616,6 +2671,31 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                       ],
                     ],
                   ),
+                ),
+              ),
+            ),
+          ),
+
+          // 1b. Seam-bury band behind the Name + @username strip. Painted after
+          // the cover (outside its ClipRect) so any live-wallpaper TextureLayer
+          // bleed past the cover horizon is buried under solid scaffoldBg and
+          // can never read as a line between Name and @username.
+          Positioned(
+            left: 0,
+            right: 0,
+            top: math.max(0.0, coverVisibleHeight - 8.h),
+            height: 8.h + 26.h,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.18, 1.0],
+                  colors: [
+                    scaffoldBg.withValues(alpha: 0.0),
+                    scaffoldBg,
+                    scaffoldBg,
+                  ],
                 ),
               ),
             ),
