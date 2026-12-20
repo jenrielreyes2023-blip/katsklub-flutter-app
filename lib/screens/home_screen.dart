@@ -620,7 +620,7 @@ class _HomeScreenState extends State<HomeScreen>
               child: CustomScrollView(
                 controller: _scrollController,
                 key: const PageStorageKey<String>('home-post-list'),
-                cacheExtent: 1000,
+                cacheExtent: 250,
                 physics: const FeedMomentumScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),

@@ -1559,9 +1559,7 @@ class _PostCardState extends State<PostCard> {
           }
           widget.onOpenPost?.call(_post);
         },
-        child: RepaintBoundary(
-          child: wrappedCard,
-        ),
+        child: wrappedCard,
       );
   }
 
