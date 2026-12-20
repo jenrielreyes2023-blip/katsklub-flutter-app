@@ -25,6 +25,7 @@ import 'post_image_grid.dart';
 import 'custom_icons.dart';
 import 'repost_source_preview.dart';
 import 'sensitive_content_wrapper.dart';
+import 'scroll_aware_animated_banner.dart';
 import 'smooth_bottom_sheet.dart';
 import 'user_avatar_with_frame.dart';
 import 'post_poll.dart';
@@ -1497,15 +1498,9 @@ class _PostCardState extends State<PostCard> {
               height: 36.h,
               child: IgnorePointer(
                 child: RepaintBoundary(
-                  child: CachedNetworkImage(
+                  child: ScrollAwareAnimatedBanner(
                     imageUrl: animatedPostcardUrl,
-                    fit: BoxFit.contain,
-                    alignment: Alignment.topRight,
                     memCacheHeight: (36.h * 2).round().clamp(60, 120),
-                    fadeInDuration: Duration.zero,
-                    fadeOutDuration: Duration.zero,
-                    placeholder: (context, url) => const SizedBox(),
-                    errorWidget: (context, url, error) => const SizedBox(),
                   ),
                 ),
               ),
