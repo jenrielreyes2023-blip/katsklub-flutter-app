@@ -164,6 +164,34 @@ class _ProfileAchievementPillGroupState
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final Animation<double> _sparkAnimation;
+  bool _isVisible = true;
+
+  static bool _themeUsesAnimation(_ProfileAchievementTheme theme) {
+    final style = theme.style;
+    if (style.svgaPillPath != null) return true;
+    if (style.assetPillPath != null) return false;
+    return theme != _ProfileAchievementTheme.googleWorkspace;
+  }
+
+  bool get _shouldAnimate {
+    for (final key in resolveProfileAchievements(widget.achievementKeys)) {
+      final definition = _profileAchievementDefinitions[key];
+      if (definition != null && _themeUsesAnimation(definition.theme)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _syncController() {
+    if (!mounted) return;
+    final shouldRun = _isVisible && _shouldAnimate;
+    if (shouldRun && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!shouldRun && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
 
   @override
   void initState() {
@@ -171,11 +199,20 @@ class _ProfileAchievementPillGroupState
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat();
+    );
     _sparkAnimation = CurvedAnimation(
       parent: _controller,
       curve: const Interval(0.67, 1.0),
     );
+    _syncController();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileAchievementPillGroup oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.achievementKeys != widget.achievementKeys) {
+      _syncController();
+    }
   }
 
   final Key _visibilityKey = UniqueKey();
@@ -197,15 +234,8 @@ class _ProfileAchievementPillGroupState
       key: _visibilityKey,
       onVisibilityChanged: (info) {
         if (!mounted) return;
-        if (info.visibleFraction == 0) {
-          if (_controller.isAnimating) {
-            _controller.stop();
-          }
-        } else {
-          if (!_controller.isAnimating) {
-            _controller.repeat();
-          }
-        }
+        _isVisible = info.visibleFraction > 0;
+        _syncController();
       },
       child: Wrap(
         spacing: 4,
@@ -392,7 +422,8 @@ class _AssetAchievementPill extends StatelessWidget {
         height: height,
         width: width,
         fit: BoxFit.contain,
-        filterQuality: FilterQuality.high,
+        memCacheHeight: 72,
+        filterQuality: FilterQuality.medium,
         placeholder: (context, url) => SizedBox(height: height, width: width),
         errorWidget: (context, url, error) => const SizedBox.shrink(),
       );
@@ -400,8 +431,9 @@ class _AssetAchievementPill extends StatelessWidget {
     return Image.asset(
       assetPath,
       height: height,
+      cacheHeight: 72,
       fit: BoxFit.contain,
-      filterQuality: FilterQuality.high,
+      filterQuality: FilterQuality.medium,
       errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
     );
   }
@@ -598,13 +630,6 @@ class _SvgaPillShimmer extends StatelessWidget {
                           ],
                           stops: const [0.0, 0.25, 0.5, 0.75, 1.0],
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.white.withValues(alpha: pulse * 0.4),
-                            blurRadius: 10,
-                            spreadRadius: 1.0,
-                          ),
-                        ],
                       ),
                     ),
                   ),
@@ -1611,7 +1636,6 @@ class _WarlordFireBand extends StatelessWidget {
             required List<Color> colors,
             required List<double> stops,
             double opacity = 1,
-            double blur = 0,
           }) {
             Widget tongue = Container(
               width: width,
@@ -1630,15 +1654,6 @@ class _WarlordFireBand extends StatelessWidget {
                       colors.map((c) => c.withValues(alpha: opacity)).toList(),
                   stops: stops,
                 ),
-                boxShadow: blur > 0
-                    ? [
-                        BoxShadow(
-                          color: colors.first.withValues(alpha: opacity * 0.55),
-                          blurRadius: blur,
-                          spreadRadius: 0.2,
-                        ),
-                      ]
-                    : null,
               ),
             );
 
@@ -1673,13 +1688,6 @@ class _WarlordFireBand extends StatelessWidget {
                       ],
                       stops: const [0.0, 0.42, 1.0],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF1E0202).withValues(alpha: 0.55),
-                        blurRadius: 18,
-                        spreadRadius: 2,
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -1701,14 +1709,6 @@ class _WarlordFireBand extends StatelessWidget {
                       ],
                       stops: const [0.0, 0.38, 1.0],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xCCFF5A1F)
-                            .withValues(alpha: backPulse + 0.18),
-                        blurRadius: 16,
-                        spreadRadius: 2.4,
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -1725,7 +1725,6 @@ class _WarlordFireBand extends StatelessWidget {
                 ],
                 stops: const [0.0, 0.52, 1.0],
                 opacity: frontPulse,
-                blur: 9,
               ),
               flameTongue(
                 left: 18 + (sway * 0.85),
@@ -1741,7 +1740,6 @@ class _WarlordFireBand extends StatelessWidget {
                 ],
                 stops: const [0.0, 0.56, 1.0],
                 opacity: frontPulse,
-                blur: 8,
               ),
               flameTongue(
                 left: 29 + (drift * 0.55),
@@ -1757,7 +1755,6 @@ class _WarlordFireBand extends StatelessWidget {
                 ],
                 stops: const [0.0, 0.5, 1.0],
                 opacity: frontPulse,
-                blur: 10,
               ),
               flameTongue(
                 left: 43 + (sway * 0.7),
@@ -1773,7 +1770,6 @@ class _WarlordFireBand extends StatelessWidget {
                 ],
                 stops: const [0.0, 0.56, 1.0],
                 opacity: frontPulse,
-                blur: 8,
               ),
               flameTongue(
                 left: 56 + (drift * 0.38),
@@ -1788,7 +1784,6 @@ class _WarlordFireBand extends StatelessWidget {
                 ],
                 stops: const [0.0, 0.52, 1.0],
                 opacity: frontPulse,
-                blur: 9,
               ),
               flameTongue(
                 left: 69 + (sway * 0.28),
@@ -1804,7 +1799,6 @@ class _WarlordFireBand extends StatelessWidget {
                 ],
                 stops: const [0.0, 0.58, 1.0],
                 opacity: frontPulse,
-                blur: 8,
               ),
               flameTongue(
                 left: 11 + drift,
@@ -1819,7 +1813,6 @@ class _WarlordFireBand extends StatelessWidget {
                 ],
                 stops: const [0.0, 0.46, 1.0],
                 opacity: 0.74 + (((math.sin(phase * 2.3) + 1) / 2) * 0.18),
-                blur: 4,
               ),
               flameTongue(
                 left: 35 + sway,
@@ -1835,7 +1828,6 @@ class _WarlordFireBand extends StatelessWidget {
                 stops: const [0.0, 0.45, 1.0],
                 opacity:
                     0.72 + (((math.sin((phase * 2.1) + 1.1) + 1) / 2) * 0.2),
-                blur: 4,
               ),
               flameTongue(
                 left: 60 + (drift * 0.3),
@@ -1851,7 +1843,6 @@ class _WarlordFireBand extends StatelessWidget {
                 stops: const [0.0, 0.42, 1.0],
                 opacity:
                     0.7 + (((math.sin((phase * 2.35) + 2.4) + 1) / 2) * 0.18),
-                blur: 4,
               ),
               Positioned(
                 left: 0,
@@ -1869,14 +1860,6 @@ class _WarlordFireBand extends StatelessWidget {
                         const Color(0x00FFB25D),
                       ],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xAAFF6A00)
-                            .withValues(alpha: frontPulse),
-                        blurRadius: 10,
-                        spreadRadius: 1,
-                      ),
-                    ],
                   ),
                 ),
               ),
@@ -1913,33 +1896,61 @@ class _SvgSweepShimmer extends StatelessWidget {
         final progress = value / activeUntil;
         final pulse = 0.24 + (((math.sin(progress * math.pi) + 1) / 2) * 0.16);
 
-        return Stack(
-          children: [
-            builtChild!,
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ShaderMask(
-                  blendMode: BlendMode.srcATop,
-                  shaderCallback: (bounds) {
-                    final travel = -1.2 + (progress * 3.4);
-                    return LinearGradient(
-                      begin: Alignment(travel - 0.35, -1.0),
-                      end: Alignment(travel + 0.35, 1.0),
-                      colors: [
-                        Colors.white.withValues(alpha: 0.0),
-                        Colors.white.withValues(alpha: pulse * 0.6),
-                        Colors.white.withValues(alpha: pulse * 1.5),
-                        Colors.white.withValues(alpha: pulse * 0.6),
-                        Colors.white.withValues(alpha: 0.0),
-                      ],
-                      stops: const [0.0, 0.25, 0.5, 0.75, 1.0],
-                    ).createShader(bounds);
-                  },
-                  child: builtChild,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : 120.0;
+            final height = constraints.maxHeight.isFinite
+                ? constraints.maxHeight
+                : 23.0;
+            final travel = -width * 0.35 + (progress * width * 1.7);
+            return Stack(
+              children: [
+                builtChild!,
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            left: travel - 13,
+                            top: -height * 0.25,
+                            bottom: -height * 0.25,
+                            child: Transform.rotate(
+                              angle: -0.34,
+                              alignment: Alignment.center,
+                              child: Container(
+                                width: 26,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.centerLeft,
+                                    end: Alignment.centerRight,
+                                    colors: [
+                                      Colors.white.withValues(alpha: 0.0),
+                                      Colors.white.withValues(
+                                          alpha: pulse * 0.6),
+                                      Colors.white.withValues(
+                                          alpha: pulse * 1.5),
+                                      Colors.white.withValues(
+                                          alpha: pulse * 0.6),
+                                      Colors.white.withValues(alpha: 0.0),
+                                    ],
+                                    stops: const [0.0, 0.25, 0.5, 0.75, 1.0],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         );
       },
     );
@@ -1993,13 +2004,6 @@ class _AchievementSweepShimmer extends StatelessWidget {
                         ],
                         stops: const [0.0, 0.22, 0.5, 0.78, 1.0],
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.white.withValues(alpha: pulse * 0.32),
-                          blurRadius: 10,
-                          spreadRadius: 0.8,
-                        ),
-                      ],
                     ),
                   ),
                 ),

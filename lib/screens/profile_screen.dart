@@ -926,13 +926,6 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
-  Widget _emptySliver(String message) {
-    return SliverFillRemaining(
-      hasScrollBody: false,
-      child: EmptyTab(message: message),
-    );
-  }
-
   Future<void> _loadStories() async {
     try {
       final stories = await _feedService.loadStories();

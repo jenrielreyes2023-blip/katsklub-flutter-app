@@ -685,33 +685,27 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (isOwnProfile && onChangeCover != null)
-                          Builder(
-                            builder: (context) {
-                              final camColor = hasCover
+                          IconButton(
+                            onPressed: isUpdatingCover ? null : onChangeCover,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            splashRadius: 18,
+                            tooltip: hasCover ? 'Edit Cover' : 'Add Cover',
+                            icon: Icon(
+                              Icons.photo_camera_outlined,
+                              color: hasCover
                                   ? Color.lerp(
                                         Colors.white,
                                         remoteTheme.accentColor,
                                         collapseT,
                                       ) ??
                                       remoteTheme.accentColor
-                                  : remoteTheme.accentColor;
-                              return IconButton(
-                                onPressed:
-                                    isUpdatingCover ? null : onChangeCover,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                splashRadius: 18,
-                                tooltip: hasCover ? 'Edit Cover' : 'Add Cover',
-                                icon: Icon(
-                                  Icons.photo_camera_outlined,
-                                  color: camColor,
-                                  size: 20,
-                                ),
-                              );
-                            },
+                                  : remoteTheme.accentColor,
+                              size: 20,
+                            ),
                           ),
                         if (isOwnProfile)
                           ValueListenableBuilder<DailyRewardsStatus?>(
@@ -769,31 +763,26 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                               );
                             },
                           ),
-                        Builder(
-                          builder: (context) {
-                            return IconButton(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => const ShopScreen(),
-                                  ),
-                                );
-                              },
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 36,
-                                minHeight: 36,
-                              ),
-                              splashRadius: 18,
-                              tooltip: 'KatShop',
-                              icon: RemoteThemedIcon(
-                                fallbackAsset:
-                                    'assets/icons/3d/shop_store.webp',
-                                remoteUrl: remoteTheme.iconUrl('shop'),
-                                size: remoteTheme.headerIconSize,
+                        IconButton(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const ShopScreen(),
                               ),
                             );
                           },
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 36,
+                            minHeight: 36,
+                          ),
+                          splashRadius: 18,
+                          tooltip: 'KatShop',
+                          icon: RemoteThemedIcon(
+                            fallbackAsset: 'assets/icons/3d/shop_store.webp',
+                            remoteUrl: remoteTheme.iconUrl('shop'),
+                            size: remoteTheme.headerIconSize,
+                          ),
                         ),
                         ValueListenableBuilder<int>(
                           valueListenable:
@@ -808,31 +797,26 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                           },
                         ),
                         if (isOwnProfile)
-                          Builder(
-                            builder: (context) {
-                              final moreColor = hasCover
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            splashRadius: 18,
+                            icon: Icon(
+                              Icons.more_horiz,
+                              color: hasCover
                                   ? Color.lerp(
                                         Colors.white,
                                         remoteTheme.accentColor,
                                         collapseT,
                                       ) ??
                                       remoteTheme.accentColor
-                                  : remoteTheme.accentColor;
-                              return IconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                splashRadius: 18,
-                                icon: Icon(
-                                  Icons.more_horiz,
-                                  color: moreColor,
-                                  size: 23,
-                                ),
-                                onPressed: onShowMenu,
-                              );
-                            },
+                                  : remoteTheme.accentColor,
+                              size: 23,
+                            ),
+                            onPressed: onShowMenu,
                           )
                         else if (extraHeaderAction != null)
                           extraHeaderAction!,
@@ -889,8 +873,7 @@ class ProfileAvatar extends StatelessWidget {
     final Widget avatar;
 
     final profileUsername = user.username?.trim().toLowerCase() ?? '';
-    final userStories = stories.where((s) => s.authorUsername.trim().toLowerCase() == profileUsername).toList();
-    final hasStories = userStories.isNotEmpty;
+    final hasStories = stories.any((s) => s.authorUsername.trim().toLowerCase() == profileUsername);
 
     final String? activeFrame;
     final userFrame = user.avatarFrame?.trim();
