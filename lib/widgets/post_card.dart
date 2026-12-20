@@ -1279,10 +1279,11 @@ class _PostCardState extends State<PostCard> {
                       SizedBox(height: 6.h),
                       if (_post.hasPostBackground)
                         Padding(
-                          padding: EdgeInsets.only(top: 4.h, bottom: 2.h),
+                          padding: EdgeInsets.fromLTRB(12.w, 4.h, 12.w, 2.h),
                           child: PostBackgroundCard(
                             preset: findPostBackgroundPreset(_post.postBackground)!,
                             text: _post.cleanText,
+                            borderRadius: BorderRadius.circular(16),
                           ),
                         )
                       else if (isGhost)
