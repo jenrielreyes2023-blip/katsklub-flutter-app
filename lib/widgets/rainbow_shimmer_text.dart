@@ -26,6 +26,28 @@ class RainbowShimmerText extends StatefulWidget {
 class _RainbowShimmerTextState extends State<RainbowShimmerText> {
   bool _reduceMotion = false;
   bool _subscribed = false;
+  Size? _measuredSize;
+  String? _measuredKey;
+
+  Size _textBounds(double maxWidth, TextScaler textScaler) {
+    final key =
+        '${widget.text.length}_${widget.text.hashCode}_${maxWidth.round()}_${textScaler.scale(1.0)}';
+    if (_measuredKey == key && _measuredSize != null) {
+      return _measuredSize!;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: widget.text, style: widget.style),
+      textDirection: TextDirection.ltr,
+      maxLines: widget.maxLines,
+      ellipsis: widget.overflow == TextOverflow.ellipsis ? '…' : null,
+      textScaler: textScaler,
+    )..layout(maxWidth: maxWidth);
+    final size = painter.size;
+    painter.dispose();
+    _measuredKey = key;
+    _measuredSize = size;
+    return size;
+  }
 
   @override
   void didChangeDependencies() {
@@ -54,65 +76,74 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText> {
 
   @override
   Widget build(BuildContext context) {
-    final textWidget = Text(
-      widget.text,
-      maxLines: widget.maxLines,
-      overflow: widget.overflow,
-      textAlign: widget.textAlign,
-      style: widget.style.copyWith(
-        color: Colors.white, // Required for ShaderMask to apply fully
-      ),
-    );
-
-    if (_reduceMotion) {
-      return ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (bounds) {
-          return const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color(0xFFFF2A2A), // Red
-              Color(0xFFFF7A00), // Orange
-              Color(0xFFFFD600), // Yellow
-              Color(0xFF00E575), // Green
-              Color(0xFF00B2FF), // Blue
-              Color(0xFF9E00FF), // Violet
-            ],
-            stops: [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
-          ).createShader(bounds);
-        },
-        child: textWidget,
-      );
-    }
-
     final clock = SharedShimmerClock.rainbow;
 
+    // Paint the animated gradient straight onto the glyphs via TextStyle.foreground.
+    // Unlike ShaderMask this needs no offscreen saveLayer per tick, so several
+    // shimmering names visible at once stay smooth while scrolling.
     return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: clock,
-        child: textWidget,
-        builder: (context, child) {
-          return ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (bounds) {
-              return LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: const [
-                  Color(0xFFFF2A2A), // Red
-                  Color(0xFFFF7A00), // Orange
-                  Color(0xFFFFD600), // Yellow
-                  Color(0xFF00E575), // Green
-                  Color(0xFF00B2FF), // Blue
-                  Color(0xFF9E00FF), // Violet
-                  Color(0xFFFF2A2A), // Seamless loop back to Red
-                ],
-                stops: const [0.0, 0.16, 0.33, 0.5, 0.66, 0.83, 1.0],
-                transform: _SlantedGradientTransform(clock.value),
-              ).createShader(bounds);
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : 300.0;
+          final textScaler = MediaQuery.textScalerOf(context);
+          final size = _textBounds(maxWidth, textScaler);
+          final bounds = Rect.fromLTWH(0, 0, size.width, size.height);
+
+          if (_reduceMotion) {
+            return Text(
+              widget.text,
+              maxLines: widget.maxLines,
+              overflow: widget.overflow,
+              textAlign: widget.textAlign,
+              style: widget.style.copyWith(
+                foreground: Paint()
+                  ..shader = const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xFFFF2A2A), // Red
+                      Color(0xFFFF7A00), // Orange
+                      Color(0xFFFFD600), // Yellow
+                      Color(0xFF00E575), // Green
+                      Color(0xFF00B2FF), // Blue
+                      Color(0xFF9E00FF), // Violet
+                    ],
+                    stops: [0.0, 0.2, 0.4, 0.6, 0.8, 1.0],
+                  ).createShader(bounds),
+              ),
+            );
+          }
+
+          return AnimatedBuilder(
+            animation: clock,
+            builder: (context, _) {
+              return Text(
+                widget.text,
+                maxLines: widget.maxLines,
+                overflow: widget.overflow,
+                textAlign: widget.textAlign,
+                style: widget.style.copyWith(
+                  foreground: Paint()
+                    ..shader = LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: const [
+                        Color(0xFFFF2A2A), // Red
+                        Color(0xFFFF7A00), // Orange
+                        Color(0xFFFFD600), // Yellow
+                        Color(0xFF00E575), // Green
+                        Color(0xFF00B2FF), // Blue
+                        Color(0xFF9E00FF), // Violet
+                        Color(0xFFFF2A2A), // Seamless loop back to Red
+                      ],
+                      stops: const [0.0, 0.16, 0.33, 0.5, 0.66, 0.83, 1.0],
+                      transform: _SlantedGradientTransform(clock.value),
+                    ).createShader(bounds),
+                ),
+              );
             },
-            child: child,
           );
         },
       ),
