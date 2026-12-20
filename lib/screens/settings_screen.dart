@@ -10,6 +10,7 @@ import '../models/user.dart';
 import '../providers/theme_provider.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
+import '../services/pixel_buddy_settings.dart';
 import 'about_screen.dart';
 import 'help_center_screen.dart';
 import 'terms_of_use_screen.dart';
@@ -599,13 +600,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   builder: (context, themeProvider, _) {
                     final darkEnabled = themeProvider.isDarkMode;
                     return _IslandCard(
-                      child: _PrivacySwitch(
-                        title: 'Dark mode',
-                        subtitle: darkEnabled
-                            ? 'Switch off to use Light mode.'
-                            : 'Switch on to use Dark mode.',
-                        value: darkEnabled,
-                        onChanged: (val) => themeProvider.toggleTheme(val),
+                      child: Column(
+                        children: [
+                          _PrivacySwitch(
+                            title: 'Dark mode',
+                            subtitle: darkEnabled
+                                ? 'Switch off to use Light mode.'
+                                : 'Switch on to use Dark mode.',
+                            value: darkEnabled,
+                            onChanged: (val) => themeProvider.toggleTheme(val),
+                          ),
+                          const _Hairline(),
+                          ValueListenableBuilder<bool>(
+                            valueListenable: PixelBuddySettings.enabled,
+                            builder: (context, buddiesEnabled, _) {
+                              return _PrivacySwitch(
+                                title: 'Pixel name buddies',
+                                subtitle:
+                                    'Animated pixel buddies beside owner, admin, and author names.',
+                                value: buddiesEnabled,
+                                onChanged: (val) =>
+                                    PixelBuddySettings.setEnabled(val),
+                              );
+                            },
+                          ),
+                        ],
                       ),
                     );
                   },

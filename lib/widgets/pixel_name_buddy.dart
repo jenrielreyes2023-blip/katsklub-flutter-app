@@ -157,35 +157,41 @@ const List<_PixelSprite> _kSprites = [
   _kOwnerHeart,
 ];
 
-// Owner-only pink heart with a white sparkle that twinkles between frames.
+// Owner-only pink heart, mirror-symmetric, with a small white sparkle that
+// twinkles between frames (2x2 highlight shrinking to a 2x1 sliver).
 const _PixelSprite _kOwnerHeart = _PixelSprite({
   'p': Color(0xFFFF5D8F),
   'w': Color(0xFFFFFFFF),
 }, [
   [
     '.pp..pp.',
-    'ppwppppp',
-    'pwwwpppp',
-    '.ppwpp..',
+    'pppppppp',
+    'pppwwppp',
+    'pppwwppp',
+    '.pppppp.',
     '..pppp..',
     '...pp...',
-    '........',
     '........',
   ],
   [
     '.pp..pp.',
-    'pwpwpppp',
-    'ppwppppp',
-    '.wpwpp..',
+    'pppppppp',
+    'pppwwppp',
+    'pppppppp',
+    '.pppppp.',
     '..pppp..',
     '...pp...',
-    '........',
     '........',
   ],
 ]);
 
-/// Index of the owner heart inside [_kSprites].
+/// Index of the owner heart inside [_kSprites]. Owner-only: never picked by
+/// the hash-based random pool below.
 final int kOwnerHeartSpriteIndex = _kSprites.length - 1;
+
+/// Sprites eligible for the random hash pick (everything except the
+/// owner-only heart at the end of [_kSprites]).
+final int _kRandomPoolSize = _kSprites.length - 1;
 
 /// Owner, admins, and authors only. Matches [isAdminUser] in
 /// animated_image_utils plus the explicit author flag / role title.
@@ -216,7 +222,8 @@ int _spriteIndexFor(String username) {
   for (final unit in username.trim().toLowerCase().codeUnits) {
     hash = (hash * 31 + unit) & 0x7fffffff;
   }
-  return hash % _kSprites.length;
+  // Exclude the owner-only heart so admins/authors never get it.
+  return hash % _kRandomPoolSize;
 }
 
 class PixelNameBuddy extends StatefulWidget {

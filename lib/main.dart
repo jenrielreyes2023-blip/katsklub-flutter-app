@@ -16,6 +16,7 @@ import 'services/auth_service.dart';
 import 'services/conversation_theme.dart';
 import 'services/feed_service.dart';
 import 'services/global_audio_player_service.dart';
+import 'services/pixel_buddy_settings.dart';
 import 'utils/update_checker.dart';
 import 'utils/app_route_observer.dart';
 import 'providers/theme_provider.dart';
@@ -86,6 +87,11 @@ Future<void> main() async {
   try {
     await ProfileEffectConfig.initFromLocalCache();
     unawaited(ProfileEffectConfig.syncWithBackend());
+  } catch (_) {}
+
+  // Restore the pixel name buddy toggle (defaults to on).
+  try {
+    await PixelBuddySettings.init();
   } catch (_) {}
 
   runApp(

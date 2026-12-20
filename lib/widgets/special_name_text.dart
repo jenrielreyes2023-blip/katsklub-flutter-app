@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/pixel_buddy_settings.dart';
 import 'gold_shimmer_text.dart';
 import 'pixel_name_buddy.dart';
 import 'rainbow_shimmer_text.dart';
@@ -73,6 +74,16 @@ class SpecialNameText extends StatelessWidget {
       return nameText;
     }
 
+    return ValueListenableBuilder<bool>(
+      valueListenable: PixelBuddySettings.enabled,
+      builder: (context, buddiesEnabled, _) {
+        if (!buddiesEnabled) return nameText;
+        return _buildWithBuddy(nameText);
+      },
+    );
+  }
+
+  Widget _buildWithBuddy(Widget nameText) {
     final buddySize = (style.fontSize ?? 14).clamp(10.0, 18.0) * 0.95;
 
     if (isPixelBuddyOwner(username: username, roleTitle: roleTitle)) {
