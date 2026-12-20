@@ -116,7 +116,26 @@ class _ProfileScreenState extends State<ProfileScreen>
     return false;
   }
   late TabController _tabController;
-  List<Post> _profilePosts = [];
+  List<Post> _profilePostsValue = [];
+  List<Post> _cachedProfilePosts = const [];
+  List<Post> _cachedDiscussionPosts = const [];
+  List<Post> _cachedMediaReels = const [];
+
+  List<Post> get _profilePosts => _profilePostsValue;
+
+  set _profilePosts(List<Post> value) {
+    _profilePostsValue = value;
+    _cachedProfilePosts =
+        value.where((post) => !post.isReel && !post.isDiscussion).toList();
+    _cachedDiscussionPosts =
+        value.where((post) => post.isDiscussion).toList();
+    _cachedMediaReels = value
+        .where((post) =>
+            post.isReel &&
+            (post.videoUrl.trim().isNotEmpty || post.imageUrls.isNotEmpty))
+        .toList();
+  }
+
   List<Story> _stories = [];
   bool _isLoadingProfilePosts = true;
   bool _hasLoadedInitialContent = false;
@@ -130,6 +149,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   bool _hasMore = true;
   bool _isLoadingMore = false;
   static const double _kProfileToolbarHeight = 52.0;
+  static const double _kEffectScrollThrottlePx = 8.0;
 
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<bool> _headerEffectActiveNotifier = ValueNotifier<bool>(true);
@@ -137,6 +157,21 @@ class _ProfileScreenState extends State<ProfileScreen>
   final ValueNotifier<double> _effectScrollOffsetNotifier = ValueNotifier<double>(0.0);
   double _lastTopBarFadeThreshold = 40.0;
   late final MediaPostSnapCoordinator _mediaSnapCoordinator;
+  _ProfileHeroSliverDelegate? _heroDelegate;
+
+  _ProfileHeroSliverDelegate _reuseHeroDelegate(
+    _ProfileHeroSliverDelegate candidate,
+  ) {
+    final cached = _heroDelegate;
+    if (cached != null &&
+        !candidate.shouldRebuild(cached) &&
+        cached.fadeStart == candidate.fadeStart &&
+        cached.fadeEnd == candidate.fadeEnd) {
+      return cached;
+    }
+    _heroDelegate = candidate;
+    return candidate;
+  }
 
   bool get _hasProfileEffect {
     final effect = _profileUser.profileEffect?.trim();
@@ -442,7 +477,8 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
     if (_hasProfileEffect && isEffectActive) {
       final clampedOffset = offset.clamp(0.0, 420.0);
-      if ((_effectScrollOffsetNotifier.value - clampedOffset).abs() >= 0.5) {
+      if ((_effectScrollOffsetNotifier.value - clampedOffset).abs() >=
+          _kEffectScrollThrottlePx) {
         _effectScrollOffsetNotifier.value = clampedOffset;
       }
     }
@@ -460,12 +496,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   Widget build(BuildContext context) {
     final isOwnProfile = this.isOwnProfile;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final profilePosts = _profilePosts
-        .where((post) => !post.isReel && !post.isDiscussion)
-        .toList();
-    final profileReels = _profilePosts.where((post) => post.isReel).toList();
-    final discussionPosts =
-        _profilePosts.where((post) => post.isDiscussion).toList();
+    final profilePosts = _cachedProfilePosts;
+    final discussionPosts = _cachedDiscussionPosts;
     final displayedPostCount = _profilePostCount ??
         (_isLoadingProfilePosts && _profilePosts.isEmpty
             ? null
@@ -528,7 +560,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   slivers: [
                     SliverPersistentHeader(
                       pinned: true,
-                      delegate: _ProfileHeroSliverDelegate(
+                      delegate: _reuseHeroDelegate(_ProfileHeroSliverDelegate(
                         user: _profileUser,
                         stories: _stories,
                         isOwnProfile: isOwnProfile,
@@ -556,7 +588,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                             isOwnProfile ? _handleChangeCoverPhoto : null,
                         onViewCover: _handleViewCoverPhoto,
                         extraHeaderAction: widget.extraHeaderAction,
-                      ),
+                      )),
                     ),
                     SliverToBoxAdapter(
                       child: RepaintBoundary(
@@ -615,7 +647,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                     ),
                     _buildSelectedTabSliver(
                       profilePosts: profilePosts,
-                      profileReels: profileReels,
                       discussionPosts: discussionPosts,
                     ),
                   ],
@@ -704,7 +735,6 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   Widget _buildSelectedTabSliver({
     required List<Post> profilePosts,
-    required List<Post> profileReels,
     required List<Post> discussionPosts,
   }) {
     final isOwnProfile = this.isOwnProfile;
@@ -727,7 +757,7 @@ class _ProfileScreenState extends State<ProfileScreen>
 
     switch (_tabController.index) {
       case 1:
-        return _buildReelsGridSliver(profileReels);
+        return _buildReelsGridSliver();
       case 2:
         return SliverToBoxAdapter(
           child: ProfileMusicPanel(
@@ -864,12 +894,8 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
-  Widget _buildReelsGridSliver(List<Post> posts) {
-    final reels = posts
-        .where((post) =>
-            post.isReel &&
-            (post.videoUrl.trim().isNotEmpty || post.imageUrls.isNotEmpty))
-        .toList();
+  Widget _buildReelsGridSliver() {
+    final reels = _cachedMediaReels;
     if (reels.isEmpty) {
       return _buildEmptyReelsWithSuggestions();
     }
@@ -1293,17 +1319,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _openProfileReel(Post reel) {
-    final profileReels = _profilePosts
-        .where((post) =>
-            post.isReel &&
-            (post.videoUrl.trim().isNotEmpty || post.imageUrls.isNotEmpty))
-        .toList();
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ReelsViewerScreen(
           initialReel: reel,
           initialReelId: reel.id,
-          initialPlaylist: profileReels,
+          initialPlaylist: _cachedMediaReels,
           loadMoreFromFeed: false,
         ),
       ),
@@ -2346,7 +2367,7 @@ class _TopInsetClipper extends CustomClipper<Rect> {
 }
 
 class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
-  const _ProfileHeroSliverDelegate({
+  _ProfileHeroSliverDelegate({
     required this.user,
     required this.stories,
     required this.isOwnProfile,
@@ -2402,12 +2423,54 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback? onViewCover;
   final bool isUpdatingCover;
   final Widget? extraHeaderAction;
+  Widget? _cachedStaticCover;
+  String? _cachedStaticCoverKey;
 
   @override
   double get minExtent => pinnedBarHeight;
 
   @override
   double get maxExtent => coverHeight + belowCover + bottomPad;
+
+  Widget _staticCoverMediaWidget(bool isDark) {
+    final cacheKey = '${user.coverUrl}|$coverHeight|$isDark';
+    if (_cachedStaticCoverKey != cacheKey) {
+      _cachedStaticCoverKey = cacheKey;
+      _cachedStaticCover = RepaintBoundary(
+        child: ProfileCoverMedia(
+          coverUrl: user.coverUrl?.trim() ?? '',
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: coverHeight,
+          placeholder: Container(
+            color: isDark ? const Color(0xFF1E1F28) : const Color(0xFFE5E7EB),
+            child: const Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor:
+                      AlwaysStoppedAnimation<Color>(Color(0xFFFF7A45)),
+                ),
+              ),
+            ),
+          ),
+          errorWidget: Container(
+            color: isDark ? const Color(0xFF1E1F28) : const Color(0xFFE5E7EB),
+            child: Center(
+              child: Icon(
+                Icons.image_not_supported_outlined,
+                color: isDark ? Colors.white24 : Colors.black26,
+                size: 28,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return _cachedStaticCover!;
+  }
 
   String _formatCount(int value) {
     if (value >= 1000000) {
@@ -2555,44 +2618,7 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                   left: 0,
                                   right: 0,
                                   height: coverHeight,
-                                  child: ProfileCoverMedia(
-                                    coverUrl: coverUrl,
-                                    fit: BoxFit.cover,
-                                    width: double.infinity,
-                                    height: coverHeight,
-                                    placeholder: Container(
-                                      color: isDark
-                                          ? const Color(0xFF1E1F28)
-                                          : const Color(0xFFE5E7EB),
-                                      child: const Center(
-                                        child: SizedBox(
-                                          width: 24,
-                                          height: 24,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            valueColor:
-                                                AlwaysStoppedAnimation<Color>(
-                                              Color(0xFFFF7A45),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    errorWidget: Container(
-                                      color: isDark
-                                          ? const Color(0xFF1E1F28)
-                                          : const Color(0xFFE5E7EB),
-                                      child: Center(
-                                        child: Icon(
-                                          Icons.image_not_supported_outlined,
-                                          color: isDark
-                                              ? Colors.white24
-                                              : Colors.black26,
-                                          size: 28,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                                  child: _staticCoverMediaWidget(isDark),
                                 ),
                               ],
                             ),
