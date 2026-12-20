@@ -1,7 +1,7 @@
 {
-  "latestVersion": "1.0.27",
-  "latestBuildNumber": 2073,
+  "latestVersion": "1.0.28",
+  "latestBuildNumber": 2074,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New update v1.0.27: Fixed Jackaroo mid-game stuttering & slow-motion balls (eliminated audioplayers per-frame callback accumulation & SoundPool replay bugs), smoother 100% native ARM64 rendering with zero GPU saveLayer overhead.",
+  "releaseNotes": "New update v1.0.28: Profile screen refactored into dedicated widgets with faster scroll & effect rendering, achievement badge animations trimmed (no more per-frame blur passes, intro controller only runs when animated badges exist), featured photos load without stutter (no duplicate visitors fetch, off-thread base64 decode, static placeholders), and profile intro effect now plays only once instead of replaying on every scroll back to top.",
   "forceUpdate": false
 }
