@@ -1224,6 +1224,8 @@ class _CommentTile extends StatelessWidget {
                                         fontSize: 12.sp,
                                         fontWeight: FontWeight.w600,
                                       ),
+                                      isAdmin: comment.authorIsAdmin,
+                                      isAuthor: comment.authorIsAuthor,
                                     ),
                                   ),
                                 ),
@@ -1536,6 +1538,8 @@ class _ReplyTileState extends State<_ReplyTile> {
                                   style: KatsText.commentAuthor(context).copyWith(
                                     fontWeight: FontWeight.w500,
                                   ),
+                                  isAdmin: reply.authorIsAdmin,
+                                  isAuthor: reply.authorIsAuthor,
                                 ),
                               ),
                             ),

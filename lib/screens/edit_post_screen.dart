@@ -602,6 +602,8 @@ class _EditPostScreenState extends State<EditPostScreen> {
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
                           ),
+                          isAdmin: post.authorIsAdmin,
+                          isAuthor: post.authorIsAuthor,
                         ),
                         const SizedBox(height: 2),
                         Text(

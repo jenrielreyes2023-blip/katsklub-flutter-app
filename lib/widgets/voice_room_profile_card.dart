@@ -421,6 +421,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
                               Flexible(
                                 child: SpecialNameText(
                                   username: widget.user.username,
+                                  roleTitle: widget.user.roleTitle,
                                   displayName: fullName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

@@ -388,6 +388,7 @@ class _VoiceRoomInfoSheetState extends State<VoiceRoomInfoSheet> {
             SizedBox(height: 4.h),
             SpecialNameText(
               username: user.username,
+              roleTitle: user.roleTitle,
               displayName: displayName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

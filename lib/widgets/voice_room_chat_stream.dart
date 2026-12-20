@@ -420,6 +420,7 @@ class _SystemChatBubble extends StatelessWidget {
                     baseline: TextBaseline.alphabetic,
                     child: SpecialNameText(
                       username: msg.sender.username,
+                      roleTitle: msg.sender.roleTitle,
                       displayName: followerDisplay,
                       style: followerNameStyle,
                     ),
@@ -672,6 +673,7 @@ class _UserChatBubble extends StatelessWidget {
               Flexible(
                 child: SpecialNameText(
                   username: msg.sender.username,
+                  roleTitle: msg.sender.roleTitle,
                   displayName: msg.sender.fullName.isNotEmpty
                       ? msg.sender.fullName
                       : msg.sender.username,
@@ -785,6 +787,7 @@ class _UserChatBubble extends StatelessWidget {
                               baseline: TextBaseline.alphabetic,
                               child: SpecialNameText(
                                 username: msg.giftReceiver!.username,
+                                roleTitle: msg.giftReceiver!.roleTitle,
                                 displayName: msg.giftReceiver!.fullName,
                                 style: TextStyle(
                                   fontFamily: 'SF Pro Rounded',

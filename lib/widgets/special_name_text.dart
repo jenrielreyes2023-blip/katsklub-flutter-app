@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'gold_shimmer_text.dart';
+import 'pixel_name_buddy.dart';
 import 'rainbow_shimmer_text.dart';
 
 class SpecialNameText extends StatelessWidget {
@@ -12,6 +13,8 @@ class SpecialNameText extends StatelessWidget {
     this.overflow = TextOverflow.ellipsis,
     this.textAlign,
     this.isAdmin = false,
+    this.isAuthor = false,
+    this.roleTitle,
   });
 
   static bool isSpecial(String username, {bool isAdmin = false}) {
@@ -28,12 +31,15 @@ class SpecialNameText extends StatelessWidget {
   final TextOverflow overflow;
   final TextAlign? textAlign;
   final bool isAdmin;
+  final bool isAuthor;
+  final String? roleTitle;
 
   @override
   Widget build(BuildContext context) {
     final cleanUsername = username.trim().toLowerCase();
+    final Widget nameText;
     if (cleanUsername == 'human_equality') {
-      return RainbowShimmerText(
+      nameText = RainbowShimmerText(
         text: displayName,
         style: style,
         maxLines: maxLines,
@@ -41,7 +47,7 @@ class SpecialNameText extends StatelessWidget {
         textAlign: textAlign,
       );
     } else if (cleanUsername == 'gemini' || isAdmin) {
-      return GoldShimmerText(
+      nameText = GoldShimmerText(
         text: displayName,
         style: style,
         maxLines: maxLines,
@@ -49,7 +55,7 @@ class SpecialNameText extends StatelessWidget {
         textAlign: textAlign,
       );
     } else {
-      return Text(
+      nameText = Text(
         displayName,
         style: style,
         maxLines: maxLines,
@@ -57,5 +63,25 @@ class SpecialNameText extends StatelessWidget {
         textAlign: textAlign,
       );
     }
+
+    if (!isPixelBuddyEligible(
+      username: username,
+      isAdmin: isAdmin,
+      isAuthor: isAuthor,
+      roleTitle: roleTitle,
+    )) {
+      return nameText;
+    }
+
+    final buddySize = (style.fontSize ?? 14).clamp(10.0, 18.0) * 0.95;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Flexible(child: nameText),
+        const SizedBox(width: 3),
+        PixelNameBuddy(username: username, size: buddySize),
+      ],
+    );
   }
 }

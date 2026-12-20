@@ -2780,6 +2780,9 @@ class _ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                               letterSpacing: -0.35,
                               height: 1.15,
                             ),
+                            isAdmin: user.isAdmin,
+                            isAuthor: user.isAuthor,
+                            roleTitle: user.roleTitle,
                           ),
                         ),
                         if (user.isVerified) ...[

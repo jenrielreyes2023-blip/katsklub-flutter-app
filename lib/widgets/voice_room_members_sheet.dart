@@ -610,6 +610,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                                   Flexible(
                                     child: SpecialNameText(
                                       username: u.username,
+                                      roleTitle: u.roleTitle,
                                       displayName: u.fullName.isNotEmpty
                                           ? u.fullName
                                           : u.username,
@@ -981,6 +982,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                                           Flexible(
                                             child: SpecialNameText(
                                               username: u.username,
+                                              roleTitle: u.roleTitle,
                                               displayName: u.fullName.isNotEmpty
                                                   ? u.fullName
                                                   : u.username,
@@ -1078,6 +1080,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                           Flexible(
                             child: SpecialNameText(
                               username: myRoomUser.username,
+                              roleTitle: myRoomUser.roleTitle,
                               displayName: myRoomUser.fullName.isNotEmpty
                                   ? myRoomUser.fullName
                                   : myRoomUser.username,
@@ -1250,6 +1253,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                             Flexible(
                               child: SpecialNameText(
                                 username: u.username,
+                                roleTitle: u.roleTitle,
                                 displayName: u.fullName.isNotEmpty
                                     ? u.fullName
                                     : u.username,

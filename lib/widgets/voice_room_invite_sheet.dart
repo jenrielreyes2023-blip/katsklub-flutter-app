@@ -741,6 +741,9 @@ class _VoiceRoomInviteFriendsSheetState
                   child: SpecialNameText(
                     username: user.username ?? '',
                     displayName: user.displayName,
+                    isAdmin: user.isAdmin,
+                    isAuthor: user.isAuthor,
+                    roleTitle: user.roleTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

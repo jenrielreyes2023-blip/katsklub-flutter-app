@@ -85,6 +85,8 @@ class PostHeader extends StatelessWidget {
                               displayName: post.authorFullName,
                               style: KatsText.postAuthor(context,
                                   themeKey: themeKey),
+                              isAdmin: post.authorIsAdmin,
+                              isAuthor: post.authorIsAuthor,
                             ),
                           ),
                         ),
@@ -343,6 +345,8 @@ class PostHeader extends StatelessWidget {
                                 fontSize: 12.sp,
                                 fontWeight: FontWeight.w400,
                               ),
+                              isAdmin: post.originalPost!.authorIsAdmin,
+                              isAuthor: post.originalPost!.authorIsAuthor,
                             ),
                           ),
                           if (post.originalPost!.authorIsVerified) ...[

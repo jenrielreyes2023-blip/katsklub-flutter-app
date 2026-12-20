@@ -407,6 +407,7 @@ class VoiceRoomSeatSheets {
                               Expanded(
                                 child: SpecialNameText(
                                   username: user.username,
+                                  roleTitle: user.roleTitle,
                                   displayName: name,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

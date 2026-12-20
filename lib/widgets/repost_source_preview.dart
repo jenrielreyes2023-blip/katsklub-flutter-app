@@ -173,6 +173,8 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                                     fontSize: 14,
                                     fontWeight: FontWeight.w500,
                                   ),
+                                  isAdmin: post.authorIsAdmin,
+                                  isAuthor: post.authorIsAuthor,
                                 ),
                               ),
                             ),

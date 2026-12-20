@@ -992,6 +992,9 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
                                   SpecialNameText(
                                     username: widget.user.username ?? '',
                                     displayName: widget.user.displayName,
+                                    isAdmin: widget.user.isAdmin,
+                                    isAuthor: widget.user.isAuthor,
+                                    roleTitle: widget.user.roleTitle,
                                     style: TextStyle(
                                       fontFamily: 'SF Pro Rounded',
                                       color: isDark ? Colors.white : const Color(0xFF111827),

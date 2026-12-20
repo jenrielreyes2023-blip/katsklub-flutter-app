@@ -6,6 +6,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../config/api_config.dart';
 import '../models/user.dart';
 import '../services/feed_service.dart';
+import 'special_name_text.dart';
 
 class MentionAutocomplete extends StatefulWidget {
   const MentionAutocomplete({
@@ -287,10 +288,14 @@ class _MentionAutocompleteState extends State<MentionAutocomplete> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    user.displayName,
+                                  SpecialNameText(
+                                    username: user.username ?? '',
+                                    displayName: user.displayName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
+                                    isAdmin: user.isAdmin,
+                                    isAuthor: user.isAuthor,
+                                    roleTitle: user.roleTitle,
                                     style: const TextStyle(
                                       color: Color(0xFF111827),
                                       fontSize: 14,

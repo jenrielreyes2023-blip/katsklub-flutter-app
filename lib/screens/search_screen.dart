@@ -5,6 +5,7 @@ import '../models/post.dart';
 import '../models/user.dart';
 import '../services/feed_service.dart';
 import '../widgets/avatar_with_border.dart';
+import '../widgets/special_name_text.dart';
 import 'post_detail_screen.dart';
 import 'user_profile_screen.dart';
 
@@ -149,7 +150,14 @@ class _PersonResult extends StatelessWidget {
           borderType: borderType,
           size: 40,
         ),
-        title: Text(user.displayName, style: TextStyle(fontFamily: 'SF Pro Rounded', fontSize: 11.sp, fontWeight: FontWeight.w700)),
+        title: SpecialNameText(
+          username: user.username ?? '',
+          displayName: user.displayName,
+          style: TextStyle(fontFamily: 'SF Pro Rounded', fontSize: 11.sp, fontWeight: FontWeight.w700),
+          isAdmin: user.isAdmin,
+          isAuthor: user.isAuthor,
+          roleTitle: user.roleTitle,
+        ),
         subtitle: Text(user.handle ?? '', style: TextStyle(fontFamily: 'SF Pro Rounded', fontSize: 11.sp, fontWeight: FontWeight.w400, color: Color(0xFF6B7280))),
         onTap: () {
           if (user.username == null) return;

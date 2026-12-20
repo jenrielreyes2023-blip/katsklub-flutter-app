@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/user.dart';
 import '../services/feed_service.dart';
 import 'avatar_with_border.dart';
+import 'special_name_text.dart';
 
 
 class UserListModal extends StatefulWidget {
@@ -335,10 +336,14 @@ class _UserListModalState extends State<UserListModal> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        user.displayName,
+                      SpecialNameText(
+                        username: user.username ?? '',
+                        displayName: user.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        isAdmin: user.isAdmin,
+                        isAuthor: user.isAuthor,
+                        roleTitle: user.roleTitle,
                         style: TextStyle(
                           color: const Color(0xFF1F2937),
                           fontSize: 15.sp,

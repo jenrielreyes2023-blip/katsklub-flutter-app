@@ -281,6 +281,7 @@ class VoiceSeatWidget extends StatelessWidget {
                 opacity: effectiveAway ? 0.45 : 1.0,
                 child: SpecialNameText(
                   username: user.username,
+                  roleTitle: user.roleTitle,
                   displayName:
                       user.fullName.isNotEmpty ? user.fullName : user.username,
                   maxLines: 1,
@@ -323,6 +324,7 @@ class VoiceSeatWidget extends StatelessWidget {
                 opacity: effectiveAway ? 0.45 : 1.0,
                 child: SpecialNameText(
                   username: user.username,
+                  roleTitle: user.roleTitle,
                   displayName:
                       user.fullName.isNotEmpty ? user.fullName : user.username,
                   maxLines: 1,
@@ -347,6 +349,7 @@ class VoiceSeatWidget extends StatelessWidget {
             height: 15.h,
             child: SpecialNameText(
               username: user.username,
+              roleTitle: user.roleTitle,
               displayName:
                   user.fullName.isNotEmpty ? user.fullName : user.username,
               maxLines: 1,

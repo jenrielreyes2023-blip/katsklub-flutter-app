@@ -353,6 +353,8 @@ class _TopUsersHomeCardState extends State<TopUsersHomeCard>
                                   username: user.username ?? '',
                                   displayName: '$rank.${user.displayName}',
                                   isAdmin: user.isAdmin,
+                                  isAuthor: user.isAuthor,
+                                  roleTitle: user.roleTitle,
                                   style: TextStyle(
                                     color: isDark ? Colors.white : const Color(0xFF111827),
                                     fontSize: height > 120 ? 12 : 10.5,

@@ -443,6 +443,8 @@ class _TopUsersScreenState extends State<TopUsersScreen>
                                   username: user.username ?? '',
                                   displayName: '$rank.${user.displayName}',
                                   isAdmin: user.isAdmin,
+                                  isAuthor: user.isAuthor,
+                                  roleTitle: user.roleTitle,
                                   style: TextStyle(
                                     color: isDark ? Colors.white : const Color(0xFF111827),
                                     fontSize: height > 120 ? 12 : 10.5,
@@ -712,6 +714,8 @@ class _TopUsersScreenState extends State<TopUsersScreen>
                 username: tu.user.username ?? '',
                 displayName: tu.user.displayName,
                 isAdmin: tu.user.isAdmin,
+                isAuthor: tu.user.isAuthor,
+                roleTitle: tu.user.roleTitle,
                 style: TextStyle(
                   color: titleColor,
                   fontSize: 15,

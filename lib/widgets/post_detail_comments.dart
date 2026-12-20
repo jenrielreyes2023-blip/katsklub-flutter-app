@@ -612,6 +612,8 @@ class _CommentMessageBlockState extends State<_CommentMessageBlock> {
                   username: comment.authorUsername,
                   displayName: comment.displayName,
                   style: KatsText.commentAuthor(context),
+                  isAdmin: comment.authorIsAdmin,
+                  isAuthor: comment.authorIsAuthor,
                 ),
               ),
             ),

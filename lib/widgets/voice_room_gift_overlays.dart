@@ -125,6 +125,7 @@ class _VoiceRoomSlantedGiftBannerState extends State<VoiceRoomSlantedGiftBanner>
                               children: [
                                 SpecialNameText(
                                   username: sender?.username ?? '',
+                                  roleTitle: sender?.roleTitle,
                                   displayName: senderName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -163,6 +164,7 @@ class _VoiceRoomSlantedGiftBannerState extends State<VoiceRoomSlantedGiftBanner>
                                           baseline: TextBaseline.alphabetic,
                                           child: SpecialNameText(
                                             username: receiver.username,
+                                            roleTitle: receiver.roleTitle,
                                             displayName: receiverName,
                                             style: TextStyle(
                                               fontFamily: 'SF Pro Rounded',
