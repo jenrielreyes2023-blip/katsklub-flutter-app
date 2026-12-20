@@ -97,8 +97,9 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText> {
               maxLines: widget.maxLines,
               overflow: widget.overflow,
               textAlign: widget.textAlign,
-              style: widget.style.copyWith(
-                foreground: Paint()
+              style: _shimmerStyle(
+                widget.style,
+                Paint()
                   ..shader = const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -124,8 +125,9 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText> {
                 maxLines: widget.maxLines,
                 overflow: widget.overflow,
                 textAlign: widget.textAlign,
-                style: widget.style.copyWith(
-                  foreground: Paint()
+                style: _shimmerStyle(
+                  widget.style,
+                  Paint()
                     ..shader = LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -149,6 +151,37 @@ class _RainbowShimmerTextState extends State<RainbowShimmerText> {
       ),
     );
   }
+}
+
+// copyWith(color: null) does not clear color, so build the style explicitly
+// with color left null and the shimmer paint as the foreground.
+TextStyle _shimmerStyle(TextStyle style, Paint foreground) {
+  return TextStyle(
+    inherit: style.inherit,
+    backgroundColor: style.backgroundColor,
+    fontSize: style.fontSize,
+    fontWeight: style.fontWeight,
+    fontStyle: style.fontStyle,
+    letterSpacing: style.letterSpacing,
+    wordSpacing: style.wordSpacing,
+    textBaseline: style.textBaseline,
+    height: style.height,
+    leadingDistribution: style.leadingDistribution,
+    locale: style.locale,
+    foreground: foreground,
+    background: style.background,
+    shadows: style.shadows,
+    fontFeatures: style.fontFeatures,
+    fontVariations: style.fontVariations,
+    decoration: style.decoration,
+    decorationColor: style.decorationColor,
+    decorationStyle: style.decorationStyle,
+    decorationThickness: style.decorationThickness,
+    debugLabel: style.debugLabel,
+    fontFamily: style.fontFamily,
+    fontFamilyFallback: style.fontFamilyFallback,
+    overflow: style.overflow,
+  );
 }
 
 class _SlantedGradientTransform extends GradientTransform {
