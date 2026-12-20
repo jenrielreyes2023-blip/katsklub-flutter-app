@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../utils/motion_prefs.dart';
 
@@ -226,7 +228,47 @@ int _spriteIndexFor(String username) {
   return hash % _kRandomPoolSize;
 }
 
-class PixelNameBuddy extends StatefulWidget {
+/// One shared animation clock for every [PixelNameBuddy] on screen. A single
+/// 225ms timer (900ms / 4 steps) drives all instances, and it only runs while
+/// at least one painter is listening, so idle screens cost nothing.
+class _SharedPixelClock extends ValueNotifier<int> {
+  _SharedPixelClock._() : super(0);
+
+  static final _SharedPixelClock instance = _SharedPixelClock._();
+
+  static const int _kSteps = 4;
+  static const Duration _kTick = Duration(milliseconds: 225);
+
+  Timer? _timer;
+  int _step = 0;
+
+  @override
+  void addListener(VoidCallback listener) {
+    final wasIdle = !hasListeners;
+    super.addListener(listener);
+    if (wasIdle) _start();
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) _stop();
+  }
+
+  void _start() {
+    _timer ??= Timer.periodic(_kTick, (_) {
+      _step = (_step + 1) % _kSteps;
+      value = _step;
+    });
+  }
+
+  void _stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+}
+
+class PixelNameBuddy extends StatelessWidget {
   const PixelNameBuddy({
     super.key,
     required this.username,
@@ -239,75 +281,18 @@ class PixelNameBuddy extends StatefulWidget {
   final int? spriteIndex;
 
   @override
-  State<PixelNameBuddy> createState() => _PixelNameBuddyState();
-}
-
-class _PixelNameBuddyState extends State<PixelNameBuddy>
-    with SingleTickerProviderStateMixin {
-  static const int _kSteps = 4;
-  static const Duration _kLoop = Duration(milliseconds: 900);
-
-  late final AnimationController _controller;
-  int _step = 0;
-  bool _reduceMotion = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this, duration: _kLoop)
-      ..addListener(_tick);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final reduce = shouldReduceMotion(context);
-    if (reduce != _reduceMotion) {
-      _reduceMotion = reduce;
-      if (reduce) {
-        _controller.stop();
-        if (_step != 0) {
-          _step = 0;
-          setState(() {});
-        }
-      } else {
-        _controller.repeat();
-      }
-    } else if (!reduce && !_controller.isAnimating) {
-      _controller.repeat();
-    }
-  }
-
-  void _tick() {
-    final next = (_controller.value * _kSteps).floor() % _kSteps;
-    if (next != _step) {
-      _step = next;
-      setState(() {});
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final sprite =
-        _kSprites[widget.spriteIndex ?? _spriteIndexFor(widget.username)];
-    final frame = sprite.frames[_step.isEven ? 0 : 1];
-    final hop = (_step == 1 || _step == 2) ? -1.0 : 0.0;
+    final sprite = _kSprites[spriteIndex ?? _spriteIndexFor(username)];
+    final clock = shouldReduceMotion(context) ? null : _SharedPixelClock.instance;
     return RepaintBoundary(
       child: SizedBox(
-        width: widget.size,
-        height: widget.size,
+        width: size,
+        height: size,
         child: CustomPaint(
           painter: _PixelBuddyPainter(
             sprite: sprite,
-            frame: frame,
-            cell: widget.size / 8,
-            hop: hop,
+            cell: size / 8,
+            clock: clock,
           ),
         ),
       ),
@@ -318,19 +303,22 @@ class _PixelNameBuddyState extends State<PixelNameBuddy>
 class _PixelBuddyPainter extends CustomPainter {
   _PixelBuddyPainter({
     required this.sprite,
-    required this.frame,
     required this.cell,
-    required this.hop,
-  });
+    ValueNotifier<int>? clock,
+  })  : _clock = clock,
+        super(repaint: clock);
 
   final _PixelSprite sprite;
-  final List<String> frame;
   final double cell;
-  final double hop;
-  final Map<int, Paint> _paints = {};
+  final ValueNotifier<int>? _clock;
+
+  static final Map<int, Paint> _paints = {};
 
   @override
   void paint(Canvas canvas, Size size) {
+    final step = _clock?.value ?? 0;
+    final frame = sprite.frames[step.isEven ? 0 : 1];
+    final hop = (step == 1 || step == 2) ? -1.0 : 0.0;
     for (var y = 0; y < frame.length; y++) {
       final row = frame[y];
       for (var x = 0; x < row.length; x++) {
@@ -338,7 +326,9 @@ class _PixelBuddyPainter extends CustomPainter {
         if (color == null) continue;
         final paint = _paints.putIfAbsent(
           color.toARGB32(),
-          () => Paint()..color = color,
+          () => Paint()
+            ..color = color
+            ..isAntiAlias = false,
         );
         canvas.drawRect(
           Rect.fromLTWH(x * cell, y * cell + hop, cell + 0.5, cell + 0.5),
@@ -350,5 +340,5 @@ class _PixelBuddyPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PixelBuddyPainter oldDelegate) =>
-      oldDelegate.frame != frame || oldDelegate.hop != hop;
+      oldDelegate.sprite != sprite || oldDelegate.cell != cell;
 }
