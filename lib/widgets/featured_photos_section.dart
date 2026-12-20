@@ -16,25 +16,37 @@ import 'loading_skeletons.dart';
 final Map<String, Uint8List> _decodedFeaturedDataImageCache = <String, Uint8List>{};
 const int _maxDecodedFeaturedDataImageEntries = 16;
 
-Uint8List? _getOrDecodeFeaturedDataImage(String dataUrl) {
-  final existing = _decodedFeaturedDataImageCache.remove(dataUrl);
-  if (existing != null) {
-    _decodedFeaturedDataImageCache[dataUrl] = existing;
-    return existing;
-  }
+String _featuredDataImageCacheKey(String dataUrl) =>
+    '${dataUrl.length}:${dataUrl.hashCode}';
+
+Uint8List? _decodeFeaturedDataImage(String dataUrl) {
   try {
     final commaIdx = dataUrl.indexOf(',');
     final base64Part = commaIdx != -1 ? dataUrl.substring(commaIdx + 1) : dataUrl;
     final bytes = base64Decode(base64Part);
     if (bytes.isEmpty) return null;
-    if (_decodedFeaturedDataImageCache.length >= _maxDecodedFeaturedDataImageEntries) {
-      _decodedFeaturedDataImageCache.remove(_decodedFeaturedDataImageCache.keys.first);
-    }
-    _decodedFeaturedDataImageCache[dataUrl] = bytes;
     return bytes;
   } catch (_) {
     return null;
   }
+}
+
+Uint8List? _getCachedFeaturedDataImage(String dataUrl) {
+  final key = _featuredDataImageCacheKey(dataUrl);
+  final existing = _decodedFeaturedDataImageCache.remove(key);
+  if (existing != null) {
+    _decodedFeaturedDataImageCache[key] = existing;
+    return existing;
+  }
+  return null;
+}
+
+void _cacheFeaturedDataImage(String dataUrl, Uint8List bytes) {
+  final key = _featuredDataImageCacheKey(dataUrl);
+  if (_decodedFeaturedDataImageCache.length >= _maxDecodedFeaturedDataImageEntries) {
+    _decodedFeaturedDataImageCache.remove(_decodedFeaturedDataImageCache.keys.first);
+  }
+  _decodedFeaturedDataImageCache[key] = bytes;
 }
 
 String _mimeFromPath(String path) {
@@ -77,29 +89,12 @@ Widget _buildFeaturedImage(
     );
   }
   if (cleanUrl.startsWith('data:')) {
-    final decodedBytes = _getOrDecodeFeaturedDataImage(cleanUrl);
-    if (decodedBytes != null) {
-      return Image.memory(
-        decodedBytes,
-        fit: fit,
-        width: double.infinity,
-        height: double.infinity,
-        cacheWidth: memCacheWidth,
-        errorBuilder: (context, __, ___) {
-          final isDark = Theme.of(context).brightness == Brightness.dark;
-          return Container(
-            color: isDark ? const Color(0xFF242526) : const Color(0xFFF3F4F6),
-            child: Center(
-              child: Icon(
-                Icons.broken_image_outlined,
-                color: isDark ? Colors.white24 : Colors.black26,
-                size: iconSize ?? 24,
-              ),
-            ),
-          );
-        },
-      );
-    }
+    return _FeaturedDataImage(
+      dataUrl: cleanUrl,
+      fit: fit,
+      memCacheWidth: memCacheWidth,
+      iconSize: iconSize,
+    );
   }
   return CachedNetworkImage(
     imageUrl: ApiConfig.assetUrl(cleanUrl),
@@ -107,17 +102,15 @@ Widget _buildFeaturedImage(
     width: double.infinity,
     height: double.infinity,
     memCacheWidth: memCacheWidth,
-    fadeInDuration: const Duration(milliseconds: 200),
+    maxWidthDiskCache: memCacheWidth,
+    fadeInDuration: Duration.zero,
     fadeInCurve: Curves.easeOut,
     fadeOutDuration: Duration.zero,
+    useOldImageOnUrlChange: true,
     placeholder: (context, url) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
-      return SkeletonPulse(
-        child: Container(
-          width: double.infinity,
-          height: double.infinity,
-          color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE6EBF2),
-        ),
+      return ColoredBox(
+        color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE6EBF2),
       );
     },
     errorWidget: (context, url, error) {
@@ -134,6 +127,106 @@ Widget _buildFeaturedImage(
       );
     },
   );
+}
+
+class _FeaturedDataImage extends StatefulWidget {
+  const _FeaturedDataImage({
+    required this.dataUrl,
+    required this.fit,
+    this.memCacheWidth,
+    this.iconSize,
+  });
+
+  final String dataUrl;
+  final BoxFit fit;
+  final int? memCacheWidth;
+  final double? iconSize;
+
+  @override
+  State<_FeaturedDataImage> createState() => _FeaturedDataImageState();
+}
+
+class _FeaturedDataImageState extends State<_FeaturedDataImage> {
+  Uint8List? _bytes;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = _getCachedFeaturedDataImage(widget.dataUrl);
+    if (_bytes == null && !_failed) {
+      _decodeAsync();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _FeaturedDataImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dataUrl != widget.dataUrl) {
+      _bytes = _getCachedFeaturedDataImage(widget.dataUrl);
+      _failed = false;
+      if (_bytes == null) {
+        _decodeAsync();
+      }
+    }
+  }
+
+  Future<void> _decodeAsync() async {
+    final dataUrl = widget.dataUrl;
+    final bytes = await Isolate.run(() => _decodeFeaturedDataImage(dataUrl));
+    if (!mounted || dataUrl != widget.dataUrl) return;
+    if (bytes == null) {
+      setState(() => _failed = true);
+      return;
+    }
+    _cacheFeaturedDataImage(dataUrl, bytes);
+    if (mounted) {
+      setState(() => _bytes = bytes);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bytes = _bytes;
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        fit: widget.fit,
+        width: double.infinity,
+        height: double.infinity,
+        cacheWidth: widget.memCacheWidth,
+        gaplessPlayback: true,
+        errorBuilder: (context, __, ___) => _brokenImageBox(isDark),
+      );
+    }
+    if (_failed) {
+      return _brokenImageBox(isDark);
+    }
+    return Container(
+      color: isDark ? const Color(0xFF242526) : const Color(0xFFF3F4F6),
+      child: Center(
+        child: Icon(
+          Icons.image_outlined,
+          color: isDark ? Colors.white24 : Colors.black26,
+          size: widget.iconSize ?? 24,
+        ),
+      ),
+    );
+  }
+
+  Widget _brokenImageBox(bool isDark) {
+    return Container(
+      color: isDark ? const Color(0xFF242526) : const Color(0xFFF3F4F6),
+      child: Center(
+        child: Icon(
+          Icons.broken_image_outlined,
+          color: isDark ? Colors.white24 : Colors.black26,
+          size: widget.iconSize ?? 24,
+        ),
+      ),
+    );
+  }
 }
 
 class FeaturedPhotosSection extends StatefulWidget {
@@ -155,36 +248,6 @@ class FeaturedPhotosSection extends StatefulWidget {
 class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
   final AuthService _authService = AuthService();
   bool _isMutating = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.isOwnProfile && widget.user.recentVisitors.isEmpty) {
-      _loadVisitorsIfEmpty();
-    }
-  }
-
-  Future<void> _loadVisitorsIfEmpty() async {
-    try {
-      final visitors = await FeedService().loadProfileVisitors();
-      if (!mounted || visitors.isEmpty) return;
-      final visitorInfos = visitors
-          .where((v) => (v.username ?? '').isNotEmpty)
-          .map((v) => ProfileVisitorInfo(
-                username: v.username!,
-                avatarUrl: v.avatarUrl ?? '',
-                visitedAt: v.raw['visitedAt']?.toString(),
-              ))
-          .toList();
-      final username = widget.user.username ?? '';
-      final newCount = await FeedService().computeNewVisitorsCount(username, visitors);
-      if (!mounted) return;
-      widget.onUpdated?.call(widget.user.copyWith(
-        recentVisitors: visitorInfos,
-        newVisitorsCount: newCount,
-      ));
-    } catch (_) {}
-  }
 
   List<FeaturedPhoto> get _photos => widget.user.featuredPhotos;
 
@@ -405,13 +468,6 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
                         color: isDark ? const Color(0xFF18191A) : Colors.white,
                         width: 1.5,
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.1),
-                          blurRadius: 3,
-                          spreadRadius: 0.5,
-                        )
-                      ],
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(12),
@@ -422,10 +478,8 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
                               memCacheWidth: 60,
                               placeholder: (context, url) {
                                 final isDark = Theme.of(context).brightness == Brightness.dark;
-                                return SkeletonPulse(
-                                  child: Container(
-                                    color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE6EBF2),
-                                  ),
+                                return ColoredBox(
+                                  color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE6EBF2),
                                 );
                               },
                               errorWidget: (context, url, error) => _buildDefaultAvatar(visitor.username),
@@ -1469,6 +1523,7 @@ class _AddPhotoBottomSheetState extends State<_AddPhotoBottomSheet> {
       return Image.file(
         File(_selectedLocalPath!),
         fit: BoxFit.cover,
+        cacheWidth: 300,
       );
     } else if (_selectedPresetUrl != null) {
       return CachedNetworkImage(
@@ -1771,7 +1826,12 @@ class _ZoomableImageItemState extends State<_ZoomableImageItem> {
         panEnabled: _panEnabled,
         scaleEnabled: true,
         child: Center(
-          child: _buildFeaturedImage(widget.photoUrl, fit: BoxFit.contain, iconSize: 64),
+          child: _buildFeaturedImage(
+            widget.photoUrl,
+            fit: BoxFit.contain,
+            memCacheWidth: 1440,
+            iconSize: 64,
+          ),
         ),
       ),
     );
