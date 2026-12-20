@@ -154,7 +154,38 @@ const List<_PixelSprite> _kSprites = [
       '..wwww..',
     ],
   ]),
+  _kOwnerHeart,
 ];
+
+// Owner-only pink heart with a white sparkle that twinkles between frames.
+const _PixelSprite _kOwnerHeart = _PixelSprite({
+  'p': Color(0xFFFF5D8F),
+  'w': Color(0xFFFFFFFF),
+}, [
+  [
+    '.pp..pp.',
+    'ppwppppp',
+    'pwwwpppp',
+    '.ppwpp..',
+    '..pppp..',
+    '...pp...',
+    '........',
+    '........',
+  ],
+  [
+    '.pp..pp.',
+    'pwpwpppp',
+    'ppwppppp',
+    '.wpwpp..',
+    '..pppp..',
+    '...pp...',
+    '........',
+    '........',
+  ],
+]);
+
+/// Index of the owner heart inside [_kSprites].
+final int kOwnerHeartSpriteIndex = _kSprites.length - 1;
 
 /// Owner, admins, and authors only. Matches [isAdminUser] in
 /// animated_image_utils plus the explicit author flag / role title.
@@ -171,6 +202,15 @@ bool isPixelBuddyEligible({
   return role == 'owner' || role == 'admin' || role == 'author';
 }
 
+/// The owner gets the pink sparkle heart overlaying the name; admins and
+/// authors keep the hash-picked buddy beside it.
+bool isPixelBuddyOwner({String? username, String? roleTitle}) {
+  final cleanUsername = username?.trim().toLowerCase() ?? '';
+  if (cleanUsername == 'jayriel') return true;
+  final role = roleTitle?.trim().toLowerCase() ?? '';
+  return role == 'owner';
+}
+
 int _spriteIndexFor(String username) {
   var hash = 0;
   for (final unit in username.trim().toLowerCase().codeUnits) {
@@ -184,10 +224,12 @@ class PixelNameBuddy extends StatefulWidget {
     super.key,
     required this.username,
     this.size = 14,
+    this.spriteIndex,
   });
 
   final String username;
   final double size;
+  final int? spriteIndex;
 
   @override
   State<PixelNameBuddy> createState() => _PixelNameBuddyState();
@@ -245,7 +287,8 @@ class _PixelNameBuddyState extends State<PixelNameBuddy>
 
   @override
   Widget build(BuildContext context) {
-    final sprite = _kSprites[_spriteIndexFor(widget.username)];
+    final sprite =
+        _kSprites[widget.spriteIndex ?? _spriteIndexFor(widget.username)];
     final frame = sprite.frames[_step.isEven ? 0 : 1];
     final hop = (_step == 1 || _step == 2) ? -1.0 : 0.0;
     return RepaintBoundary(

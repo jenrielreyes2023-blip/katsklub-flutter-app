@@ -74,6 +74,29 @@ class SpecialNameText extends StatelessWidget {
     }
 
     final buddySize = (style.fontSize ?? 14).clamp(10.0, 18.0) * 0.95;
+
+    if (isPixelBuddyOwner(username: username, roleTitle: roleTitle)) {
+      final heartSize = buddySize * 1.1;
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(top: heartSize * 0.35),
+            child: nameText,
+          ),
+          Positioned(
+            top: -heartSize * 0.25,
+            right: -heartSize * 0.15,
+            child: PixelNameBuddy(
+              username: username,
+              size: heartSize,
+              spriteIndex: kOwnerHeartSpriteIndex,
+            ),
+          ),
+        ],
+      );
+    }
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
