@@ -385,6 +385,9 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
   late final AnimationController _controller;
   bool _loaded = false;
   bool _reduceMotion = false;
+  bool _dependenciesReady = false;
+  ValueNotifier<bool>? _scrollingNotifier;
+  bool _isScrolling = false;
 
   @override
   void initState() {
@@ -395,12 +398,38 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _dependenciesReady = true;
     final nextReduce = shouldReduceMotion(context);
-    if (nextReduce != _reduceMotion) {
+    final notifier = Scrollable.maybeOf(context)?.position.isScrollingNotifier;
+    final notifierChanged = !identical(notifier, _scrollingNotifier);
+    if (notifierChanged) {
+      _scrollingNotifier?.removeListener(_onScrollingChanged);
+      _scrollingNotifier = notifier;
+      _scrollingNotifier?.addListener(_onScrollingChanged);
+      _isScrolling = _scrollingNotifier?.value ?? false;
+    }
+    final reduceChanged = nextReduce != _reduceMotion;
+    if (reduceChanged) {
       _reduceMotion = nextReduce;
+    }
+    if (notifierChanged || reduceChanged) {
       _syncPlayback();
     }
   }
+
+  void _onScrollingChanged() {
+    if (!mounted) return;
+    final scrolling = _scrollingNotifier?.value ?? false;
+    if (scrolling == _isScrolling) return;
+    _isScrolling = scrolling;
+    _syncPlayback();
+  }
+
+  // TickerMode.valuesOf registers an inherited dependency, so it is only
+  // consulted after didChangeDependencies; during initState tickers are
+  // not muted yet.
+  bool get _tickersEnabled =>
+      !_dependenciesReady || TickerMode.valuesOf(context).enabled;
 
   @override
   void didUpdateWidget(covariant _LottieFrameOverlay oldWidget) {
@@ -414,6 +443,8 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
 
   @override
   void dispose() {
+    _scrollingNotifier?.removeListener(_onScrollingChanged);
+    _scrollingNotifier = null;
     _controller.dispose();
     super.dispose();
   }
@@ -425,7 +456,12 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
     if (_reduceMotion) {
       _controller.stop();
       _controller.value = isWing ? 0.5 : 0.0;
-    } else if (!_controller.isAnimating) {
+    } else if (_isScrolling) {
+      // Freeze on the current frame while the feed is scrolling.
+      if (_controller.isAnimating) {
+        _controller.stop(canceled: false);
+      }
+    } else if (_tickersEnabled && !_controller.isAnimating) {
       if (isWing) {
         // Wing frame skips initial circle morph state and continuously loops expanded wings segment
         _controller.repeat(min: 0.35, max: 1.0);
@@ -556,6 +592,9 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
   String? _loadedPath;
   String? _acquiredPath;
   bool _reduceMotion = false;
+  bool _dependenciesReady = false;
+  ValueNotifier<bool>? _scrollingNotifier;
+  bool _isScrolling = false;
 
   @override
   void initState() {
@@ -567,12 +606,38 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _dependenciesReady = true;
     final nextReduce = shouldReduceMotion(context);
-    if (nextReduce != _reduceMotion) {
+    final notifier = Scrollable.maybeOf(context)?.position.isScrollingNotifier;
+    final notifierChanged = !identical(notifier, _scrollingNotifier);
+    if (notifierChanged) {
+      _scrollingNotifier?.removeListener(_onScrollingChanged);
+      _scrollingNotifier = notifier;
+      _scrollingNotifier?.addListener(_onScrollingChanged);
+      _isScrolling = _scrollingNotifier?.value ?? false;
+    }
+    final reduceChanged = nextReduce != _reduceMotion;
+    if (reduceChanged) {
       _reduceMotion = nextReduce;
+    }
+    if (notifierChanged || reduceChanged) {
       _syncSvgaPlayback();
     }
   }
+
+  void _onScrollingChanged() {
+    if (!mounted) return;
+    final scrolling = _scrollingNotifier?.value ?? false;
+    if (scrolling == _isScrolling) return;
+    _isScrolling = scrolling;
+    _syncSvgaPlayback();
+  }
+
+  // TickerMode.valuesOf registers an inherited dependency, so it is only
+  // consulted after didChangeDependencies; during initState tickers are
+  // not muted yet.
+  bool get _tickersEnabled =>
+      !_dependenciesReady || TickerMode.valuesOf(context).enabled;
 
   void _syncSvgaPlayback() {
     final controller = _controller;
@@ -580,7 +645,12 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     if (_reduceMotion) {
       controller.stop();
       controller.value = 0.0;
-    } else if (!controller.isAnimating) {
+    } else if (_isScrolling) {
+      // Freeze on the current frame while the feed is scrolling.
+      if (controller.isAnimating) {
+        controller.stop(canceled: false);
+      }
+    } else if (_tickersEnabled && !controller.isAnimating) {
       controller.repeat();
     }
   }
@@ -764,6 +834,8 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
 
   @override
   void dispose() {
+    _scrollingNotifier?.removeListener(_onScrollingChanged);
+    _scrollingNotifier = null;
     _detachCurrentItem();
     _controller?.dispose();
     super.dispose();
