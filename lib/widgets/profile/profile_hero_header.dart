@@ -463,7 +463,9 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
             top: identityTop,
             child: IgnorePointer(
               ignoring: heroContentOpacity < 0.15,
-              child: Opacity(
+              child: heroContentOpacity <= 0.01
+                  ? const SizedBox.shrink()
+                  : Opacity(
                 opacity: heroContentOpacity,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -564,32 +566,36 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
             top: avatarTop,
             child: IgnorePointer(
               ignoring: heroContentOpacity < 0.15,
-              child: Opacity(
-                opacity: heroContentOpacity,
-                child: RepaintBoundary(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black
-                              .withValues(alpha: isDark ? 0.35 : 0.16),
-                          blurRadius: 10,
-                          spreadRadius: 1,
-                          offset: const Offset(0, 3),
+              child: heroContentOpacity <= 0.01
+                  ? const SizedBox.shrink()
+                  : Opacity(
+                      opacity: heroContentOpacity,
+                      child: RepaintBoundary(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            boxShadow: heroContentOpacity < 0.99
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                          alpha: isDark ? 0.35 : 0.16),
+                                      blurRadius: 10,
+                                      spreadRadius: 1,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
+                          ),
+                          child: ProfileAvatar(
+                            user: user,
+                            stories: stories,
+                            isOwnProfile: isOwnProfile,
+                            onTapStory: onTapStory,
+                            equippedAdminFrame: equippedAdminFrame,
+                          ),
                         ),
-                      ],
+                      ),
                     ),
-                    child: ProfileAvatar(
-                      user: user,
-                      stories: stories,
-                      isOwnProfile: isOwnProfile,
-                      onTapStory: onTapStory,
-                      equippedAdminFrame: equippedAdminFrame,
-                    ),
-                  ),
-                ),
-              ),
             ),
           ),
 

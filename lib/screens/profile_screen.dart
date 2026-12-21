@@ -161,7 +161,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   bool _hasMore = true;
   bool _isLoadingMore = false;
   static const double _kProfileToolbarHeight = 52.0;
-  static const double _kEffectScrollThrottlePx = 1.0;
+  static const double _kEffectScrollThrottlePx = 3.0;
 
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<bool> _headerEffectActiveNotifier = ValueNotifier<bool>(true);
@@ -695,11 +695,14 @@ class _ProfileScreenState extends State<ProfileScreen>
             ),
             if (_hasProfileEffect)
               Positioned.fill(
-                child: IgnorePointer(
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _headerEffectActiveNotifier,
-                    builder: (context, isEffectActive, _) {
-                      return ValueListenableBuilder<double>(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _headerEffectActiveNotifier,
+                  builder: (context, isEffectActive, _) {
+                    if (!isEffectActive) {
+                      return const SizedBox.shrink();
+                    }
+                    return IgnorePointer(
+                      child: ValueListenableBuilder<double>(
                         valueListenable: _effectScrollOffsetNotifier,
                         builder: (context, scrollOffset, effectChild) {
                           final rawT = ((scrollOffset - fadeStart) /
@@ -731,9 +734,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                             applyBottomFade: false,
                           ),
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    );
+                  },
                 ),
               ),
           ],
@@ -889,7 +892,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         childCount: itemCount,
         findChildIndexCallback: (Key key) {
           if (key is ValueKey<String>) {
-            final id = key.value.replaceFirst('snappable-post-card-', '');
+            final id = key.value.replaceFirst('profile-post-card-', '');
             return indexById[id];
           }
           return null;
@@ -933,17 +936,13 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildSnappablePostCard(Post post) {
-    final Widget card = _postCard(post);
-    final Widget maybeSnappable = hasSnappableMedia(post)
-        ? KeyedSubtree(
-            key: _mediaSnapCoordinator.keyForPost(post),
-            child: card,
-          )
-        : card;
-    return KeyedSubtree(
-      key: ValueKey<String>('snappable-post-card-${post.id}'),
-      child: maybeSnappable,
-    );
+    if (hasSnappableMedia(post)) {
+      return KeyedSubtree(
+        key: _mediaSnapCoordinator.keyForPost(post),
+        child: _postCard(post),
+      );
+    }
+    return _postCard(post);
   }
 
   Widget _buildReelsGridSliver() {
