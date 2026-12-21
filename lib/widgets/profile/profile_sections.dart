@@ -92,13 +92,19 @@ class ProfileTabSvgIcon extends StatelessWidget {
   final String svg;
   final Color color;
 
+  // Parsed once per unique svg string; the tint is applied via ColorFiltered
+  // at paint time so rebuilds never re-parse the SVG XML.
+  static final Map<String, Widget> _iconCache = {};
+
   @override
   Widget build(BuildContext context) {
-    return SvgPicture.string(
+    final base = _iconCache.putIfAbsent(
       svg,
-      width: 22,
-      height: 22,
+      () => SvgPicture.string(svg, width: 22, height: 22),
+    );
+    return ColorFiltered(
       colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      child: base,
     );
   }
 }

@@ -68,6 +68,14 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   static const String _backSvg =
       '<svg width="800" height="800" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7z" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path opacity=".4" d="M13.2602 15.5302l-3.51997-3.53L13.2602 8.47021" stroke="#292D32" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
+  // Parsed once and reused; the dynamic tint is applied via ColorFiltered at
+  // paint time so the header's per-frame rebuilds never re-parse the SVG.
+  static final Widget _backSvgIcon = SvgPicture.string(
+    _backSvg,
+    width: 24,
+    height: 24,
+  );
+
   final User user;
   final List<Story> stories;
   final bool isOwnProfile;
@@ -629,10 +637,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                           width: 36,
                           height: 36,
                           child: Center(
-                            child: SvgPicture.string(
-                              _backSvg,
-                              width: 24,
-                              height: 24,
+                            child: ColorFiltered(
                               colorFilter: ColorFilter.mode(
                                 hasCover
                                     ? Color.lerp(
@@ -644,6 +649,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                     : const Color(0xFFFF7A45),
                                 BlendMode.srcIn,
                               ),
+                              child: _backSvgIcon,
                             ),
                           ),
                         ),

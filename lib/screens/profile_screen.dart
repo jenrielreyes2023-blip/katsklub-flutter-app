@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
+import '../utils/shimmer_clock.dart';
 import '../models/post.dart';
 import '../models/user.dart';
 import '../models/story.dart';
@@ -108,6 +109,9 @@ class _ProfileScreenState extends State<ProfileScreen>
   List<Post> _cachedProfilePosts = const [];
   List<Post> _cachedDiscussionPosts = const [];
   List<Post> _cachedMediaReels = const [];
+  Map<String, int> _profilePostIndexById = const {};
+  Map<String, int> _discussionPostIndexById = const {};
+  Map<String, int> _mediaReelIndexById = const {};
 
   List<Post> get _profilePosts => _profilePostsValue;
 
@@ -122,6 +126,26 @@ class _ProfileScreenState extends State<ProfileScreen>
             post.isReel &&
             (post.videoUrl.trim().isNotEmpty || post.imageUrls.isNotEmpty))
         .toList();
+    _profilePostIndexById = {
+      for (var i = 0; i < _cachedProfilePosts.length; i++)
+        _cachedProfilePosts[i].id: i,
+    };
+    _discussionPostIndexById = {
+      for (var i = 0; i < _cachedDiscussionPosts.length; i++)
+        _cachedDiscussionPosts[i].id: i,
+    };
+    _mediaReelIndexById = {
+      for (var i = 0; i < _cachedMediaReels.length; i++)
+        _cachedMediaReels[i].id: i,
+    };
+  }
+
+  Map<String, int> _indexMapFor(List<Post> posts) {
+    if (identical(posts, _cachedProfilePosts)) return _profilePostIndexById;
+    if (identical(posts, _cachedDiscussionPosts)) {
+      return _discussionPostIndexById;
+    }
+    return const {};
   }
 
   List<Story> _stories = [];
@@ -218,9 +242,10 @@ class _ProfileScreenState extends State<ProfileScreen>
     } else {
       equippedAdminFrameNotifier.value = 'none';
     }
-    if (mounted) {
+    final next = equippedAdminFrameNotifier.value;
+    if (mounted && _equippedAdminFrame != next) {
       setState(() {
-        _equippedAdminFrame = equippedAdminFrameNotifier.value;
+        _equippedAdminFrame = next;
       });
     }
   }
@@ -256,14 +281,31 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
   }
 
+  bool _suggestionsRequested = false;
+  bool _reelsSuggestionsRequested = false;
+
+  void _maybeLoadSuggestionsIfEmpty() {
+    if (_suggestionsRequested) return;
+    if (_cachedProfilePosts.isNotEmpty || _cachedDiscussionPosts.isNotEmpty) {
+      return;
+    }
+    _suggestionsRequested = true;
+    _loadSuggestions();
+  }
+
+  void _maybeLoadReelsSuggestionsIfEmpty() {
+    if (_reelsSuggestionsRequested) return;
+    if (_cachedMediaReels.isNotEmpty) return;
+    _reelsSuggestionsRequested = true;
+    _loadReelsSuggestions();
+  }
+
   void _triggerInitialLoads() {
     _hasStartedInitialLoad = true;
     _pendingRefresh = false;
     _reloadUserProfile();
     _loadProfilePosts();
     _loadStories();
-    _loadSuggestions();
-    _loadReelsSuggestions();
     _loadEquippedAdminFrame();
     _loadActiveVoiceRoom();
   }
@@ -304,6 +346,7 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   @override
   void dispose() {
+    SharedShimmerClock.resumeAfterScroll();
     equippedAdminFrameNotifier.removeListener(_handleAdminFrameChanged);
     _tabController.removeListener(_handleTabChanged);
     _tabController.dispose();
@@ -446,6 +489,9 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (_tabController.indexIsChanging) {
       setState(() {});
     }
+    if (_tabController.index == 1) {
+      _maybeLoadReelsSuggestionsIfEmpty();
+    }
   }
 
   void _handleScroll() {
@@ -543,7 +589,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
                 child: CustomScrollView(
                   controller: _scrollController,
-                  cacheExtent: 500,
+                  cacheExtent: 600,
                   physics: const FeedMomentumScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
@@ -657,15 +703,19 @@ class _ProfileScreenState extends State<ProfileScreen>
                               .clamp(0.0, 1.0);
                           final clipTop = pinnedBarHeight *
                               Curves.easeOut.transform(rawT);
+                          final effectLayer = Transform.translate(
+                            offset: Offset(0, -scrollOffset),
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: effectChild,
+                            ),
+                          );
+                          if (clipTop <= 0) {
+                            return ClipRect(child: effectLayer);
+                          }
                           return ClipRect(
                             clipper: TopInsetClipper(topInset: clipTop),
-                            child: Transform.translate(
-                              offset: Offset(0, -scrollOffset),
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                child: effectChild,
-                              ),
-                            ),
+                            child: effectLayer,
                           );
                         },
                         child: RepaintBoundary(
@@ -822,6 +872,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
 
     final itemCount = posts.length + (_isLoadingMore ? 3 : 0);
+    final indexById = _indexMapFor(posts);
 
     return SliverList(
       delegate: SliverChildBuilderDelegate(
@@ -835,12 +886,11 @@ class _ProfileScreenState extends State<ProfileScreen>
         findChildIndexCallback: (Key key) {
           if (key is ValueKey<String>) {
             final id = key.value.replaceFirst('snappable-post-card-', '');
-            final index = posts.indexWhere((p) => p.id == id);
-            return index >= 0 ? index : null;
+            return indexById[id];
           }
           return null;
         },
-        addAutomaticKeepAlives: true,
+        addAutomaticKeepAlives: false,
         addRepaintBoundaries: true,
       ),
     );
@@ -863,6 +913,11 @@ class _ProfileScreenState extends State<ProfileScreen>
     ScrollNotification notification,
     List<Post> posts,
   ) {
+    if (notification is ScrollStartNotification) {
+      SharedShimmerClock.pauseForScroll();
+    } else if (notification is ScrollEndNotification) {
+      SharedShimmerClock.resumeAfterScroll();
+    }
     _mediaSnapCoordinator.handleNotification(
       notification,
       posts: posts,
@@ -874,12 +929,16 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildSnappablePostCard(Post post) {
+    final Widget card = _postCard(post);
+    final Widget maybeSnappable = hasSnappableMedia(post)
+        ? KeyedSubtree(
+            key: _mediaSnapCoordinator.keyForPost(post),
+            child: card,
+          )
+        : card;
     return KeyedSubtree(
       key: ValueKey<String>('snappable-post-card-${post.id}'),
-      child: KeyedSubtree(
-        key: _mediaSnapCoordinator.keyForPost(post),
-        child: _postCard(post),
-      ),
+      child: maybeSnappable,
     );
   }
 
@@ -911,12 +970,11 @@ class _ProfileScreenState extends State<ProfileScreen>
           findChildIndexCallback: (Key key) {
             if (key is ValueKey<String>) {
               final id = key.value.replaceFirst('profile-reel-tile-', '');
-              final index = reels.indexWhere((p) => p.id == id);
-              return index >= 0 ? index : null;
+              return _mediaReelIndexById[id];
             }
             return null;
           },
-          addAutomaticKeepAlives: true,
+          addAutomaticKeepAlives: false,
           addRepaintBoundaries: true,
         ),
       ),
@@ -926,7 +984,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   Future<void> _loadStories() async {
     try {
       final stories = await _feedService.loadStories();
-      if (mounted) {
+      if (mounted && (stories.isNotEmpty || _stories.isNotEmpty)) {
         setState(() {
           _stories = stories;
         });
@@ -1074,6 +1132,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         _nextOffset = page.offset + page.posts.length;
         _hasMore = page.hasMore;
       });
+      _maybeLoadSuggestionsIfEmpty();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -1081,6 +1140,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         _isLoadingProfilePosts = false;
         _hasLoadedInitialContent = true;
       });
+      _maybeLoadSuggestionsIfEmpty();
     }
   }
 
