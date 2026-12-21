@@ -1,7 +1,7 @@
 {
   "latestVersion": "1.0.29",
-  "latestBuildNumber": 2082,
+  "latestBuildNumber": 2083,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New update v1.0.29 (build 2082): smaller APK, arm64 only.",
+  "releaseNotes": "New update v1.0.29 (build 2083): smaller APK, arm64 only.",
   "forceUpdate": false
 }
