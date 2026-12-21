@@ -92,8 +92,35 @@ class _HashtagTextState extends State<HashtagText> {
     }
   }
 
+  // Matches the >= 0x2000 scan in buildHashtagTextSpans: texts with such
+  // code units still need ensureEmojiPresentation/splitTextByEmoji, so they
+  // keep the RichText path.
+  static bool _hasEmojiCandidate(String text) {
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) >= 0x2000) return true;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final text = widget.text;
+    // Fast path: no hashtag/mention triggers, no emoji-presentation chars, and
+    // no prefix spans means the rich path would reduce to a single plain span,
+    // so render a plain Text and skip regex parsing, span caching, and
+    // TapGestureRecognizer setup entirely.
+    if ((widget.prefixSpans == null || widget.prefixSpans!.isEmpty) &&
+        !text.contains('#') &&
+        !text.contains('@') &&
+        !_hasEmojiCandidate(text)) {
+      return Text(
+        text,
+        style: widget.style,
+        maxLines: widget.maxLines,
+        overflow: widget.overflow ?? TextOverflow.clip,
+        textScaler: widget.textScaler ?? MediaQuery.textScalerOf(context),
+      );
+    }
     return RichText(
       maxLines: widget.maxLines,
       overflow: widget.overflow ?? TextOverflow.clip,
