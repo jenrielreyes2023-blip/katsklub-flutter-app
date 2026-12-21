@@ -184,6 +184,10 @@ class Post {
     r'https?:\/\/(?:www\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))[\w-]{11}[^\s]*',
     caseSensitive: false,
   );
+  static final RegExp _youtubeIdExtractPattern = RegExp(
+    r'(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})',
+    caseSensitive: false,
+  );
   static final Expando<String> _cleanTextExpando = Expando<String>();
 
   const Post({
@@ -1185,7 +1189,7 @@ class Post {
     if (direct.isNotEmpty) return direct;
     final text = _readString(json['text'] ?? json['content']) ?? '';
     if (text.isNotEmpty) {
-      final match = _youtubeUrlPattern.firstMatch(text);
+      final match = _youtubeIdExtractPattern.firstMatch(text);
       if (match != null) return match.group(1) ?? '';
     }
     return '';
