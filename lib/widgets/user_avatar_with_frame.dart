@@ -126,32 +126,30 @@ class UserAvatarWithFrame extends StatelessWidget {
           lowerUrl.contains('animated');
       final cachePx = (innerRadius * 3.0).round().clamp(48, 250);
       final animCachePx = cachePx.clamp(48, 160);
-      avatarChild = CachedNetworkImage(
-        imageUrl: ApiConfig.assetUrl(cleanUrl),
-        memCacheWidth: isAnim ? animCachePx : cachePx,
-        memCacheHeight: isAnim ? animCachePx : cachePx,
-        maxWidthDiskCache: isAnim ? null : 300,
-        maxHeightDiskCache: isAnim ? null : 300,
-        fadeInDuration: Duration.zero,
-        fadeOutDuration: Duration.zero,
-        imageBuilder: (context, imageProvider) => CircleAvatar(
-          radius: innerRadius,
-          backgroundColor: const Color(0xFFE5E7EB),
-          backgroundImage: imageProvider,
-        ),
-        placeholder: (context, url) => CircleAvatar(
-          radius: innerRadius,
-          backgroundColor: const Color(0xFFF3F4F6),
-        ),
-        errorWidget: (context, url, error) => CircleAvatar(
-          radius: innerRadius,
-          backgroundColor: const Color(0xFFE5E7EB),
-          child: Text(
-            initials,
-            style: TextStyle(
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFF111827),
-              fontSize: math.max(1.0, (innerRadius * 0.7).sp),
+      avatarChild = CircleAvatar(
+        radius: innerRadius,
+        backgroundColor: const Color(0xFFE5E7EB),
+        child: ClipOval(
+          child: Image(
+            image: ResizeImage.resizeIfNeeded(
+              isAnim ? animCachePx : cachePx,
+              isAnim ? animCachePx : cachePx,
+              CachedNetworkImageProvider(ApiConfig.assetUrl(cleanUrl)),
+            ),
+            width: innerRadius * 2,
+            height: innerRadius * 2,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.low,
+            errorBuilder: (context, error, stackTrace) => Center(
+              child: Text(
+                initials,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF111827),
+                  fontSize: math.max(1.0, (innerRadius * 0.7).sp),
+                ),
+              ),
             ),
           ),
         ),
@@ -317,22 +315,22 @@ class UserAvatarWithFrame extends StatelessWidget {
                               frameSize: frameSize,
                             )
                           : isRemote
-                              ? CachedNetworkImage(
-                                  imageUrl: effectiveFrame,
+                              ? Image(
+                                  image: ResizeImage.resizeIfNeeded(
+                                    isAnimatedImageFrame
+                                        ? (frameSize * 2.0).round().clamp(80, 180)
+                                        : (frameSize * 2.5).round().clamp(100, 320),
+                                    isAnimatedImageFrame
+                                        ? (frameSize * 2.0).round().clamp(80, 180)
+                                        : (frameSize * 2.5).round().clamp(100, 320),
+                                    CachedNetworkImageProvider(effectiveFrame),
+                                  ),
                                   width: frameSize,
                                   height: frameSize,
-                                  fadeInDuration: Duration.zero,
-                                  fadeOutDuration: Duration.zero,
-                                  memCacheWidth: isAnimatedImageFrame
-                                      ? (frameSize * 2.0).round().clamp(80, 180)
-                                      : (frameSize * 2.5).round().clamp(100, 320),
-                                  memCacheHeight: isAnimatedImageFrame
-                                      ? (frameSize * 2.0).round().clamp(80, 180)
-                                      : (frameSize * 2.5).round().clamp(100, 320),
-                                  maxWidthDiskCache: isAnimatedImageFrame ? null : 400,
-                                  maxHeightDiskCache: isAnimatedImageFrame ? null : 400,
                                   fit: BoxFit.contain,
-                                  errorWidget: (context, error, stackTrace) =>
+                                  gaplessPlayback: true,
+                                  filterQuality: FilterQuality.low,
+                                  errorBuilder: (context, error, stackTrace) =>
                                       const SizedBox.shrink(),
                                 )
                               : Image.asset(

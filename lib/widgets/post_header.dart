@@ -371,38 +371,44 @@ class PostHeader extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (onHide != null)
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: isHiding ? null : onHide,
+                        child: SizedBox(
                           width: 30,
                           height: 30,
+                          child: Center(
+                            child: isHiding
+                                ? SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.8,
+                                      color: actionIconColor,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                    color: actionIconColor,
+                                  ),
+                          ),
                         ),
-                        padding: EdgeInsets.zero,
-                        onPressed: isHiding ? null : onHide,
-                        iconSize: 18,
-                        color: actionIconColor,
-                        icon: isHiding
-                            ? SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 1.8,
-                                  color: actionIconColor,
-                                ),
-                              )
-                            : const Icon(Icons.close_rounded),
                       ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints.tightFor(
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onMore,
+                      child: SizedBox(
                         width: 30,
                         height: 30,
+                        child: Center(
+                          child: Icon(
+                            Icons.more_horiz,
+                            size: 18,
+                            color: actionIconColor,
+                          ),
+                        ),
                       ),
-                      padding: EdgeInsets.zero,
-                      onPressed: onMore,
-                      iconSize: 18,
-                      color: actionIconColor,
-                      icon: const Icon(Icons.more_horiz),
                     ),
                   ],
                 ),

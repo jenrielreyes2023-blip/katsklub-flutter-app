@@ -189,11 +189,8 @@ class _ActionIcon extends StatefulWidget {
   State<_ActionIcon> createState() => _ActionIconState();
 }
 
-class _ActionIconState extends State<_ActionIcon>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
-  Animation<double>? _scale;
-  int _prevCount = 0;
+class _ActionIconState extends State<_ActionIcon> {
+  bool _pressed = false;
 
   String _formatCount(int value) {
     if (value >= 1000000) {
@@ -212,53 +209,24 @@ class _ActionIconState extends State<_ActionIcon>
   }
 
   @override
-  void initState() {
-    super.initState();
-    _prevCount = widget.count;
-  }
-
-  void _triggerBounce() {
-    _controller ??= AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 170),
-    );
-    _scale ??= Tween<double>(begin: 1.0, end: 1.22).animate(
-      CurvedAnimation(parent: _controller!, curve: Curves.elasticOut),
-    );
-    _controller!.forward().then((_) {
-      if (mounted) _controller?.reverse();
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant _ActionIcon oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.count != oldWidget.count && widget.count > oldWidget.count) {
-      HapticFeedback.lightImpact();
-      _triggerBounce();
-    }
-    _prevCount = widget.count;
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final defaultColor = isDark ? const Color(0xFFD1D5DB) : const Color(0xFF4B5563);
     final effectiveColor = widget.color ?? defaultColor;
 
-    final iconWidget = _scale != null
-        ? ScaleTransition(scale: _scale!, child: widget.icon)
-        : widget.icon;
+    final iconWidget = AnimatedScale(
+      scale: _pressed ? 1.22 : 1.0,
+      duration: const Duration(milliseconds: 170),
+      curve: Curves.elasticOut,
+      child: widget.icon,
+    );
 
     return InkWell(
       borderRadius: BorderRadius.circular(999.r),
       onTap: widget.onTap,
+      onTapDown: widget.onTap == null ? null : (_) => setState(() => _pressed = true),
+      onTapUp: widget.onTap == null ? null : (_) => setState(() => _pressed = false),
+      onTapCancel: widget.onTap == null ? null : () => setState(() => _pressed = false),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 2.w, vertical: 4.h),
         child: Row(

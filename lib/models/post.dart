@@ -179,6 +179,13 @@ class PollVoterPreview {
 }
 
 class Post {
+  static final RegExp _playPrefixPattern = RegExp(r'▶[^\n]*\n?');
+  static final RegExp _youtubeUrlPattern = RegExp(
+    r'https?:\/\/(?:www\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))[\w-]{11}[^\s]*',
+    caseSensitive: false,
+  );
+  static final Expando<String> _cleanTextExpando = Expando<String>();
+
   const Post({
     required this.id,
     required this.authorFullName,
@@ -664,23 +671,19 @@ class Post {
       cleanText.isNotEmpty;
 
   String get cleanText {
+    final cached = _cleanTextExpando[this];
+    if (cached != null) return cached;
     final raw = text.trim();
-    if (raw.isEmpty) return '';
-
-    if (youtubeVideoId.trim().isNotEmpty || resolvedLinkPreview != null) {
-      var cleaned = raw;
-      cleaned = cleaned.replaceAll(RegExp(r'▶[^\n]*\n?'), '');
-      cleaned = cleaned.replaceAll(
-        RegExp(
-          r'https?:\/\/(?:www\.)?(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))[\w-]{11}[^\s]*',
-          caseSensitive: false,
-        ),
-        '',
-      );
-      return cleaned.trim();
+    var result = raw;
+    if (raw.isNotEmpty &&
+        (youtubeVideoId.trim().isNotEmpty || resolvedLinkPreview != null)) {
+      result = raw
+          .replaceAll(_playPrefixPattern, '')
+          .replaceAll(_youtubeUrlPattern, '')
+          .trim();
     }
-
-    return raw;
+    _cleanTextExpando[this] = result;
+    return result;
   }
 
   LinkPreview? get resolvedLinkPreview {

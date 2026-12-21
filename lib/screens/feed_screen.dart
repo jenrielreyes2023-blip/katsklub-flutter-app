@@ -17,6 +17,7 @@ import '../widgets/comments_modal.dart';
 import '../widgets/loading_skeletons.dart';
 import '../widgets/custom_icons.dart';
 import '../widgets/feed_momentum_scroll_physics.dart';
+import '../utils/shimmer_clock.dart';
 import '../widgets/media_post_snap_coordinator.dart';
 import '../widgets/post_card.dart';
 import '../widgets/share_post_sheet.dart';
@@ -508,7 +509,7 @@ class _FeedScreenState extends State<FeedScreen>
               child: CustomScrollView(
                 key: const PageStorageKey<String>('feed-post-list'),
                 controller: _scrollController,
-                cacheExtent: 250,
+                cacheExtent: 600,
                 physics: const FeedMomentumScrollPhysics(
                   parent: AlwaysScrollableScrollPhysics(),
                 ),
@@ -554,6 +555,7 @@ class _FeedScreenState extends State<FeedScreen>
                         childCount: _activeTab == 'explore'
                             ? _exploreItemCount(exploreMediaPosts)
                             : _feedItemCount(posts),
+                        addAutomaticKeepAlives: false,
                       ),
                     ),
                   ),
@@ -749,6 +751,11 @@ class _FeedScreenState extends State<FeedScreen>
     ScrollNotification notification,
     List<Post> posts,
   ) {
+    if (notification is ScrollStartNotification) {
+      SharedShimmerClock.pauseForScroll();
+    } else if (notification is ScrollEndNotification) {
+      SharedShimmerClock.resumeAfterScroll();
+    }
     _mediaSnapCoordinator.handleNotification(
       notification,
       posts: posts,
