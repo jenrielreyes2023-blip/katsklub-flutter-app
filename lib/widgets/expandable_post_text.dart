@@ -155,60 +155,72 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
     );
   }
 
+  // Short text without multiple newlines can never reach the 5-line collapse
+  // limit, so it skips measurement entirely and needs no LayoutBuilder.
+  static bool _isShortText(String text) {
+    if (text.length > 90) return false;
+    var newlines = 0;
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 10 && ++newlines > 1) return false;
+    }
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final textDirection = Directionality.of(context);
-        final currentText = widget.text;
-        final measured = _measureOnce(
-          text: currentText,
-          maxWidth: constraints.maxWidth,
-          textDirection: textDirection,
-        );
-        final showSeeMore = measured.showSeeMore;
-        final displayText = widget.expanded
-            ? currentText
-            : (measured.collapsedText.isEmpty
-                ? currentText
-                : measured.collapsedText);
+    final currentText = widget.text;
+    if (_isShortText(currentText)) {
+      return _buildContent(currentText, false);
+    }
+    // Known content width (16.w horizontal padding on each side) instead of
+    // a LayoutBuilder, so plain one-line cards never pay an extra layout pass.
+    final maxWidth = MediaQuery.sizeOf(context).width - 32.w;
+    final measured = _measureOnce(
+      text: currentText,
+      maxWidth: maxWidth,
+      textDirection: Directionality.of(context),
+    );
+    final displayText = widget.expanded
+        ? currentText
+        : (measured.collapsedText.isEmpty ? currentText : measured.collapsedText);
+    return _buildContent(displayText, measured.showSeeMore);
+  }
 
-        return GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTapDown: (_) => widget.onInteractiveTap?.call(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              HashtagText(
-                text: displayText,
-                style: KatsText.postBody(context),
-                textScaler: TextScaler.noScaling,
-                onHashtagTap: (tag) => _openHashtag(context, tag),
-                onMentionTap: (username) => _openMention(context, username),
-              ),
-              if (showSeeMore) ...[
-                const SizedBox(height: 4),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (_) => widget.onInteractiveTap?.call(),
-                  onTap: widget.onToggle,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Text(
-                      widget.expanded ? 'See less' : 'See more',
-                      style: TextStyle(
-                        fontSize: 14.sp,
-                        fontWeight: FontWeight.w500,
-                        color: const Color(0xFFFF7A45),
-                      ),
-                    ),
+  Widget _buildContent(String displayText, bool showSeeMore) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTapDown: (_) => widget.onInteractiveTap?.call(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          HashtagText(
+            text: displayText,
+            style: KatsText.postBody(context),
+            textScaler: TextScaler.noScaling,
+            onHashtagTap: (tag) => _openHashtag(context, tag),
+            onMentionTap: (username) => _openMention(context, username),
+          ),
+          if (showSeeMore) ...[
+            const SizedBox(height: 4),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (_) => widget.onInteractiveTap?.call(),
+              onTap: widget.onToggle,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                  widget.expanded ? 'See less' : 'See more',
+                  style: TextStyle(
+                    fontSize: 14.sp,
+                    fontWeight: FontWeight.w500,
+                    color: const Color(0xFFFF7A45),
                   ),
                 ),
-              ],
-            ],
-          ),
-        );
-      },
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

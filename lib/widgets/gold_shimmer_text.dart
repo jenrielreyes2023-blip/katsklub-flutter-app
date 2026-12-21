@@ -24,29 +24,17 @@ class GoldShimmerText extends StatefulWidget {
 }
 
 class _GoldShimmerTextState extends State<GoldShimmerText> {
+  // Fixed shader width: a one-line username never needs a LayoutBuilder or a
+  // TextPainter pass just to size the gradient sweep.
+  static const double _shaderWidth = 220;
+
   bool _reduceMotion = false;
   bool _subscribed = false;
-  Size? _measuredSize;
-  String? _measuredKey;
 
-  Size _textBounds(double maxWidth, TextScaler textScaler) {
-    final key =
-        '${widget.text.length}_${widget.text.hashCode}_${maxWidth.round()}_${textScaler.scale(1.0)}';
-    if (_measuredKey == key && _measuredSize != null) {
-      return _measuredSize!;
-    }
-    final painter = TextPainter(
-      text: TextSpan(text: widget.text, style: widget.style),
-      textDirection: TextDirection.ltr,
-      maxLines: widget.maxLines,
-      ellipsis: widget.overflow == TextOverflow.ellipsis ? '…' : null,
-      textScaler: textScaler,
-    )..layout(maxWidth: maxWidth);
-    final size = painter.size;
-    painter.dispose();
-    _measuredKey = key;
-    _measuredSize = size;
-    return size;
+  Rect get _shaderBounds {
+    final lineHeight =
+        (widget.style.fontSize ?? 14) * (widget.style.height ?? 1.0);
+    return Rect.fromLTWH(0, 0, _shaderWidth, lineHeight);
   }
 
   @override
@@ -81,18 +69,11 @@ class _GoldShimmerTextState extends State<GoldShimmerText> {
     // Paint the animated gradient straight onto the glyphs via TextStyle.foreground.
     // Unlike ShaderMask this needs no offscreen saveLayer per tick, so several
     // shimmering names visible at once stay smooth while scrolling.
-    return RepaintBoundary(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final maxWidth = constraints.maxWidth.isFinite
-              ? constraints.maxWidth
-              : 300.0;
-          final textScaler = MediaQuery.textScalerOf(context);
-          final size = _textBounds(maxWidth, textScaler);
-          final bounds = Rect.fromLTWH(0, 0, size.width, size.height);
+    final bounds = _shaderBounds;
 
-          if (_reduceMotion) {
-            return Text(
+    return RepaintBoundary(
+      child: _reduceMotion
+          ? Text(
               widget.text,
               maxLines: widget.maxLines,
               overflow: widget.overflow,
@@ -112,39 +93,35 @@ class _GoldShimmerTextState extends State<GoldShimmerText> {
                     stops: [0.0, 0.35, 0.65, 1.0],
                   ).createShader(bounds),
               ),
-            );
-          }
-
-          return AnimatedBuilder(
-            animation: clock,
-            builder: (context, _) {
-              return Text(
-                widget.text,
-                maxLines: widget.maxLines,
-                overflow: widget.overflow,
-                textAlign: widget.textAlign,
-                style: _shimmerStyle(
-                  widget.style,
-                  Paint()
-                    ..shader = LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: const [
-                        Color(0xFFD4AF37), // Metallic Gold
-                        Color(0xFFFFDF73), // Sparkling Golden Yellow
-                        Color(0xFFFFD700), // Pure Gold
-                        Color(0xFFFFDF73), // Sparkling Golden Yellow
-                        Color(0xFFD4AF37), // Metallic Gold
-                      ],
-                      stops: const [0.0, 0.35, 0.5, 0.65, 1.0],
-                      transform: _SlantedGradientTransform(clock.value),
-                    ).createShader(bounds),
-                ),
-              );
-            },
-          );
-        },
-      ),
+            )
+          : AnimatedBuilder(
+              animation: clock,
+              builder: (context, _) {
+                return Text(
+                  widget.text,
+                  maxLines: widget.maxLines,
+                  overflow: widget.overflow,
+                  textAlign: widget.textAlign,
+                  style: _shimmerStyle(
+                    widget.style,
+                    Paint()
+                      ..shader = LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: const [
+                          Color(0xFFD4AF37), // Metallic Gold
+                          Color(0xFFFFDF73), // Sparkling Golden Yellow
+                          Color(0xFFFFD700), // Pure Gold
+                          Color(0xFFFFDF73), // Sparkling Golden Yellow
+                          Color(0xFFD4AF37), // Metallic Gold
+                        ],
+                        stops: const [0.0, 0.35, 0.5, 0.65, 1.0],
+                        transform: _SlantedGradientTransform(clock.value),
+                      ).createShader(bounds),
+                  ),
+                );
+              },
+            ),
     );
   }
 }
