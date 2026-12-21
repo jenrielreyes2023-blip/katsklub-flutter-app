@@ -11,7 +11,6 @@ import '../screens/youtube_player_screen.dart';
 import '../services/global_audio_player_service.dart';
 import '../services/youtube_inline_playback_session.dart';
 import '../services/youtube_service.dart';
-import 'loading_skeletons.dart'; // For SkeletonPulse
 
 typedef YouTubeOpenCallback = Future<void> Function({String? streamUrl});
 typedef YouTubeVideoStreamResolver = Future<String?> Function(String videoId);
@@ -83,6 +82,54 @@ class YouTubePreviewCard extends StatefulWidget {
 }
 
 class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
+  static final RegExp _youtubeIdPattern = RegExp(
+    r'(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})',
+    caseSensitive: false,
+  );
+
+  static const BoxDecoration _idleScrimDecoration = BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Color(0x2E000000), Color(0x4D000000)],
+    ),
+  );
+  static const BoxDecoration _activeScrimDecoration = BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Color(0x6B000000), Color(0x00000000), Color(0xB8000000)],
+    ),
+  );
+  static const BoxDecoration _errorScrimDecoration = BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [Color(0xB8000000), Color(0xD6000000)],
+    ),
+  );
+  static const BoxDecoration _idlePlayButtonDecoration = BoxDecoration(
+    color: Color(0xCCDC2626),
+    shape: BoxShape.circle,
+    border: Border.fromBorderSide(
+      BorderSide(color: Color(0x47FFFFFF), width: 1.2),
+    ),
+  );
+  static const BoxDecoration _playingButtonDecoration = BoxDecoration(
+    color: Color(0x8F000000),
+    shape: BoxShape.circle,
+    border: Border.fromBorderSide(
+      BorderSide(color: Color(0x47FFFFFF), width: 1.2),
+    ),
+  );
+  static const BoxDecoration _ytBadgeDecoration = BoxDecoration(
+    color: Color(0xCCDC2626),
+    borderRadius: BorderRadius.all(Radius.circular(999)),
+    border: Border.fromBorderSide(
+      BorderSide(color: Color(0x33FFFFFF), width: 0.8),
+    ),
+  );
+
   static final Map<String, ({String url, DateTime cachedAt})> _streamCache = {};
   static final Map<String, DateTime> _failedCache = {};
   static final Map<String, Future<String?>> _inFlightResolves = {};
@@ -103,10 +150,7 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
   String get _effectiveVideoId {
     final direct = widget.videoId?.trim() ?? '';
     if (direct.isNotEmpty) return direct;
-    final match = RegExp(
-      r'(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})',
-      caseSensitive: false,
-    ).firstMatch(widget.preview.url);
+    final match = _youtubeIdPattern.firstMatch(widget.preview.url);
     return match?.group(1) ?? '';
   }
 
@@ -488,12 +532,9 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
     final hasError = !isBusy && !isInitialized && _errorMessage != null;
     final controlsVisible = !isInitialized || !isPlaying || _showControls;
 
-    return VisibilityDetector(
-      key: ValueKey('yt-feed-$videoId-${widget.preview.url.hashCode}-$_cardKey'),
-      onVisibilityChanged: _handleVisibilityChanged,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    final Widget cardBody = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapDown: (_) => widget.onTapDown?.call(),
@@ -505,7 +546,8 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
               child: ClipRect(
                 child: ColoredBox(
                   color: Colors.black,
-                  child: Stack(
+                  child: RepaintBoundary(
+                    child: Stack(
                     fit: StackFit.expand,
                     children: [
                       if (isInitialized)
@@ -520,16 +562,26 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                           ),
                         )
                       else if (imageUrl.isNotEmpty)
-                        CachedNetworkImage(
-                          imageUrl: imageUrl,
+                        Image(
+                          image: ResizeImage.resizeIfNeeded(
+                            480,
+                            null,
+                            CachedNetworkImageProvider(imageUrl),
+                          ),
                           fit: BoxFit.cover,
-                          fadeInDuration: Duration.zero,
-                          fadeOutDuration: Duration.zero,
-                          memCacheWidth: 800,
-                          maxWidthDiskCache: 800,
-                          placeholder: (_, __) =>
-                              const _ImageLoadingPlaceholder(),
-                          errorWidget: (_, __, ___) => _fallback(),
+                          gaplessPlayback: true,
+                          filterQuality: FilterQuality.low,
+                          frameBuilder:
+                              (context, child, frame, wasSynchronouslyLoaded) {
+                            if (frame != null || wasSynchronouslyLoaded) {
+                              return child;
+                            }
+                            return const ColoredBox(
+                              color: Color(0xFFE6EBF2),
+                              child: SizedBox.expand(),
+                            );
+                          },
+                          errorBuilder: (_, __, ___) => _fallback(),
                         )
                       else
                         _fallback(),
@@ -537,27 +589,11 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                       // Gradient scrim when showing thumbnail, error, or controls
                       if (!isInitialized || hasError || controlsVisible)
                         DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: hasError
-                                  ? [
-                                      Colors.black.withValues(alpha: 0.72),
-                                      Colors.black.withValues(alpha: 0.84),
-                                    ]
-                                  : isInitialized
-                                      ? [
-                                          Colors.black.withValues(alpha: 0.42),
-                                          Colors.transparent,
-                                          Colors.black.withValues(alpha: 0.72),
-                                        ]
-                                      : [
-                                          Colors.black.withValues(alpha: 0.18),
-                                          Colors.black.withValues(alpha: 0.30),
-                                        ],
-                            ),
-                          ),
+                          decoration: hasError
+                              ? _errorScrimDecoration
+                              : isInitialized
+                                  ? _activeScrimDecoration
+                                  : _idleScrimDecoration,
                         ),
 
                       // Center status / Play-Pause control
@@ -574,16 +610,9 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                               key: const Key('yt_inline_play_pause_btn'),
                               width: 60,
                               height: 60,
-                              decoration: BoxDecoration(
-                                color: isPlaying
-                                    ? Colors.black.withValues(alpha: 0.56)
-                                    : const Color(0xCCDC2626),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.28),
-                                  width: 1.2,
-                                ),
-                              ),
+                              decoration: isPlaying
+                                  ? _playingButtonDecoration
+                                  : _idlePlayButtonDecoration,
                               child: Icon(
                                 isPlaying
                                     ? Icons.pause_rounded
@@ -605,14 +634,7 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                               horizontal: 9,
                               vertical: 4,
                             ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xCCDC2626),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.2),
-                                width: 0.8,
-                              ),
-                            ),
+                            decoration: _ytBadgeDecoration,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -678,6 +700,7 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                           ),
                         ),
                     ],
+                    ),
                   ),
                 ),
               ),
@@ -697,9 +720,16 @@ class _YouTubePreviewCardState extends State<YouTubePreviewCard> {
                 ),
               ),
             ),
-        ],
-      ),
+      ],
     );
+    if (isPlaying) {
+      return VisibilityDetector(
+        key: ValueKey('yt-feed-$videoId-${widget.preview.url.hashCode}-$_cardKey'),
+        onVisibilityChanged: _handleVisibilityChanged,
+        child: cardBody,
+      );
+    }
+    return cardBody;
   }
 
   Widget _buildLoadingOverlay() {
@@ -1055,15 +1085,26 @@ class LinkPreviewCard extends StatelessWidget {
                       const BorderRadius.vertical(top: Radius.circular(18)),
                   child: AspectRatio(
                     aspectRatio: 1.91,
-                    child: CachedNetworkImage(
-                      imageUrl: imageUrl,
+                    child: Image(
+                      image: ResizeImage.resizeIfNeeded(
+                        640,
+                        null,
+                        CachedNetworkImageProvider(imageUrl),
+                      ),
                       fit: BoxFit.cover,
-                      fadeInDuration: Duration.zero,
-                      fadeOutDuration: Duration.zero,
-                      memCacheWidth: 800,
-                      maxWidthDiskCache: 800,
-                      placeholder: (_, __) => const _ImageLoadingPlaceholder(),
-                      errorWidget: (_, __, ___) => _linkFallback(),
+                      gaplessPlayback: true,
+                      filterQuality: FilterQuality.low,
+                      frameBuilder:
+                          (context, child, frame, wasSynchronouslyLoaded) {
+                        if (frame != null || wasSynchronouslyLoaded) {
+                          return child;
+                        }
+                        return const ColoredBox(
+                          color: Color(0xFFE6EBF2),
+                          child: SizedBox.expand(),
+                        );
+                      },
+                      errorBuilder: (_, __, ___) => _linkFallback(),
                     ),
                   ),
                 ),
@@ -1150,20 +1191,6 @@ class LinkPreviewCard extends StatelessWidget {
           color: const Color(0xFF65676B),
           size: 34,
         ),
-      ),
-    );
-  }
-}
-
-class _ImageLoadingPlaceholder extends StatelessWidget {
-  const _ImageLoadingPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SkeletonPulse(
-      child: ColoredBox(
-        color: Color(0xFFE6EBF2),
-        child: SizedBox.expand(),
       ),
     );
   }

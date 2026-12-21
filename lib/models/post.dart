@@ -686,13 +686,19 @@ class Post {
     return result;
   }
 
+  static final Expando<LinkPreview> _resolvedLinkPreviewExpando =
+      Expando<LinkPreview>();
+
   LinkPreview? get resolvedLinkPreview {
+    final cached = _resolvedLinkPreviewExpando[this];
+    if (cached != null) return cached;
     final preview = linkPreview;
     if (preview != null &&
         (preview.url.isNotEmpty ||
             preview.title.isNotEmpty ||
             preview.description.isNotEmpty ||
             preview.imageUrl.isNotEmpty)) {
+      _resolvedLinkPreviewExpando[this] = preview;
       return preview;
     }
 
@@ -702,13 +708,15 @@ class Post {
 
     final videoId = youtubeVideoId.trim();
     final customTitle = videoTitle.trim();
-    return LinkPreview(
+    final resolved = LinkPreview(
       url: 'https://www.youtube.com/watch?v=$videoId',
       title: customTitle,
       description: '',
       imageUrl: 'https://img.youtube.com/vi/$videoId/hqdefault.jpg',
       domain: 'YouTube',
     );
+    _resolvedLinkPreviewExpando[this] = resolved;
+    return resolved;
   }
 
   String get primaryVideoPosterUrl {
@@ -1177,9 +1185,7 @@ class Post {
     if (direct.isNotEmpty) return direct;
     final text = _readString(json['text'] ?? json['content']) ?? '';
     if (text.isNotEmpty) {
-      final match = RegExp(
-        r'(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=))([\w-]{11})',
-      ).firstMatch(text);
+      final match = _youtubeUrlPattern.firstMatch(text);
       if (match != null) return match.group(1) ?? '';
     }
     return '';
