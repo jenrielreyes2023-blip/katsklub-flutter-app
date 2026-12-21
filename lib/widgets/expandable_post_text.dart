@@ -22,6 +22,7 @@ class ExpandablePostText extends StatefulWidget {
     required this.expanded,
     required this.onToggle,
     this.onInteractiveTap,
+    this.bodyStyle,
     super.key,
   });
 
@@ -29,6 +30,10 @@ class ExpandablePostText extends StatefulWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback? onInteractiveTap;
+  /// Optional body style override (larger tiers for short plain posts).
+  /// When set, overflow measurement uses this exact style so the
+  /// See-more check is never bypassed by the bigger font.
+  final TextStyle? bodyStyle;
 
   @override
   State<ExpandablePostText> createState() => _ExpandablePostTextState();
@@ -59,16 +64,22 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
     required String text,
     required double maxWidth,
     required TextDirection textDirection,
+    required TextStyle measureStyle,
+    required bool allowFastPath,
   }) {
     final roundedWidth = maxWidth.round();
-    final cacheKey = '${text.length}_${text.hashCode}_${roundedWidth}_${textDirection.index}';
+    final styleKey =
+        '${measureStyle.fontSize}_${measureStyle.height}_${measureStyle.fontWeight}_${measureStyle.letterSpacing}';
+    final cacheKey = '${text.length}_${text.hashCode}_${roundedWidth}_${textDirection.index}_$styleKey';
     final existing = _layoutCache[cacheKey];
     if (existing != null) {
       return existing;
     }
 
-    // Fast path for short posts without many newlines
-    if (text.length <= 130) {
+    // Fast path for short posts without many newlines. Only valid at the
+    // default body size; a larger font can push short text past the line
+    // limit, so large styles always go through the TextPainter below.
+    if (allowFastPath && text.length <= 130) {
       int nl = 0;
       for (int i = 0; i < text.length; i++) {
         if (text.codeUnitAt(i) == 10 && ++nl >= _collapsedMaxLines) break;
@@ -79,9 +90,10 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
     }
 
     // Single TextPainter pass (replaces 8-12x binary-search layout loop!)
-    final style = _measureStyle;
+    // Measures with the actual rendered style so a larger font still
+    // triggers the See-more collapse correctly.
     final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: TextSpan(text: text, style: measureStyle),
       textDirection: textDirection,
       maxLines: _collapsedMaxLines,
       textScaler: TextScaler.noScaling,
@@ -115,7 +127,7 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
       bool showSeeMore = false;
       if (remainder.length >= _minHiddenCharsForSeeMore) {
         final remPainter = TextPainter(
-          text: TextSpan(text: remainder, style: style),
+          text: TextSpan(text: remainder, style: measureStyle),
           textDirection: textDirection,
           maxLines: _minHiddenLinesForSeeMore,
           textScaler: TextScaler.noScaling,
@@ -169,8 +181,12 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
   @override
   Widget build(BuildContext context) {
     final currentText = widget.text;
-    if (_isShortText(currentText)) {
-      return _buildContent(currentText, false);
+    final bodyStyle = widget.bodyStyle;
+    final effectiveStyle = bodyStyle ?? KatsText.postBody(context);
+    // The 90-char fast path assumes the default 13.sp body; with a larger
+    // font the text can overflow 5 lines, so always measure instead.
+    if (bodyStyle == null && _isShortText(currentText)) {
+      return _buildContent(currentText, false, effectiveStyle);
     }
     // Known content width (16.w horizontal padding on each side) instead of
     // a LayoutBuilder, so plain one-line cards never pay an extra layout pass.
@@ -179,14 +195,16 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
       text: currentText,
       maxWidth: maxWidth,
       textDirection: Directionality.of(context),
+      measureStyle: bodyStyle ?? _measureStyle,
+      allowFastPath: bodyStyle == null,
     );
     final displayText = widget.expanded
         ? currentText
         : (measured.collapsedText.isEmpty ? currentText : measured.collapsedText);
-    return _buildContent(displayText, measured.showSeeMore);
+    return _buildContent(displayText, measured.showSeeMore, effectiveStyle);
   }
 
-  Widget _buildContent(String displayText, bool showSeeMore) {
+  Widget _buildContent(String displayText, bool showSeeMore, TextStyle style) {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTapDown: (_) => widget.onInteractiveTap?.call(),
@@ -195,7 +213,7 @@ class _ExpandablePostTextState extends State<ExpandablePostText> {
         children: [
           HashtagText(
             text: displayText,
-            style: KatsText.postBody(context),
+            style: style,
             textScaler: TextScaler.noScaling,
             onHashtagTap: (tag) => _openHashtag(context, tag),
             onMentionTap: (username) => _openMention(context, username),

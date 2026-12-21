@@ -1149,11 +1149,46 @@ class _PostCardState extends State<PostCard> {
     }
   }
 
+  // Larger body type for short plain original text-only posts. Returns null
+  // when any guard fails: promotions, reposts/quoted posts, media attachments,
+  // colored backgrounds, or more than 2 newlines.
+  TextStyle? _plainLargeBodyStyle() {
+    final post = _post;
+    if (post.isPromotion || post.isRepost) return null;
+    if (post.repostedByText != null && post.repostedByText!.isNotEmpty) {
+      return null;
+    }
+    if (post.imageUrls.isNotEmpty || post.hasVideo) return null;
+    if (post.hasPostBackground) return null;
+    final text = post.cleanText;
+    if (text.isEmpty) return null;
+    var newlines = 0;
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 10 && ++newlines > 2) return null;
+    }
+    final base = KatsText.postBody(context);
+    if (text.length <= 60) {
+      return base.copyWith(
+        fontSize: 23.sp,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+      );
+    }
+    if (text.length <= 150) {
+      return base.copyWith(fontSize: 18.5.sp, height: 1.35);
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_post.isPromotion) {
       return _buildPromotionCard(context);
     }
+
+    final largeBodyStyle = _plainLargeBodyStyle();
+    final largeBodyExtraPadding =
+        largeBodyStyle != null && _post.cleanText.length <= 60;
 
     final isGlobalDark = Theme.of(context).brightness == Brightness.dark;
     final displayTitle = _post.displayTitle;
@@ -1312,10 +1347,13 @@ class _PostCardState extends State<PostCard> {
                         )
                       else
                         Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16.w),
+                          padding: largeBodyExtraPadding
+                              ? EdgeInsets.fromLTRB(16.w, 6.h, 16.w, 6.h)
+                              : EdgeInsets.symmetric(horizontal: 16.w),
                           child: ExpandablePostText(
                             text: _post.cleanText,
                             expanded: _isTextExpanded,
+                            bodyStyle: largeBodyStyle,
                             onToggle: () {
                               setState(() {
                                 _isTextExpanded = !_isTextExpanded;
