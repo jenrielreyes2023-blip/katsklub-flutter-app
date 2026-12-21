@@ -1,7 +1,7 @@
 {
   "latestVersion": "1.0.29",
-  "latestBuildNumber": 2080,
+  "latestBuildNumber": 2081,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New update v1.0.29 (build 2080): Hotfix — YouTube posts are visible in the feed again. Fixes a crash in YouTube video-id extraction (regex without capture group) that dropped YouTube-link posts from the feed in build 2079. Includes the YouTube preview card scroll optimization from 2079.",
+  "releaseNotes": "New update v1.0.29 (build 2081): Profile screen scroll smoothness. The profile effect overlay now unmounts completely past the header instead of keeping a full-screen layer, the hero header drops its opacity/shadow layers once collapsed, effect parallax rebuilds are throttled, and post cards no longer carry a redundant double key wrapper.",
   "forceUpdate": false
 }
