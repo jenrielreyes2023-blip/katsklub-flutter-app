@@ -3601,7 +3601,7 @@ class _ShopScreenState extends State<ShopScreen> {
           badgeGradient: const [Color(0xFF6B7280), Color(0xFF4B5563)],
           isEquipped: _equippedAdminFrame == 'none',
           onEquip: () => _equipAdminFrame('none', 'No Frame'),
-          onUnequip: () => _equipAdminFrame('assets/frames/bframe.png', 'Golden Admin Frame'),
+          onUnequip: () => _equipAdminFrame(ApiConfig.legacyFrameUrl('bframe.png'), 'Golden Admin Frame'),
         ),
       ],
     );

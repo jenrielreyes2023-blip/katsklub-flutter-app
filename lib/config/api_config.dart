@@ -117,10 +117,21 @@ class ApiConfig {
     return 'https://raw.githubusercontent.com/jenrielreyes2023-blip/katsklub-flutter-app/main/deploy_postcards/$name';
   }
 
+  /// Public base URL of the R2 bucket (R2_PUBLIC_URL in the backend .env).
+  static const String r2PublicUrl =
+      'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev';
+
+  /// Legacy bundled avatar frames are served from R2 under legacy-frames/.
+  static String legacyFrameUrl(String fileName) {
+    final name = fileName.split('/').last.trim();
+    return '$r2PublicUrl/legacy-frames/${Uri.encodeComponent(name)}';
+  }
+
   /// Resolves an avatar frame to a Cloudflare R2 CDN URL or local asset path.
   static String frameUrl(String value) {
     final url = _migrateLegacyHost(value.trim());
     if (url.isEmpty || url == 'none') return '';
+    if (url.startsWith('assets/frames/')) return legacyFrameUrl(url);
     if (url.startsWith('assets/')) return url;
     if (url.startsWith('http://') || url.startsWith('https://')) {
       return Uri.encodeFull(url);

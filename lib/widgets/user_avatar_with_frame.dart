@@ -39,6 +39,26 @@ Uint8List? _getOrDecodeDataAvatar(String dataUrl) {
   }
 }
 
+/// Loads a legacy bundled frame from R2 (legacy-frames/) with disk caching,
+/// falling back to a direct HTTP fetch. Returns null when unavailable.
+Future<Uint8List?> _loadLegacyFrameBytes(String fileName) async {
+  final url = ApiConfig.legacyFrameUrl(fileName);
+  try {
+    final file = await DefaultCacheManager().getSingleFile(url);
+    final bytes = await file.readAsBytes();
+    if (bytes.isNotEmpty) return bytes;
+  } catch (_) {}
+  try {
+    final res = await http
+        .get(Uri.parse(url))
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+      return res.bodyBytes;
+    }
+  } catch (_) {}
+  return null;
+}
+
 class UserAvatarWithFrame extends StatelessWidget {
   const UserAvatarWithFrame({
     super.key,
@@ -724,14 +744,22 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
           targetPath.startsWith('https://');
 
       Uint8List? bytes;
-      if (isRemote) {
+      // Legacy bundled frames are no longer in the asset bundle; route them
+      // to the R2 legacy-frames/ URL (cached) instead of rootBundle.
+      final isLegacyAsset = !isRemote && targetPath.startsWith('assets/');
+      final remoteUrl = isRemote
+          ? targetPath
+          : (isLegacyAsset
+              ? ApiConfig.legacyFrameUrl(targetPath.split('/').last)
+              : null);
+      if (remoteUrl != null) {
         try {
-          final file = await DefaultCacheManager().getSingleFile(targetPath);
+          final file = await DefaultCacheManager().getSingleFile(remoteUrl);
           bytes = await file.readAsBytes();
         } catch (_) {
           try {
             final res = await http
-                .get(Uri.parse(targetPath))
+                .get(Uri.parse(remoteUrl))
                 .timeout(const Duration(seconds: 10));
             if (res.statusCode == 200) bytes = res.bodyBytes;
           } catch (_) {}
@@ -742,22 +770,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
           bytes = byteData.buffer
               .asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
         } catch (_) {
-          // If local asset is not yet in bundle (e.g. newly added and user only hot-restarted),
-          // fallback gracefully to CDN URL
-          final fileName = targetPath.split('/').last;
-          try {
-            final cdnUrl = 'https://media.katsklub.co.uk/frames/$fileName';
-            final file = await DefaultCacheManager().getSingleFile(cdnUrl);
-            bytes = await file.readAsBytes();
-          } catch (_) {
-            try {
-              final res = await http
-                  .get(Uri.parse(
-                      'https://media.katsklub.co.uk/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'))
-                  .timeout(const Duration(seconds: 10));
-              if (res.statusCode == 200) bytes = res.bodyBytes;
-            } catch (_) {}
-          }
+          bytes = await _loadLegacyFrameBytes(targetPath.split('/').last);
         }
       }
 
@@ -777,12 +790,11 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
             await DefaultCacheManager().removeFile(targetPath);
           } catch (_) {}
           final fileName = targetPath.split('/').last;
-          try {
-            final byteData = await rootBundle.load('assets/frames/$fileName');
-            bytes = byteData.buffer
-                .asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
+          final legacyBytes = await _loadLegacyFrameBytes(fileName);
+          if (legacyBytes != null) {
+            bytes = legacyBytes;
             videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
-          } catch (_) {
+          } else {
             final freshRes = await http
                 .get(Uri.parse(
                     '$targetPath?t=${DateTime.now().millisecondsSinceEpoch}'))
@@ -795,14 +807,11 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
           }
         } else {
           final fileName = targetPath.split('/').last;
-          final freshRes = await http
-              .get(Uri.parse(
-                  'https://media.katsklub.co.uk/frames/$fileName?t=${DateTime.now().millisecondsSinceEpoch}'))
-              .timeout(const Duration(seconds: 10));
-          if (freshRes.statusCode != 200 || freshRes.bodyBytes.isEmpty) {
-            throw Exception('HTTP ${freshRes.statusCode}');
+          final legacyBytes = await _loadLegacyFrameBytes(fileName);
+          if (legacyBytes == null) {
+            throw Exception('Legacy frame unavailable: $fileName');
           }
-          bytes = freshRes.bodyBytes;
+          bytes = legacyBytes;
           videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
         }
       }
