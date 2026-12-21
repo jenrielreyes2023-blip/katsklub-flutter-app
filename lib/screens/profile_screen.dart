@@ -333,6 +333,10 @@ class _ProfileScreenState extends State<ProfileScreen>
         _hasLoadedInitialContent = false;
         _isTopBarCollapsedNotifier.value = false;
         _effectScrollOffsetNotifier.value = 0.0;
+        _suggestionsRequested = false;
+        _reelsSuggestionsRequested = false;
+        _followSuggestions = [];
+        _reelsSuggestions = [];
       }
       if (widget.isTabActive) {
         _triggerInitialLoads();
