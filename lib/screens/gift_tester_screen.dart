@@ -21,25 +21,25 @@ class _GiftTesterScreenState extends State<GiftTesterScreen>
   final List<Map<String, String>> _remoteGifts = [
     {
       'name': '🚀 Rocket Gift (With Sound)',
-      'icon': 'assets/gifts/rocket_icon.png',
+      'emoji': '🚀',
       'url': 'https://raw.githubusercontent.com/jenrielreyes2023-blip/katsklub-flutter-app/main/deploy_gifts/rocket_audio.svga',
       'desc': 'Remote SVGA flying rocket with launch sound effect',
     },
     {
       'name': '🚀 Rocket Gift (Silent)',
-      'icon': 'assets/gifts/rocket_icon.png',
+      'emoji': '🚀',
       'url': 'https://raw.githubusercontent.com/jenrielreyes2023-blip/katsklub-flutter-app/main/deploy_gifts/rocket.svga',
       'desc': 'Remote SVGA flying rocket (No audio)',
     },
     {
       'name': '🎆 Fireworks Oath (With Sound)',
-      'icon': 'assets/gifts/fireworks_icon.png',
+      'emoji': '🎆',
       'url': 'https://raw.githubusercontent.com/jenrielreyes2023-blip/katsklub-flutter-app/main/deploy_gifts/fireworks_audio.svga',
       'desc': 'Grand fireworks display with audio effect',
     },
     {
       'name': '🎆 Fireworks Oath (Silent)',
-      'icon': 'assets/gifts/fireworks_icon.png',
+      'emoji': '🎆',
       'url': 'https://raw.githubusercontent.com/jenrielreyes2023-blip/katsklub-flutter-app/main/deploy_gifts/fireworks.svga',
       'desc': 'Grand fireworks display (No audio)',
     },
@@ -209,11 +209,10 @@ class _GiftTesterScreenState extends State<GiftTesterScreen>
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(color: const Color(0xFF475569)),
                                   ),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: Image.asset(
-                                      gift['icon']!,
-                                      fit: BoxFit.cover,
+                                  child: Center(
+                                    child: Text(
+                                      gift['emoji']!,
+                                      style: const TextStyle(fontSize: 30),
                                     ),
                                   ),
                                 ),
