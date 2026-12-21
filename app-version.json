@@ -1,7 +1,7 @@
 {
   "latestVersion": "1.0.29",
-  "latestBuildNumber": 2079,
+  "latestBuildNumber": 2080,
   "downloadUrl": "https://katsklub.co.uk/katsklub-latest.apk",
-  "releaseNotes": "New update v1.0.29 (build 2079): YouTube preview card scroll optimization. Idle YouTube cards no longer mount a VisibilityDetector or CachedNetworkImage; thumbnails load as lightweight resized images with a static placeholder, idle overlays use zero-alloc const decorations, and video-id/link-preview lookups are cached.",
+  "releaseNotes": "New update v1.0.29 (build 2080): Hotfix — YouTube posts are visible in the feed again. Fixes a crash in YouTube video-id extraction (regex without capture group) that dropped YouTube-link posts from the feed in build 2079. Includes the YouTube preview card scroll optimization from 2079.",
   "forceUpdate": false
 }
