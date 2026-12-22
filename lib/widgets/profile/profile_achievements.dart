@@ -250,6 +250,7 @@ class _ProfileAchievementPillGroupState
       child: Wrap(
         spacing: 4,
         runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: achievements
             .map(
               (achievement) => RepaintBoundary(
