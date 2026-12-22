@@ -49,6 +49,7 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
   bool _hasAttemptedAutoplay = false;
   bool _isInitializing = false;
   bool _isDisposed = false;
+  bool _isRouteCovered = false;
   int _initGeneration = 0;
 
   late final AnimationController _discController;
@@ -150,18 +151,30 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
 
   @override
   void didPushNext() {
+    _isRouteCovered = true;
     // Route covered by another screen (e.g. VoiceRoom, Reels, PostDetail)
     _pauseMusic();
   }
 
   @override
   void didPopNext() {
+    _isRouteCovered = false;
     // Returned back to the profile screen
     if (!_userPaused && widget.user.hasProfileMusic && !_isPlaying && widget.isTabActive) {
       if (VoiceRoomController().currentRoom == null) {
         _resumeMusic();
       }
     }
+  }
+
+  /// False while the profile is not what the user is looking at. Loading can
+  /// finish after they left, and the pause hooks only act on audio that is
+  /// already playing.
+  bool get _isProfileInForeground {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return widget.isTabActive &&
+        !_isRouteCovered &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed);
   }
 
   void _onVoiceRoomChanged() {
@@ -216,6 +229,9 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
       sub = player.onPlayerStateChanged.listen((state) {
         if (!mounted || _isDisposed || _player != player) return;
         final playing = (state == PlayerState.playing);
+        if (playing && !_isProfileInForeground) {
+          unawaited(player?.pause());
+        }
         if (_isPlaying != playing) {
           setState(() => _isPlaying = playing);
           if (playing) {
@@ -248,7 +264,7 @@ class _ProfileMusicBadgeState extends State<ProfileMusicBadge>
         return;
       }
 
-      if (widget.isTabActive &&
+      if (_isProfileInForeground &&
           !_hasAttemptedAutoplay &&
           !_userPaused &&
           VoiceRoomController().currentRoom == null) {

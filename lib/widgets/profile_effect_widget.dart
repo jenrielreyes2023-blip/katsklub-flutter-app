@@ -4876,6 +4876,8 @@ class ProfileEffectWidget extends StatefulWidget {
     this.height,
     this.applyBottomFade = false,
     this.isActive = true,
+    this.skipIntro = false,
+    this.onIntroStarted,
     super.key,
   });
 
@@ -4883,6 +4885,13 @@ class ProfileEffectWidget extends StatefulWidget {
   final double? height;
   final bool applyBottomFade;
   final bool isActive;
+
+  /// Starts directly on the idle loop. Only read when the effect is set up, so
+  /// changing it while the intro is playing does not cut the intro short.
+  final bool skipIntro;
+
+  /// Called once the first intro frame is on screen.
+  final VoidCallback? onIntroStarted;
 
   @override
   State<ProfileEffectWidget> createState() => _ProfileEffectWidgetState();
@@ -4997,7 +5006,9 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
     final config = _config!;
     _loopProvider = CachedNetworkImageProvider(config.loopUrl);
 
-    if (config.introDuration > Duration.zero && config.introUrl != config.loopUrl) {
+    if (!widget.skipIntro &&
+        config.introDuration > Duration.zero &&
+        config.introUrl != config.loopUrl) {
       final provider = CachedNetworkImageProvider(config.introUrl);
       // Evict any completed/stale MultiFrameImageStreamCompleter from Flutter's imageCache
       // so the intro animation ALWAYS plays fresh from frame 0 instead of showing the last frame.
@@ -5021,6 +5032,7 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
     if (_introTimerStarted || _introDone) return;
     _introTimerStarted = true;
     _safetyTimeout?.cancel();
+    widget.onIntroStarted?.call();
 
     final config = _config;
     if (config == null) return;

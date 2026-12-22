@@ -11,6 +11,7 @@ import 'package:lottie/lottie.dart';
 import 'package:flutter_svga/flutter_svga.dart';
 import '../config/api_config.dart';
 import '../utils/motion_prefs.dart';
+import '../utils/svga_movie_cache.dart';
 
 final ValueNotifier<String> equippedAdminFrameNotifier = ValueNotifier<String>('none');
 
@@ -532,65 +533,6 @@ class _LottieFrameOverlayState extends State<_LottieFrameOverlay>
   }
 }
 
-/// Bounded reference-counted LRU in-memory cache for parsed SVGA animation entities.
-/// Prevents redundant zip decompression/protobuf parsing while bounding GPU texture memory.
-class _SvgaCacheManager {
-  static const int _maxEntries = 8;
-  static final Map<String, MovieEntity> _cache = {};
-  static final Map<String, int> _refCounts = {};
-  static final Map<String, Future<MovieEntity?>> _inFlight = {};
-
-  static MovieEntity? get(String path) {
-    final entity = _cache.remove(path);
-    if (entity != null) {
-      _cache[path] = entity; // mark most-recently-used
-    }
-    return entity;
-  }
-
-  static void acquire(String path) {
-    _refCounts[path] = (_refCounts[path] ?? 0) + 1;
-  }
-
-  static void release(String path) {
-    final count = (_refCounts[path] ?? 0) - 1;
-    if (count <= 0) {
-      _refCounts.remove(path);
-      _evictIfNeeded();
-    } else {
-      _refCounts[path] = count;
-    }
-  }
-
-  static void put(String path, MovieEntity entity) {
-    // Keep autorelease = false so individual controller disposal does not free shared textures.
-    entity.autorelease = false;
-    final previous = _cache.remove(path);
-    if (previous != null && !identical(previous, entity) && (_refCounts[path] ?? 0) <= 0) {
-      try {
-        previous.dispose();
-      } catch (_) {}
-    }
-    _cache[path] = entity;
-    _evictIfNeeded();
-  }
-
-  static void _evictIfNeeded() {
-    if (_cache.length <= _maxEntries) return;
-    final keys = _cache.keys.toList(growable: false);
-    for (final key in keys) {
-      if (_cache.length <= _maxEntries) break;
-      if ((_refCounts[key] ?? 0) > 0) continue;
-      final evicted = _cache.remove(key);
-      if (evicted != null) {
-        try {
-          evicted.dispose();
-        } catch (_) {}
-      }
-    }
-  }
-}
-
 class _SvgaFrameOverlay extends StatefulWidget {
   const _SvgaFrameOverlay({
     required this.framePath,
@@ -685,9 +627,9 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
   void _attachItem(String path, MovieEntity videoItem) {
     if (_acquiredPath != path) {
       if (_acquiredPath != null) {
-        _SvgaCacheManager.release(_acquiredPath!);
+        SvgaMovieCache.release(_acquiredPath!);
       }
-      _SvgaCacheManager.acquire(path);
+      SvgaMovieCache.acquire(path);
       _acquiredPath = path;
     }
     _controller?.videoItem = videoItem;
@@ -700,7 +642,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     if (_acquiredPath != null) {
       final prev = _acquiredPath!;
       _acquiredPath = null;
-      _SvgaCacheManager.release(prev);
+      SvgaMovieCache.release(prev);
     }
   }
 
@@ -709,7 +651,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     _loadedPath = targetPath;
 
     // 1. Instant check from static in-memory cache (0ms)
-    final cached = _SvgaCacheManager.get(targetPath);
+    final cached = SvgaMovieCache.get(targetPath);
     if (cached != null) {
       if (mounted && _loadedPath == targetPath) {
         if (fromInitState) {
@@ -724,9 +666,9 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     }
 
     // 2. If already loading, wait for existing future to prevent duplicate decodes
-    if (_SvgaCacheManager._inFlight.containsKey(targetPath)) {
+    if (SvgaMovieCache.inFlight.containsKey(targetPath)) {
       try {
-        final videoItem = await _SvgaCacheManager._inFlight[targetPath];
+        final videoItem = await SvgaMovieCache.inFlight[targetPath];
         if (videoItem != null && mounted && _loadedPath == targetPath) {
           setState(() {
             _attachItem(targetPath, videoItem);
@@ -737,7 +679,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     }
 
     final completer = Completer<MovieEntity?>();
-    _SvgaCacheManager._inFlight[targetPath] = completer.future;
+    SvgaMovieCache.inFlight[targetPath] = completer.future;
 
     try {
       final isRemote = targetPath.startsWith('http://') ||
@@ -821,7 +763,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
       videoItem.dynamicItem.setHidden(true, 'glint');
       videoItem.dynamicItem.setHidden(true, 'spark');
 
-      _SvgaCacheManager.put(targetPath, videoItem);
+      SvgaMovieCache.put(targetPath, videoItem);
       completer.complete(videoItem);
 
       if (mounted && _loadedPath == targetPath) {
@@ -835,7 +777,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
         completer.complete(null);
       }
     } finally {
-      _SvgaCacheManager._inFlight.remove(targetPath);
+      SvgaMovieCache.inFlight.remove(targetPath);
     }
   }
 

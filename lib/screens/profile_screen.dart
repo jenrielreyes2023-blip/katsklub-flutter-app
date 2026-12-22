@@ -160,8 +160,13 @@ class _ProfileScreenState extends State<ProfileScreen>
   int _nextOffset = 0;
   bool _hasMore = true;
   bool _isLoadingMore = false;
+  // Bumped on every full (re)load so responses from older requests are ignored.
+  int _postsLoadGeneration = 0;
+  DateTime? _loadMoreRetryAfter;
+  bool _isRefreshingPosts = false;
+  bool _postsLoadFailed = false;
   static const double _kProfileToolbarHeight = 52.0;
-  static const double _kEffectScrollThrottlePx = 3.0;
+  static const Duration _kLoadMoreRetryDelay = Duration(seconds: 5);
 
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<bool> _headerEffectActiveNotifier = ValueNotifier<bool>(true);
@@ -197,6 +202,11 @@ class _ProfileScreenState extends State<ProfileScreen>
   StreamSubscription<ProfileStatsChange>? _profileStatsSubscription;
   StreamSubscription<void>? _postcardThemesResetSubscription;
   int _effectVersion = 0;
+  // Effect whose intro was already shown; scrolling back up resumes on the loop.
+  String? _playedEffectIntroKey;
+
+  String get _effectKey =>
+      'profile_effect_${_profileUser.username}_${_profileUser.profileEffect}_$_effectVersion';
   List<User> _followSuggestions = [];
   final Set<String> _loadingSuggestedUsernames = {};
   List<Post> _reelsSuggestions = [];
@@ -331,6 +341,15 @@ class _ProfileScreenState extends State<ProfileScreen>
           widget.user.postCount > 0 ? widget.user.postCount : null;
       if (userChanged) {
         _hasLoadedInitialContent = false;
+        _postsLoadGeneration++;
+        _profilePosts = [];
+        _isLoadingProfilePosts = true;
+        _isLoadingMore = false;
+        _isRefreshingPosts = false;
+        _postsLoadFailed = false;
+        _nextOffset = 0;
+        _hasMore = true;
+        _loadMoreRetryAfter = null;
         _isTopBarCollapsedNotifier.value = false;
         _effectScrollOffsetNotifier.value = 0.0;
         _suggestionsRequested = false;
@@ -496,6 +515,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (_tabController.index == 1) {
       _maybeLoadReelsSuggestionsIfEmpty();
     }
+    _schedulePostsFill();
   }
 
   void _handleScroll() {
@@ -514,16 +534,16 @@ class _ProfileScreenState extends State<ProfileScreen>
       _headerEffectActiveNotifier.value = isEffectActive;
     }
     if (_hasProfileEffect && isEffectActive) {
-      final clampedOffset = offset.clamp(0.0, 420.0);
-      if (clampedOffset == 0.0 ||
-          clampedOffset == 420.0 ||
-          (_effectScrollOffsetNotifier.value - clampedOffset).abs() >=
-              _kEffectScrollThrottlePx) {
-        _effectScrollOffsetNotifier.value = clampedOffset;
-      }
+      // Track every pixel so the effect stays locked to the header. This only
+      // updates a transform/clip; the effect itself is a cached child.
+      _effectScrollOffsetNotifier.value = offset.clamp(0.0, 420.0);
     }
 
     if (_isLoadingProfilePosts || _isLoadingMore || !_hasMore) {
+      return;
+    }
+    final retryAfter = _loadMoreRetryAfter;
+    if (retryAfter != null && DateTime.now().isBefore(retryAfter)) {
       return;
     }
 
@@ -727,10 +747,12 @@ class _ProfileScreenState extends State<ProfileScreen>
                         },
                         child: RepaintBoundary(
                           child: ProfileEffectWidget(
-                            key: ValueKey(
-                                'profile_effect_${_profileUser.username}_${_profileUser.profileEffect}_$_effectVersion'),
+                            key: ValueKey(_effectKey),
                             effect: _profileUser.profileEffect!,
                             isActive: isEffectActive,
+                            skipIntro: _playedEffectIntroKey == _effectKey,
+                            onIntroStarted: () =>
+                                _playedEffectIntroKey = _effectKey,
                             applyBottomFade: false,
                           ),
                         ),
@@ -825,6 +847,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildPrivateLockedSliver() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 56),
@@ -833,13 +856,15 @@ class _ProfileScreenState extends State<ProfileScreen>
             Container(
               width: 64,
               height: 64,
-              decoration: const BoxDecoration(
-                color: Color(0xFFF3F4F6),
+              decoration: BoxDecoration(
+                color:
+                    isDark ? const Color(0xFF242526) : const Color(0xFFF3F4F6),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.lock_outline_rounded,
-                color: Color(0xFF6B7280),
+                color:
+                    isDark ? const Color(0xFFB0B3B8) : const Color(0xFF6B7280),
                 size: 30,
               ),
             ),
@@ -847,7 +872,8 @@ class _ProfileScreenState extends State<ProfileScreen>
             Text(
               'This account is private',
               style: TextStyle(fontFamily: 'SF Pro Rounded',
-                color: Color(0xFF111827),
+                color:
+                    isDark ? const Color(0xFFE4E6EB) : const Color(0xFF111827),
                 fontWeight: FontWeight.w700,
                 fontSize: 17.sp,
               ),
@@ -859,7 +885,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                   : 'Follow this account to see their posts.',
               textAlign: TextAlign.center,
               style: TextStyle(fontFamily: 'SF Pro Rounded',
-                color: Color(0xFF6B7280),
+                color:
+                    isDark ? const Color(0xFFB0B3B8) : const Color(0xFF6B7280),
                 fontSize: 14.sp,
                 height: 1.4,
               ),
@@ -875,7 +902,10 @@ class _ProfileScreenState extends State<ProfileScreen>
     required String emptyMessage,
   }) {
     if (posts.isEmpty) {
-      return _buildEmptyStateWithSuggestions(emptyMessage);
+      if (_isSearchingMorePosts) return _buildSearchingSliver();
+      return _buildEmptyStateWithSuggestions(
+        _postsLoadFailed ? _kPostsLoadFailedMessage : emptyMessage,
+      );
     }
 
     final itemCount = posts.length + (_isLoadingMore ? 3 : 0);
@@ -945,10 +975,39 @@ class _ProfileScreenState extends State<ProfileScreen>
     return _postCard(post);
   }
 
+  static const String _kPostsLoadFailedMessage =
+      "Couldn't load posts. Pull down to retry.";
+
+  /// Later pages may still contain posts for the selected (empty) tab.
+  bool get _isSearchingMorePosts => _hasMore && !_postsLoadFailed;
+
+  Widget _buildSearchingSliver() {
+    // Also covers a tab that became empty without a load (e.g. after a delete).
+    _schedulePostsFill();
+    return const SliverToBoxAdapter(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: 56),
+        child: Center(
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Color(0xFFFF7A45),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildReelsGridSliver() {
     final reels = _cachedMediaReels;
     if (reels.isEmpty) {
-      return _buildEmptyReelsWithSuggestions();
+      if (_isSearchingMorePosts) return _buildSearchingSliver();
+      return _buildEmptyReelsWithSuggestions(
+        _postsLoadFailed ? _kPostsLoadFailedMessage : 'No reels yet',
+      );
     }
 
     return SliverPadding(
@@ -1098,6 +1157,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Future<void> _loadProfilePosts() async {
+    final generation = ++_postsLoadGeneration;
     final username = _profileUser.username?.trim() ?? '';
     if (username.isEmpty) {
       setState(() {
@@ -1110,12 +1170,13 @@ class _ProfileScreenState extends State<ProfileScreen>
       return;
     }
 
+    _loadMoreRetryAfter = null;
+    _isRefreshingPosts = true;
+
     setState(() {
       _isLoadingProfilePosts =
           !_hasLoadedInitialContent && _profilePosts.isEmpty;
       _isLoadingMore = false;
-      _nextOffset = 0;
-      _hasMore = true;
     });
 
     try {
@@ -1124,37 +1185,70 @@ class _ProfileScreenState extends State<ProfileScreen>
         offset: 0,
         limit: 20,
       );
-      if (!mounted) return;
+      if (!mounted || generation != _postsLoadGeneration) return;
       _mediaSnapCoordinator.clearKeys();
       setState(() {
         _profilePosts = page.posts;
         _profilePostCount =
             page.totalCount > 0 ? page.totalCount : page.posts.length;
         _isLoadingProfilePosts = false;
+        _isRefreshingPosts = false;
+        _postsLoadFailed = false;
         _hasLoadedInitialContent = true;
         _nextOffset = page.offset + page.posts.length;
         _hasMore = page.hasMore;
       });
+      _schedulePostsFill();
       _maybeLoadSuggestionsIfEmpty();
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _postsLoadGeneration) return;
+      // Keep whatever is already on screen when a refresh fails.
       setState(() {
-        _profilePosts = [];
         _isLoadingProfilePosts = false;
+        _isRefreshingPosts = false;
+        _postsLoadFailed = true;
         _hasLoadedInitialContent = true;
       });
       _maybeLoadSuggestionsIfEmpty();
     }
   }
 
+  /// The API pages all of a user's posts together, so the selected tab can be
+  /// empty (or too short to scroll) while matching posts sit on later pages.
+  /// Keeps loading until the tab is filled or there is nothing left.
+  void _schedulePostsFill() {
+    if (_tabController.index == 2) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !widget.isTabActive ||
+          _tabController.index == 2 ||
+          _isLoadingProfilePosts ||
+          _postsLoadFailed ||
+          !_scrollController.hasClients ||
+          (_profileUser.isPrivate &&
+              !isOwnProfile &&
+              !_profileUser.isFollowing)) {
+        return;
+      }
+      if (_scrollController.position.extentAfter < 1200) {
+        _loadMoreProfilePosts();
+      }
+    });
+  }
+
   Future<void> _loadMoreProfilePosts() async {
     final username = _profileUser.username?.trim() ?? '';
-    if (username.isEmpty || _isLoadingMore || !_hasMore) {
+    if (username.isEmpty ||
+        _isLoadingMore ||
+        _isRefreshingPosts ||
+        !_hasMore) {
       return;
     }
 
+    final generation = _postsLoadGeneration;
     setState(() {
       _isLoadingMore = true;
+      _postsLoadFailed = false;
     });
 
     try {
@@ -1164,7 +1258,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         limit: 20,
       );
 
-      if (!mounted) return;
+      if (!mounted || generation != _postsLoadGeneration) return;
 
       setState(() {
         final seenPostIds = <String>{};
@@ -1181,12 +1275,16 @@ class _ProfileScreenState extends State<ProfileScreen>
         _hasMore = page.hasMore;
         _isLoadingMore = false;
       });
+      _schedulePostsFill();
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _postsLoadGeneration) return;
 
+      // Keep _hasMore so scrolling retries, but back off briefly so an offline
+      // device does not fire a request on every scroll tick.
+      _loadMoreRetryAfter = DateTime.now().add(_kLoadMoreRetryDelay);
       setState(() {
         _isLoadingMore = false;
-        _hasMore = false;
+        _postsLoadFailed = true;
       });
     }
   }
@@ -1242,7 +1340,8 @@ class _ProfileScreenState extends State<ProfileScreen>
       return;
     }
 
-    _mediaSnapCoordinator.clearKeys();
+    // Do not clear the snap keys here: they are GlobalKeys, so replacing them
+    // remounts every visible media post (runs on each like).
     bool shouldReload = false;
 
     setState(() {
@@ -2085,25 +2184,30 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
-  Widget _buildEmptyReelsWithSuggestions() {
+  Widget _buildEmptyReelsWithSuggestions(String message) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SliverList(
       delegate: SliverChildListDelegate([
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 40),
           child: Column(
             children: [
-              const Icon(
+              Icon(
                 Icons.video_collection_outlined,
                 size: 48,
-                color: Color(0xFFD1D5DB),
+                color:
+                    isDark ? const Color(0xFF3E4042) : const Color(0xFFD1D5DB),
               ),
               const SizedBox(height: 12),
               Text(
-                'No reels yet',
+                message,
+                textAlign: TextAlign.center,
                 style: TextStyle(fontFamily: 'SF Pro Rounded',
                   fontSize: 16.sp,
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF6B7280),
+                  color: isDark
+                      ? const Color(0xFF9CA3AF)
+                      : const Color(0xFF6B7280),
                 ),
               ),
               if (_reelsSuggestions.isNotEmpty) ...[
@@ -2119,7 +2223,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                         style: TextStyle(fontFamily: 'SF Pro Rounded',
                           fontSize: 14.sp,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF111827),
+                          color: isDark
+                              ? const Color(0xFFE4E6EB)
+                              : const Color(0xFF111827),
                         ),
                       ),
                     ],

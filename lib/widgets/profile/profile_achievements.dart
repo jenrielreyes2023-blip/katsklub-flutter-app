@@ -8,6 +8,8 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:http/http.dart' as http;
 import 'package:visibility_detector/visibility_detector.dart';
+import '../../utils/motion_prefs.dart';
+import '../../utils/svga_movie_cache.dart';
 
 class _ProfileAchievementDefinition {
   const _ProfileAchievementDefinition({
@@ -169,6 +171,42 @@ List<String> resolveProfileAchievements(List<String> keys) {
   return resolved;
 }
 
+/// Tells badge animations when to hold still: while the enclosing scrollable is
+/// moving, or when the OS asks for reduced motion.
+mixin _BadgeMotionGate<T extends StatefulWidget> on State<T> {
+  ValueNotifier<bool>? _scrollingNotifier;
+  bool _reduceMotion = false;
+
+  bool get motionAllowed =>
+      !_reduceMotion && !(_scrollingNotifier?.value ?? false);
+
+  void syncMotion();
+
+  void _onScrollingChanged() {
+    if (mounted) syncMotion();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = shouldReduceMotion(context);
+    final notifier = Scrollable.maybeOf(context)?.position.isScrollingNotifier;
+    if (!identical(notifier, _scrollingNotifier)) {
+      _scrollingNotifier?.removeListener(_onScrollingChanged);
+      _scrollingNotifier = notifier;
+      _scrollingNotifier?.addListener(_onScrollingChanged);
+    }
+    syncMotion();
+  }
+
+  @override
+  void dispose() {
+    _scrollingNotifier?.removeListener(_onScrollingChanged);
+    _scrollingNotifier = null;
+    super.dispose();
+  }
+}
+
 class ProfileAchievementPillGroup extends StatefulWidget {
   const ProfileAchievementPillGroup({super.key, required this.achievementKeys});
 
@@ -181,7 +219,7 @@ class ProfileAchievementPillGroup extends StatefulWidget {
 
 class _ProfileAchievementPillGroupState
     extends State<ProfileAchievementPillGroup>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, _BadgeMotionGate {
   late final AnimationController _controller;
   late final Animation<double> _sparkAnimation;
   bool _isVisible = true;
@@ -203,13 +241,17 @@ class _ProfileAchievementPillGroupState
     return false;
   }
 
-  void _syncController() {
+  @override
+  void syncMotion() {
     if (!mounted) return;
-    final shouldRun = _isVisible && _shouldAnimate;
+    final shouldRun = _isVisible && motionAllowed && _shouldAnimate;
     if (shouldRun && !_controller.isAnimating) {
       _controller.repeat();
     } else if (!shouldRun && _controller.isAnimating) {
       _controller.stop();
+    }
+    if (_reduceMotion && _controller.value != 0) {
+      _controller.value = 0;
     }
   }
 
@@ -224,14 +266,13 @@ class _ProfileAchievementPillGroupState
       parent: _controller,
       curve: const Interval(0.67, 1.0),
     );
-    _syncController();
   }
 
   @override
   void didUpdateWidget(covariant ProfileAchievementPillGroup oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.achievementKeys != widget.achievementKeys) {
-      _syncController();
+      syncMotion();
     }
   }
 
@@ -255,7 +296,7 @@ class _ProfileAchievementPillGroupState
       onVisibilityChanged: (info) {
         if (!mounted) return;
         _isVisible = info.visibleFraction > 0;
-        _syncController();
+        syncMotion();
       },
       child: Wrap(
         spacing: 4,
@@ -479,11 +520,26 @@ class _SvgaAchievementPill extends StatefulWidget {
 }
 
 class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, _BadgeMotionGate {
   SVGAAnimationController? _controller;
   final Key _visibilityKey = UniqueKey();
   bool _isVisible = true;
   int _loadGeneration = 0;
+  String? _acquiredKey;
+
+  @override
+  void syncMotion() {
+    final controller = _controller;
+    if (controller == null || controller.videoItem == null) return;
+    if (_isVisible && motionAllowed) {
+      if (!controller.isAnimating) controller.repeat();
+    } else if (controller.isAnimating) {
+      controller.stop(canceled: false);
+    }
+    if (_reduceMotion && controller.value != 0) {
+      controller.value = 0;
+    }
+  }
 
   @override
   void initState() {
@@ -499,15 +555,51 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
       _controller?.stop();
       _controller?.videoItem = null;
       _load();
+      syncMotion();
     }
+  }
+
+  void _releaseMovie() {
+    final key = _acquiredKey;
+    if (key == null) return;
+    _acquiredKey = null;
+    SvgaMovieCache.release(key);
   }
 
   Future<void> _load() async {
     final gen = ++_loadGeneration;
+    final fileName = widget.svgaPath.split('/').last;
+    final cdnUrl = 'https://media.katsklub.co.uk/badges/$fileName?v=4';
+
+    // Hold a reference before loading so the cache cannot evict (and dispose)
+    // the movie between decoding it and attaching it here.
+    _releaseMovie();
+    SvgaMovieCache.acquire(cdnUrl);
+    _acquiredKey = cdnUrl;
+
+    final cached = SvgaMovieCache.get(cdnUrl);
+    if (cached != null) {
+      _controller?.videoItem = cached;
+      return;
+    }
+
+    final movie = await (SvgaMovieCache.inFlight[cdnUrl] ??=
+        _fetchMovie(cdnUrl, widget.svgaPath).whenComplete(() {
+      SvgaMovieCache.inFlight.remove(cdnUrl);
+    }));
+    if (movie == null || !mounted || gen != _loadGeneration) return;
+    setState(() {
+      _controller?.videoItem = movie;
+      syncMotion();
+    });
+  }
+
+  static Future<MovieEntity?> _fetchMovie(
+    String cdnUrl,
+    String assetPath,
+  ) async {
     try {
       Uint8List? bytes;
-      final fileName = widget.svgaPath.split('/').last;
-      final cdnUrl = 'https://media.katsklub.co.uk/badges/$fileName?v=4';
       try {
         final file = await DefaultCacheManager().getSingleFile(cdnUrl);
         bytes = await file.readAsBytes();
@@ -521,28 +613,19 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
       }
       if (bytes == null || bytes.isEmpty) {
         try {
-          final byteData = await rootBundle.load(widget.svgaPath);
+          final byteData = await rootBundle.load(assetPath);
           bytes = byteData.buffer
               .asUint8List(byteData.offsetInBytes, byteData.lengthInBytes);
         } catch (_) {}
       }
+      if (bytes == null || bytes.isEmpty) return null;
 
-      if (bytes == null || bytes.isEmpty || !mounted || gen != _loadGeneration) {
-        return;
-      }
-      final videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
-      if (!mounted || gen != _loadGeneration) {
-        videoItem.dispose();
-        return;
-      }
-      setState(() {
-        _controller?.videoItem = videoItem;
-        if (_isVisible) {
-          _controller?.repeat();
-        }
-      });
+      final movie = await SVGAParser.shared.decodeFromBuffer(bytes);
+      SvgaMovieCache.put(cdnUrl, movie);
+      return movie;
     } catch (e) {
       debugPrint('Error loading SVGA badge: $e');
+      return null;
     }
   }
 
@@ -550,6 +633,8 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
   void dispose() {
     _loadGeneration++;
     _controller?.dispose();
+    _controller = null;
+    _releaseMovie();
     super.dispose();
   }
 
@@ -567,11 +652,7 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
         final visible = info.visibleFraction > 0;
         if (_isVisible == visible) return;
         _isVisible = visible;
-        if (!visible) {
-          _controller?.stop();
-        } else if (_controller?.videoItem != null) {
-          _controller?.repeat();
-        }
+        syncMotion();
       },
       child: SizedBox(
         height: badgeHeight,

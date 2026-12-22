@@ -3357,6 +3357,11 @@ class FeedService {
     final data = await _authenticatedGet(
       '/api/users/$encodedUsername/posts?offset=$cleanOffset&limit=$cleanLimit',
     );
+    // _authenticatedGet returns an empty map on network/HTTP errors. Surface
+    // that as a failure so callers never mistake it for "this user has no posts".
+    if ((data['posts'] ?? data['reels']) is! List) {
+      throw StateError('Failed to load user posts.');
+    }
     final posts = _readPosts(data);
 
     return FeedPageResult(
