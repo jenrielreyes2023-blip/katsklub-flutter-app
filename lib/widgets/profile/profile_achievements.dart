@@ -133,6 +133,16 @@ const Map<String, _ProfileAchievementDefinition>
     title: 'Samurai Master',
     theme: _ProfileAchievementTheme.samuraiBadge,
   ),
+  'striker': _ProfileAchievementDefinition(
+    key: 'striker',
+    title: 'Striker',
+    theme: _ProfileAchievementTheme.strikerBadge,
+  ),
+  'badge_striker': _ProfileAchievementDefinition(
+    key: 'badge_striker',
+    title: 'Striker',
+    theme: _ProfileAchievementTheme.strikerBadge,
+  ),
 };
 
 List<String> resolveProfileAchievements(List<String> keys) {
@@ -1185,6 +1195,21 @@ enum _ProfileAchievementTheme {
       iconWidth: 0,
       iconHeight: 0,
       assetPillPath: 'https://media.katsklub.co.uk/badges/samurai.webp',
+    ),
+  ),
+  strikerBadge(
+    _AchievementThemeStyle(
+      pillColors: [Colors.transparent],
+      badgeGradient: [Colors.transparent],
+      badgeBorderColor: Colors.transparent,
+      badgeInnerRingColor: Colors.transparent,
+      badgeIconColor: Colors.transparent,
+      badgeShape: _AchievementBadgeShape.coin,
+      iconSvg: '',
+      iconWidth: 0,
+      iconHeight: 0,
+      assetPillPath:
+          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker.webp',
     ),
   );
 
