@@ -2154,6 +2154,8 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
 
     final isOwnProfile = this.isOwnProfile;
+    final isLocked =
+        _profileUser.isPrivate && !isOwnProfile && !_profileUser.isFollowing;
 
     if (!mounted) return;
 
@@ -2164,6 +2166,7 @@ class _ProfileScreenState extends State<ProfileScreen>
           isOwnProfile: isOwnProfile,
           showListFollowers: _profileUser.profileShowFollowers,
           showListFollowing: _profileUser.profileShowFollowing,
+          isLocked: isLocked,
           currentUser: currentUser,
           initialTabIndex: isFollowersList ? 0 : 1,
           onOpenUserProfile: widget.onOpenUserProfile,

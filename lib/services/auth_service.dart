@@ -810,14 +810,23 @@ class AuthService {
       }
     }
 
-    final verifiedUser = await _fetchMe(token: savedToken);
+    final check = await _checkSession(
+      token: savedToken,
+      timeout: const Duration(seconds: 8),
+    );
+    final verifiedUser = check.user;
     if (verifiedUser != null) {
       await _saveUser(verifiedUser);
       return verifiedUser;
     }
 
-    await logout();
-    return null;
+    if (check.rejected) {
+      await logout();
+      return null;
+    }
+
+    // Offline or server trouble: stay logged in with what is saved.
+    return getSavedUser();
   }
 
   Future<User?> getSavedUser() async {
@@ -1009,26 +1018,31 @@ class AuthService {
     return null;
   }
 
-  Future<User?> _fetchMe({
+  Future<User?> _fetchMe({required String token}) async =>
+      (await _checkSession(token: token)).user;
+
+  /// `rejected` is only true when the server itself says the login is no
+  /// longer valid, never for connection or server problems.
+  Future<({User? user, bool rejected})> _checkSession({
     required String token,
-    String? cookie,
+    Duration? timeout,
   }) async {
     try {
-      final response = await _client.get(
+      final request = _client.get(
         ApiConfig.uri(ApiConfig.mePath),
-        headers: _buildAuthHeaders(
-          token: token,
-          cookie: cookie,
-        ),
+        headers: _buildAuthHeaders(token: token),
       );
+      final response =
+          await (timeout == null ? request : request.timeout(timeout));
 
-      if (response.statusCode != 200) {
-        return null;
-      }
-
-      return _readUser(_decodeJsonObject(response.body));
+      return (
+        user: response.statusCode == 200
+            ? _readUser(_decodeJsonObject(response.body))
+            : null,
+        rejected: response.statusCode == 401,
+      );
     } catch (_) {
-      return null;
+      return (user: null, rejected: false);
     }
   }
 

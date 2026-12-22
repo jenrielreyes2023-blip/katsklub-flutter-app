@@ -14,6 +14,7 @@ class UserRelationsScreen extends StatelessWidget {
     required this.showListFollowing,
     required this.currentUser,
     required this.initialTabIndex,
+    this.isLocked = false,
     this.onOpenUserProfile,
     super.key,
   });
@@ -23,6 +24,8 @@ class UserRelationsScreen extends StatelessWidget {
   final bool showListFollowers;
   final bool showListFollowing;
   final User currentUser;
+  /// Private account that the viewer does not follow.
+  final bool isLocked;
   final int initialTabIndex; // 0 for Followers, 1 for Following, 2 for Suggestions
   final ValueChanged<String>? onOpenUserProfile;
 
@@ -104,7 +107,8 @@ class UserRelationsScreen extends StatelessWidget {
                 username: username,
                 isFollowersList: true,
                 isOwnProfile: isOwnProfile,
-                showList: showListFollowers,
+                showList: showListFollowers && !isLocked,
+                isLocked: isLocked,
                 currentUser: currentUser,
                 onOpenUserProfile: onOpenUserProfile,
               ),
@@ -112,7 +116,8 @@ class UserRelationsScreen extends StatelessWidget {
                 username: username,
                 isFollowersList: false,
                 isOwnProfile: isOwnProfile,
-                showList: showListFollowing,
+                showList: showListFollowing && !isLocked,
+                isLocked: isLocked,
                 currentUser: currentUser,
                 onOpenUserProfile: onOpenUserProfile,
               ),
@@ -134,6 +139,7 @@ class _RelationsTab extends StatefulWidget {
     required this.isFollowersList,
     required this.isOwnProfile,
     required this.showList,
+    required this.isLocked,
     required this.currentUser,
     this.onOpenUserProfile,
   });
@@ -142,6 +148,7 @@ class _RelationsTab extends StatefulWidget {
   final bool isFollowersList;
   final bool isOwnProfile;
   final bool showList;
+  final bool isLocked;
   final User currentUser;
   final ValueChanged<String>? onOpenUserProfile;
 
@@ -360,7 +367,9 @@ class _RelationsTabState extends State<_RelationsTab> with AutomaticKeepAliveCli
           ),
           const SizedBox(height: 8),
           Text(
-            'This user has chosen to hide their $listName. Only they can view it.',
+            widget.isLocked
+                ? 'This account is private. Follow them to see their $listName.'
+                : 'This user has chosen to hide their $listName. Only they can view it.',
             textAlign: TextAlign.center,
             style: TextStyle(fontFamily: 'SF Pro Rounded',
               color: descColor,
