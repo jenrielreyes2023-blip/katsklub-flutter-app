@@ -295,6 +295,7 @@ class _ProfileAchievementPill extends StatelessWidget {
       return _AssetAchievementPill(
         assetPath: style.assetPillPath!,
         height: pillHeight,
+        aspectRatio: style.assetAspectRatio,
       );
     }
     if (theme == _ProfileAchievementTheme.googleWorkspace) {
@@ -418,14 +419,16 @@ class _AssetAchievementPill extends StatelessWidget {
   const _AssetAchievementPill({
     required this.assetPath,
     this.height = 23.0,
+    this.aspectRatio = 500.0 / 133.0,
   });
 
   final String assetPath;
   final double height;
+  final double aspectRatio;
 
   @override
   Widget build(BuildContext context) {
-    final width = height * (500.0 / 133.0);
+    final width = height * aspectRatio;
     if (assetPath.startsWith('http://') || assetPath.startsWith('https://')) {
       return CachedNetworkImage(
         imageUrl: assetPath,
@@ -1210,6 +1213,8 @@ enum _ProfileAchievementTheme {
       iconHeight: 0,
       assetPillPath:
           'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker.webp',
+      pillHeight: 32,
+      assetAspectRatio: 228.0 / 110.0,
     ),
   );
 
@@ -1251,6 +1256,7 @@ class _AchievementThemeStyle {
     this.fontFamily,
     this.fontSize,
     this.pillHeight,
+    this.assetAspectRatio = 500.0 / 133.0,
   });
 
   final List<Color> pillColors;
@@ -1273,6 +1279,7 @@ class _AchievementThemeStyle {
   final String? fontFamily;
   final double? fontSize;
   final double? pillHeight;
+  final double assetAspectRatio;
 }
 
 class _AchievementBadge extends StatelessWidget {
