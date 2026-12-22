@@ -1213,9 +1213,9 @@ enum _ProfileAchievementTheme {
       iconWidth: 0,
       iconHeight: 0,
       assetPillPath:
-          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker.webp',
+          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker-v35.webp',
       pillHeight: 40,
-      assetAspectRatio: 228.0 / 110.0,
+      assetAspectRatio: 400.0 / 160.0,
     ),
   );
 
