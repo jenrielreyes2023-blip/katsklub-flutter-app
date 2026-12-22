@@ -1169,13 +1169,13 @@ class _PostCardState extends State<PostCard> {
     final base = KatsText.postBody(context);
     if (text.length <= 60) {
       return base.copyWith(
-        fontSize: 23.sp,
+        fontSize: 18.sp,
         height: 1.3,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w500,
       );
     }
     if (text.length <= 150) {
-      return base.copyWith(fontSize: 18.5.sp, height: 1.35);
+      return base.copyWith(fontSize: 15.5.sp, height: 1.35);
     }
     return null;
   }
@@ -1536,9 +1536,14 @@ class _PostCardState extends State<PostCard> {
               height: 36.h,
               child: IgnorePointer(
                 child: RepaintBoundary(
-                  child: ScrollAwareAnimatedBanner(
-                    imageUrl: animatedPostcardUrl,
-                    memCacheHeight: (36.h * 2).round().clamp(60, 120),
+                  // All nameplates share this ratio. Reserving the slot keeps
+                  // the first decoded frame from relayouting the feed list.
+                  child: AspectRatio(
+                    aspectRatio: 448 / 84,
+                    child: ScrollAwareAnimatedBanner(
+                      imageUrl: animatedPostcardUrl,
+                      memCacheHeight: (36.h * 2).round().clamp(60, 120),
+                    ),
                   ),
                 ),
               ),

@@ -12,6 +12,7 @@ import 'package:flutter_svga/flutter_svga.dart';
 import '../config/api_config.dart';
 import '../utils/motion_prefs.dart';
 import '../utils/svga_movie_cache.dart';
+import 'scroll_aware_animated_banner.dart';
 
 final ValueNotifier<String> equippedAdminFrameNotifier = ValueNotifier<String>('none');
 
@@ -147,32 +148,46 @@ class UserAvatarWithFrame extends StatelessWidget {
           lowerUrl.contains('animated');
       final cachePx = (innerRadius * 3.0).round().clamp(48, 250);
       final animCachePx = cachePx.clamp(48, 160);
+      Widget initialsFallback() => Center(
+            child: Text(
+              initials,
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF111827),
+                fontSize: math.max(1.0, (innerRadius * 0.7).sp),
+              ),
+            ),
+          );
       avatarChild = CircleAvatar(
         radius: innerRadius,
         backgroundColor: const Color(0xFFE5E7EB),
         child: ClipOval(
-          child: Image(
-            image: ResizeImage.resizeIfNeeded(
-              isAnim ? animCachePx : cachePx,
-              isAnim ? animCachePx : cachePx,
-              CachedNetworkImageProvider(ApiConfig.assetUrl(cleanUrl)),
-            ),
-            width: innerRadius * 2,
-            height: innerRadius * 2,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            filterQuality: FilterQuality.low,
-            errorBuilder: (context, error, stackTrace) => Center(
-              child: Text(
-                initials,
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF111827),
-                  fontSize: math.max(1.0, (innerRadius * 0.7).sp),
+          child: isAnim
+              ? SizedBox.square(
+                  dimension: innerRadius * 2,
+                  child: ScrollAwareAnimatedBanner(
+                    imageUrl: ApiConfig.assetUrl(cleanUrl),
+                    memCacheWidth: animCachePx,
+                    memCacheHeight: animCachePx,
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
+                    errorBuilder: (_) => initialsFallback(),
+                  ),
+                )
+              : Image(
+                  image: ResizeImage.resizeIfNeeded(
+                    cachePx,
+                    cachePx,
+                    CachedNetworkImageProvider(ApiConfig.assetUrl(cleanUrl)),
+                  ),
+                  width: innerRadius * 2,
+                  height: innerRadius * 2,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  filterQuality: FilterQuality.low,
+                  errorBuilder: (context, error, stackTrace) =>
+                      initialsFallback(),
                 ),
-              ),
-            ),
-          ),
         ),
       );
     }
@@ -335,15 +350,20 @@ class UserAvatarWithFrame extends StatelessWidget {
                               framePath: effectiveFrame,
                               frameSize: frameSize,
                             )
-                          : isRemote
+                          : isRemote && isAnimatedImageFrame
+                              ? ScrollAwareAnimatedBanner(
+                                  imageUrl: effectiveFrame,
+                                  memCacheWidth:
+                                      (frameSize * 2.0).round().clamp(80, 180),
+                                  memCacheHeight:
+                                      (frameSize * 2.0).round().clamp(80, 180),
+                                  alignment: Alignment.center,
+                                )
+                              : isRemote
                               ? Image(
                                   image: ResizeImage.resizeIfNeeded(
-                                    isAnimatedImageFrame
-                                        ? (frameSize * 2.0).round().clamp(80, 180)
-                                        : (frameSize * 2.5).round().clamp(100, 320),
-                                    isAnimatedImageFrame
-                                        ? (frameSize * 2.0).round().clamp(80, 180)
-                                        : (frameSize * 2.5).round().clamp(100, 320),
+                                    (frameSize * 2.5).round().clamp(100, 320),
+                                    (frameSize * 2.5).round().clamp(100, 320),
                                     CachedNetworkImageProvider(effectiveFrame),
                                   ),
                                   width: frameSize,

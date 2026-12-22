@@ -12,6 +12,7 @@ import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import '../utils/motion_prefs.dart';
+import '../utils/shimmer_clock.dart';
 import '../widgets/comments_modal.dart';
 import '../widgets/kats_top_bar.dart';
 import '../widgets/loading_skeletons.dart';
@@ -1219,6 +1220,11 @@ class _HomeScreenState extends State<HomeScreen>
     ScrollNotification notification,
     List<Post> posts,
   ) {
+    if (notification is ScrollStartNotification) {
+      SharedShimmerClock.pauseForScroll();
+    } else if (notification is ScrollEndNotification) {
+      SharedShimmerClock.resumeAfterScroll();
+    }
     _mediaSnapCoordinator.handleNotification(
       notification,
       posts: posts,

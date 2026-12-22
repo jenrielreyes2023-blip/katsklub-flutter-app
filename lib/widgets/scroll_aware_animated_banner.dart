@@ -18,7 +18,9 @@ import '../utils/motion_prefs.dart';
 class ScrollAwareAnimatedBanner extends StatefulWidget {
   const ScrollAwareAnimatedBanner({
     required this.imageUrl,
+    this.memCacheWidth,
     this.memCacheHeight,
+    this.errorBuilder,
     this.fit = BoxFit.contain,
     this.alignment = Alignment.topRight,
     this.filterQuality = FilterQuality.low,
@@ -26,7 +28,9 @@ class ScrollAwareAnimatedBanner extends StatefulWidget {
   });
 
   final String imageUrl;
+  final int? memCacheWidth;
   final int? memCacheHeight;
+  final WidgetBuilder? errorBuilder;
   final BoxFit fit;
   final Alignment alignment;
   final FilterQuality filterQuality;
@@ -48,6 +52,7 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
   ImageInfo? _imageInfo;
   bool _listening = false;
   bool _firstFrameOnly = false;
+  bool _failed = false;
 
   ValueNotifier<bool>? _scrollingNotifier;
   bool _isScrolling = false;
@@ -76,11 +81,13 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
   void didUpdateWidget(covariant ScrollAwareAnimatedBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageUrl != widget.imageUrl ||
+        oldWidget.memCacheWidth != widget.memCacheWidth ||
         oldWidget.memCacheHeight != widget.memCacheHeight) {
       _detach();
       _imageStream = null;
       _imageInfo?.dispose();
       _imageInfo = null;
+      _failed = false;
       _syncAttachment();
     }
   }
@@ -115,9 +122,10 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
         // Freeze on the current frame: detach immediately, keep the image alive.
         _firstFrameOnly = false;
         _detach();
-      } else if (Scrollable.recommendDeferredLoadingForContext(context)) {
-        // No frame yet and the scroll view wants deferred loading: do not
-        // resolve or attach until scrolling stops.
+      } else if (Scrollable.recommendDeferredLoadingForContext(context) &&
+          !_isInMemoryCache()) {
+        // Not in memory yet and the scroll view wants deferred loading: do
+        // not resolve or attach until scrolling stops.
         _firstFrameOnly = false;
         _detach();
       } else {
@@ -152,8 +160,10 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
   void _attach() {
     if (_listening || !mounted) return;
     _resolveStream();
-    _imageStream!.addListener(_listener);
+    // Set before addListener: a cached image calls _onImage synchronously, and
+    // its first-frame-only _detach() must see the listener as attached.
     _listening = true;
+    _imageStream!.addListener(_listener);
   }
 
   void _detach() {
@@ -162,13 +172,26 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
     _listening = false;
   }
 
+  ImageProvider<Object> get _provider => ResizeImage.resizeIfNeeded(
+        widget.memCacheWidth,
+        widget.memCacheHeight,
+        CachedNetworkImageProvider(widget.imageUrl),
+      );
+
+  /// Whether the image can be shown without a download, so fast flings do not
+  /// have to leave a gap. The key future completes synchronously here.
+  bool _isInMemoryCache() {
+    var cached = false;
+    _provider
+        .obtainKey(createLocalImageConfiguration(context))
+        .then<void>((key) {
+      cached = PaintingBinding.instance.imageCache.containsKey(key);
+    });
+    return cached;
+  }
+
   void _resolveStream() {
-    final provider = ResizeImage.resizeIfNeeded(
-      null,
-      widget.memCacheHeight,
-      CachedNetworkImageProvider(widget.imageUrl),
-    );
-    _imageStream = provider.resolve(createLocalImageConfiguration(context));
+    _imageStream = _provider.resolve(createLocalImageConfiguration(context));
   }
 
   void _onImage(ImageInfo info, bool synchronousCall) {
@@ -178,18 +201,23 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
     }
     _imageInfo?.dispose();
     _imageInfo = info;
+    _failed = false;
     if (_firstFrameOnly) {
       _detach();
     }
     setState(() {});
   }
 
-  void _onError(Object error, StackTrace? stack) {}
+  void _onError(Object error, StackTrace? stack) {
+    if (!mounted || widget.errorBuilder == null || _imageInfo != null) return;
+    setState(() => _failed = true);
+  }
 
   @override
   Widget build(BuildContext context) {
     final info = _imageInfo;
     if (info == null) {
+      if (_failed) return widget.errorBuilder!(context);
       return const SizedBox.shrink();
     }
     return RawImage(
