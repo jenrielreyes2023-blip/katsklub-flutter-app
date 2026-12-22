@@ -37,6 +37,8 @@ const List<_AdminAchievementOption> _achievementOptions = [
   _AdminAchievementOption(key: 'badge_nemesis', label: 'Nemesis Aura (SVGA Badge)'),
   _AdminAchievementOption(key: 'soulful', label: 'Soulful (Animated Badge)'),
   _AdminAchievementOption(key: 'samurai', label: 'Samurai Master (Animated Badge)'),
+  _AdminAchievementOption(key: 'striker', label: 'Striker (Animated Badge)'),
+  _AdminAchievementOption(key: 'content', label: 'Content (Animated Badge)'),
 ];
 
 final Map<String, _AdminAchievementOption> _achievementOptionsByKey = {

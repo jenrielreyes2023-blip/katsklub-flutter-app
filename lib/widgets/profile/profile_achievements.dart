@@ -143,6 +143,16 @@ const Map<String, _ProfileAchievementDefinition>
     title: 'Striker',
     theme: _ProfileAchievementTheme.strikerBadge,
   ),
+  'content': _ProfileAchievementDefinition(
+    key: 'content',
+    title: 'Content',
+    theme: _ProfileAchievementTheme.contentBadge,
+  ),
+  'badge_content': _ProfileAchievementDefinition(
+    key: 'badge_content',
+    title: 'Content',
+    theme: _ProfileAchievementTheme.contentBadge,
+  ),
 };
 
 List<String> resolveProfileAchievements(List<String> keys) {
@@ -1214,6 +1224,23 @@ enum _ProfileAchievementTheme {
       iconHeight: 0,
       assetPillPath:
           'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker-v35.webp',
+      pillHeight: 40,
+      assetAspectRatio: 400.0 / 160.0,
+    ),
+  ),
+  contentBadge(
+    _AchievementThemeStyle(
+      pillColors: [Colors.transparent],
+      badgeGradient: [Colors.transparent],
+      badgeBorderColor: Colors.transparent,
+      badgeInnerRingColor: Colors.transparent,
+      badgeIconColor: Colors.transparent,
+      badgeShape: _AchievementBadgeShape.coin,
+      iconSvg: '',
+      iconWidth: 0,
+      iconHeight: 0,
+      assetPillPath:
+          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/content-v10.webp',
       pillHeight: 40,
       assetAspectRatio: 400.0 / 160.0,
     ),
