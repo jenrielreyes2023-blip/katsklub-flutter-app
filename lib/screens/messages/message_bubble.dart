@@ -444,12 +444,12 @@ class MessageBubble extends StatelessWidget {
       decoratedBubble = Stack(
         clipBehavior: Clip.none,
         children: [
-          bubble,
+          RepaintBoundary(child: bubble),
           if (sentByMe) ...[
             Positioned(
               top: -14,
               right: -12,
-              child: IgnorePointer(
+              child: RepaintBoundary(child: IgnorePointer(
                 child: Image.asset(
                   isBoba
                       ? 'assets/chatbubble/boba_top_right.png'
@@ -460,12 +460,12 @@ class MessageBubble extends StatelessWidget {
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.low,
                 ),
-              ),
+              )),
             ),
             Positioned(
               bottom: -10,
               left: -10,
-              child: IgnorePointer(
+              child: RepaintBoundary(child: IgnorePointer(
                 child: Image.asset(
                   isBoba
                       ? 'assets/chatbubble/boba_bottom_left.png'
@@ -476,13 +476,13 @@ class MessageBubble extends StatelessWidget {
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.low,
                 ),
-              ),
+              )),
             ),
           ] else ...[
             Positioned(
               top: -14,
               left: -12,
-              child: IgnorePointer(
+              child: RepaintBoundary(child: IgnorePointer(
                 child: Image.asset(
                   isBoba
                       ? 'assets/chatbubble/boba_top_left.png'
@@ -493,12 +493,12 @@ class MessageBubble extends StatelessWidget {
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.low,
                 ),
-              ),
+              )),
             ),
             Positioned(
               bottom: -10,
               right: -10,
-              child: IgnorePointer(
+              child: RepaintBoundary(child: IgnorePointer(
                 child: Image.asset(
                   isBoba
                       ? 'assets/chatbubble/boba_bottom_right.png'
@@ -509,7 +509,7 @@ class MessageBubble extends StatelessWidget {
                   gaplessPlayback: true,
                   filterQuality: FilterQuality.low,
                 ),
-              ),
+              )),
             ),
           ],
         ],
