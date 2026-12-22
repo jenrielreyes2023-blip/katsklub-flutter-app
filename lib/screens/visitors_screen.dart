@@ -77,7 +77,13 @@ class _VisitorsScreenState extends State<VisitorsScreen> {
       if (wasFollowing) {
         await _feedService.unfollowUser(cleanUsername);
       } else {
-        await _feedService.followUser(cleanUsername);
+        final updated = await _feedService.followUser(cleanUsername);
+        if (mounted && updated != null && updated.isRequested) {
+          setState(() => _followedUsernames.remove(cleanUsername));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Follow request sent.')),
+          );
+        }
       }
     } catch (_) {
       if (mounted) {

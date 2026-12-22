@@ -89,14 +89,20 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
     });
 
     try {
-      await _feedService.followUser(username);
+      final updated = await _feedService.followUser(username);
       if (!mounted) {
         return;
       }
+      final requested = updated?.isRequested ?? false;
       setState(() {
         _isFollowPending = false;
-        _isFollowingAuthor = true;
+        _isFollowingAuthor = !requested;
       });
+      if (requested) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Follow request sent.')),
+        );
+      }
     } catch (_) {
       if (!mounted) {
         return;

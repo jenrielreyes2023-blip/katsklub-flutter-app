@@ -182,7 +182,9 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Followed ${_resolveFullName()}'),
+          content: Text(updated?.isRequested == true
+              ? 'Follow request sent'
+              : 'Followed ${_resolveFullName()}'),
           duration: const Duration(seconds: 1),
           behavior: SnackBarBehavior.floating,
         ),

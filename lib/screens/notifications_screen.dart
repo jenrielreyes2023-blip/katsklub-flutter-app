@@ -837,7 +837,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (wasFollowing) {
         await _feedService.unfollowUser(username);
       } else {
-        await _feedService.followUser(username);
+        final updated = await _feedService.followUser(username);
+        if (mounted && updated != null && updated.isRequested) {
+          setState(() => _followingUsernames.remove(username));
+          _showMessage('Follow request sent.');
+        }
       }
     } catch (_) {
       if (!mounted) {

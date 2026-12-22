@@ -755,6 +755,11 @@ class _ReelPageState extends State<_ReelPage> {
         _reel = updatedReel;
       });
       widget.onReelUpdated(updatedReel);
+      if (updatedUser?.isRequested == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Follow request sent.')),
+        );
+      }
     } catch (_) {
       if (!mounted) return;
 

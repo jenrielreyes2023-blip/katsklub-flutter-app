@@ -2651,9 +2651,15 @@ class FeedService {
     final user = data['user'];
     if (data['ok'] == true && user is Map<String, dynamic>) {
       final updatedUser = User.fromJson(user);
-      _followingCache.add(cleanUsername.toLowerCase());
+      // A private account only gets a request; it is not a follow yet.
+      if (updatedUser.isFollowing) {
+        _followingCache.add(cleanUsername.toLowerCase());
+      }
       followingCacheVersionNotifier.value++;
-      await _applyFollowStateUpdate(updatedUser);
+      await _applyFollowStateUpdate(
+        updatedUser,
+        followingDelta: updatedUser.isFollowing ? 1 : 0,
+      );
       return updatedUser;
     }
 
@@ -2672,7 +2678,11 @@ class FeedService {
       final updatedUser = User.fromJson(user);
       _followingCache.remove(cleanUsername.toLowerCase());
       followingCacheVersionNotifier.value++;
-      await _applyFollowStateUpdate(updatedUser);
+      await _applyFollowStateUpdate(
+        updatedUser,
+        // Cancelling a request does not change how many people I follow.
+        followingDelta: data['wasFollowing'] == false ? 0 : -1,
+      );
       return updatedUser;
     }
 
@@ -2861,7 +2871,10 @@ class FeedService {
     );
   }
 
-  Future<void> _applyFollowStateUpdate(User targetUser) async {
+  Future<void> _applyFollowStateUpdate(
+    User targetUser, {
+    required int followingDelta,
+  }) async {
     final targetUsername = targetUser.username?.trim().toLowerCase() ?? '';
     if (targetUsername.isEmpty) {
       return;
@@ -2883,9 +2896,11 @@ class FeedService {
       return;
     }
 
-    final delta = targetUser.isFollowing ? 1 : -1;
+    if (followingDelta == 0) {
+      return;
+    }
     final nextFollowingCount =
-        (currentUser.followingCount + delta).clamp(0, 1 << 31);
+        (currentUser.followingCount + followingDelta).clamp(0, 1 << 31);
     final updatedCurrentUser = currentUser.copyWith(
       followingCount: nextFollowingCount,
     );

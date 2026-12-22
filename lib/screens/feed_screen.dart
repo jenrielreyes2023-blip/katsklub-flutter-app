@@ -1045,11 +1045,18 @@ class _FeedScreenState extends State<FeedScreen>
       setState(() {
         _followPendingUsernames = Set<String>.from(_followPendingUsernames)
           ..remove(username);
-        _followedUsernames = {
-          ..._followedUsernames,
-          _normalizeUsername(updatedUser?.username ?? username),
-        };
+        if (updatedUser?.isRequested != true) {
+          _followedUsernames = {
+            ..._followedUsernames,
+            _normalizeUsername(updatedUser?.username ?? username),
+          };
+        }
       });
+      if (updatedUser?.isRequested == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Follow request sent.')),
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -1121,16 +1128,19 @@ class _FeedScreenState extends State<FeedScreen>
       setState(() {
         _followPendingUsernames = Set<String>.from(_followPendingUsernames)
           ..remove(username);
-        _followedUsernames = {
-          ..._followedUsernames,
-          resolvedUsername,
-        };
+        if (updatedUser?.isRequested != true) {
+          _followedUsernames = {
+            ..._followedUsernames,
+            resolvedUsername,
+          };
+        }
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text(
-                'You followed @${updatedUser?.username ?? post.authorUsername}.')),
+            content: Text(updatedUser?.isRequested == true
+                ? 'Follow request sent.'
+                : 'You followed @${updatedUser?.username ?? post.authorUsername}.')),
       );
     } catch (_) {
       if (!mounted) {
