@@ -24,7 +24,6 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
   late final ValueNotifier<({Offset? pos, bool dragging})> _dragNotifier =
       ValueNotifier((pos: _savedPos, dragging: false));
   bool _hasDragged = false;
-  bool _isOpening = false;
   bool _wasMinimized = false;
 
   static const String _powerOffSvg =
@@ -107,50 +106,11 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
   }
 
   void _maximizeAndOpenRoom() {
-    if (_isOpening) return;
-    final controller = VoiceRoomController();
-    controller.maximize();
-    if (VoiceRoomScreen.isScreenOpen) {
-      return;
-    }
-    _isOpening = true;
+    VoiceRoomController().maximize();
+    final navigator = UpdateChecker.navigatorKey.currentState;
+    if (navigator == null) return;
     HapticFeedback.lightImpact();
-
-    final nav = UpdateChecker.navigatorKey.currentState;
-
-    if (nav != null) {
-      nav.push(
-        PageRouteBuilder<void>(
-          opaque: true,
-          transitionDuration: const Duration(milliseconds: 250),
-          pageBuilder: (_, animation, __) => FadeTransition(
-            opacity: animation,
-            child: const VoiceRoomScreen(),
-          ),
-        ),
-      ).then((_) {
-        _isOpening = false;
-      });
-    } else {
-      final ctx = UpdateChecker.navigatorKey.currentContext;
-      if (ctx != null && ctx.mounted) {
-        controller.maximize();
-        Navigator.of(ctx).push(
-          PageRouteBuilder<void>(
-            opaque: true,
-            transitionDuration: const Duration(milliseconds: 250),
-            pageBuilder: (_, animation, __) => FadeTransition(
-              opacity: animation,
-              child: const VoiceRoomScreen(),
-            ),
-          ),
-        ).then((_) {
-          _isOpening = false;
-        });
-      } else {
-        _isOpening = false;
-      }
-    }
+    VoiceRoomScreen.show(navigator);
   }
 
   @override

@@ -154,7 +154,11 @@ class VoiceRoomController extends ChangeNotifier {
   final ValueNotifier<bool> isChatRateLimited = ValueNotifier<bool>(false);
   String? _lastChatErrorMessage;
   int _chatErrorToken = 0;
-  bool _isLeaving = false;
+
+  /// Goes up whenever a room is entered or left, so slow work started for an earlier visit can
+  /// tell that it no longer counts.
+  int _visit = 0;
+  ({int roomId, Future<bool> done})? _entering;
 
   /// Raised when the user is taken out of a room they did not choose to leave
   /// (refused, blocked, or the room closed), so the UI can close.
@@ -912,11 +916,23 @@ class VoiceRoomController extends ChangeNotifier {
     if (_roomCdnTrack == null || _musicQueue.isEmpty) return;
     try {
       final targetPlaying = !_isRoomMusicPlaying;
+      int? resumedAtMs;
       if (isMusicBroadcaster) {
+        if (_isRoomMusicLoading) return;
         if (!targetPlaying) {
           await ZegoVoiceService().pauseBackgroundMusic();
-        } else {
+        } else if (_localPlaybackActive) {
           await ZegoVoiceService().resumeBackgroundMusic();
+        } else {
+          // I became the DJ while the music was paused, so this phone has nothing loaded yet
+          resumedAtMs = _syncedMusicPositionMs;
+          await playCdnMusic(
+            _roomCdnTrack!,
+            queueIndex: _currentQueueIndex >= 0 ? _currentQueueIndex : null,
+            startPositionMs: resumedAtMs,
+            emitToServer: false,
+          );
+          if (!_localPlaybackActive) return;
         }
       } else {
         await GlobalAudioPlayerService.instance.setPlaying(targetPlaying);
@@ -930,7 +946,9 @@ class VoiceRoomController extends ChangeNotifier {
         socket.emit('voice_room:music_pause', {
           'roomId': _currentRoom!.id,
           'isPlaying': _isRoomMusicPlaying,
-          if (isMusicBroadcaster) 'positionMs': ZegoVoiceService().mediaPlayerProgressNotifier.value.inMilliseconds,
+          if (isMusicBroadcaster)
+            'positionMs': resumedAtMs ??
+                ZegoVoiceService().mediaPlayerProgressNotifier.value.inMilliseconds,
           if (isMusicBroadcaster) 'durationMs': syncedMusicDuration.inMilliseconds,
           'userId': user?.id,
           'user': {
@@ -1217,19 +1235,14 @@ class VoiceRoomController extends ChangeNotifier {
     final room = _currentRoom;
     final user = _currentUser;
     if (room == null || user == null) return false;
-    final zego = ZegoVoiceService();
-    final audioRoomId = room.roomCode.isNotEmpty ? room.roomCode : 'room_${room.id}';
-    final connected = await zego.joinRoom(
-      roomId: audioRoomId,
+    final visit = _visit;
+    final connected = await ZegoVoiceService().joinRoom(
+      roomId: room.roomCode.isNotEmpty ? room.roomCode : 'room_${room.id}',
       userId: user.id.toString(),
       userName: user.fullName ?? user.username ?? 'User',
       initialSpeakerMuted: _isSpeakerMuted,
     );
-    if (_currentRoom?.id != room.id) {
-      // Left while connecting: nobody else will hang up this audio
-      if (connected && zego.currentRoomId == audioRoomId) await zego.leaveRoom();
-      return false;
-    }
+    if (visit != _visit) return false; // left meanwhile, which also hangs up this audio
     if (connected && _mySeatIndex != null) {
       await _startMic(userId: user.id.toString(), seatIndex: _mySeatIndex!);
     }
@@ -1237,9 +1250,9 @@ class VoiceRoomController extends ChangeNotifier {
   }
 
   /// Chat, gifts and seats keep working without audio, so say it and keep trying.
-  void _retryAudio(int roomId, {int attempt = 0}) {
+  void _retryAudio(int visit, {int attempt = 0}) {
+    if (visit != _visit) return;
     _audioRetryTimer?.cancel();
-    if (_currentRoom?.id != roomId) return;
     if (attempt >= _audioRetryDelays.length) {
       _showNotice('No room audio. Check your internet, then leave and join again.');
       return;
@@ -1247,22 +1260,21 @@ class VoiceRoomController extends ChangeNotifier {
     if (attempt == 0) _showNotice('Room audio is not connected. Trying again...');
     _audioRetryTimer = Timer(_audioRetryDelays[attempt], () async {
       if (await _connectAudio()) {
-        if (_currentRoom?.id == roomId) _showNotice('Room audio is connected.');
+        if (visit == _visit) _showNotice('Room audio is connected.');
       } else {
-        _retryAudio(roomId, attempt: attempt + 1);
+        _retryAudio(visit, attempt: attempt + 1);
       }
     });
   }
 
   void _onAudioLost({required bool movedToOtherDevice}) {
-    final room = _currentRoom;
-    if (room == null) return;
+    if (_currentRoom == null) return;
     if (movedToOtherDevice) {
       // Connecting again from here would only cut off the other device
       _showNotice('Room audio moved to another device. Leave and join again to use it here.');
       return;
     }
-    _retryAudio(room.id);
+    _retryAudio(_visit);
   }
 
   Future<void> _persistActiveRoomSession(int roomId, String userId) async {
@@ -1317,7 +1329,7 @@ class VoiceRoomController extends ChangeNotifier {
             data['room'] is Map &&
             data['room']['restricted'] != true) {
           final room = VoiceRoom.fromJson(Map<String, dynamic>.from(data['room']));
-          if (_currentRoom == null) {
+          if (_currentRoom == null && _entering == null) {
             debugPrint('[VoiceRoomController] 🔄 Auto-restoring VR $savedRoomId (minimized) after ${elapsed}ms');
             await enterRoom(room, user, minimized: true);
             return;
@@ -1854,9 +1866,10 @@ class VoiceRoomController extends ChangeNotifier {
             debugPrint(
               '[VoiceRoomController] Re-syncing Zego roomId ${ZegoVoiceService().currentRoomId} -> $canonicalZegoRoomId',
             );
+            final visit = _visit;
             final connected = await _connectAudio();
-            if (_currentRoom?.id != roomId) return;
-            if (!connected) _retryAudio(roomId);
+            if (visit != _visit) return;
+            if (!connected) _retryAudio(visit);
           }
 
           // Re-sync local seat state
@@ -1992,8 +2005,13 @@ class VoiceRoomController extends ChangeNotifier {
     unawaited(ZegoVoiceService().setMuted(true));
   }
 
-  /// Joins a voice room, connects Zego audio, and registers socket listeners
+  /// Joins a voice room, connects Zego audio, and registers socket listeners. When several rooms
+  /// are tapped quickly the last one wins, and the others return false.
   Future<bool> enterRoom(VoiceRoom room, User user, {bool minimized = false}) async {
+    // Already on the way into this room (e.g. a double tap): wait for that instead of starting over
+    final entering = _entering;
+    if (entering != null && entering.roomId == room.id && !await entering.done) return false;
+
     // If already in the same room, just un-minimize
     if (_currentRoom?.id == room.id) {
       _isMinimized = minimized;
@@ -2010,15 +2028,24 @@ class VoiceRoomController extends ChangeNotifier {
       return true;
     }
 
+    // Leave previous room if any; the audio service hangs it up before connecting to this one
+    if (_currentRoom != null) unawaited(leaveRoom());
+
+    final done = _enterRoom(room, user, ++_visit, minimized: minimized);
+    _entering = (roomId: room.id, done: done);
+    try {
+      return await done;
+    } finally {
+      if (identical(_entering?.done, done)) _entering = null;
+    }
+  }
+
+  Future<bool> _enterRoom(VoiceRoom room, User user, int visit, {required bool minimized}) async {
     // Silence any playing profile music, playlists, or external media
     silenceExternalAudio();
 
-    // Leave previous room if any
-    if (_currentRoom != null) {
-      await leaveRoom();
-    }
-
     await _loadAudioPreferences(user.id.toString());
+    if (visit != _visit) return false;
 
     final isUserHost = room.host.id.toString() == user.id.toString();
 
@@ -2068,7 +2095,7 @@ class VoiceRoomController extends ChangeNotifier {
     // The lobby leaves out the audio code of a locked room; get it now that the PIN was entered
     if (room.roomCode.isEmpty) {
       final roomCode = await _fetchRoomCode(room.id);
-      if (_currentRoom?.id != room.id) return false;
+      if (visit != _visit) return false;
       if (roomCode.isNotEmpty) {
         _currentRoom = _currentRoom!.copyWith(roomCode: roomCode);
       }
@@ -2077,8 +2104,8 @@ class VoiceRoomController extends ChangeNotifier {
     // Connect to ZegoCloud RTC with saved speaker and mic preferences applied immediately
     ZegoVoiceService().onAudioLost = _onAudioLost;
     final audioOk = await _connectAudio();
-    if (_currentRoom?.id != room.id) return false;
-    if (!audioOk) _retryAudio(room.id);
+    if (visit != _visit) return false;
+    if (!audioOk) _retryAudio(visit);
 
     // Setup Socket.io listeners
     _setupSocketListeners();
@@ -2087,6 +2114,7 @@ class VoiceRoomController extends ChangeNotifier {
     try {
       await refreshRoomDetails(room.id);
     } catch (_) {}
+    if (visit != _visit) return false;
 
     // Emit join
     void sendJoin(dynamic s) {
@@ -2116,10 +2144,9 @@ class VoiceRoomController extends ChangeNotifier {
       sendJoin(socket);
     } else {
       FeedService.onSocketReady((s) {
+        if (visit != _visit) return;
         _setupSocketListeners();
-        if (_currentRoom?.id == room.id) {
-          sendJoin(s);
-        }
+        sendJoin(s);
       });
     }
 
@@ -3788,49 +3815,36 @@ class VoiceRoomController extends ChangeNotifier {
     _currentRoom = _currentRoom!.copyWith(guards: current);
   }
 
-  /// Leave room completely and reset all room state
+  /// Leave room completely and reset all room state. The state is cleared before the first await:
+  /// the next room may open while this one's audio is still shutting down.
   Future<void> leaveRoom() async {
-    if (_isLeaving) return;
-    _isLeaving = true;
-    try {
-      _audienceMembers = [];
-      _isAdvancingQueue = false;
-      _isSpeakerMuted = _preferredSpeakerMuted;
-      _flirtClearTimer?.cancel();
-      _flirtClearTimer = null;
-      _clearChatRateLimitLock();
-      _giftClearTimer?.cancel();
-      _giftClearTimer = null;
-      _activeGiftComboCount = 0;
-      clearCombo();
-      for (final gift in _pendingGifts.values) {
-        gift.timeout.cancel();
-      }
-      _pendingGifts.clear();
-      _coinsOutOfSync = false;
-      _audioRetryTimer?.cancel();
-      _audioRetryTimer = null;
-      ZegoVoiceService().onAudioLost = null;
-      final room = _currentRoom;
-      final user = currentUser;
-      // Clear all seats' soundLevel immediately so no empty seat keeps a stale speaking glow
-      if (room != null) {
-        for (final s in room.seats) {
-          s.soundLevel = 0.0;
-        }
-      }
-      _hostSoundLevel = 0.0;
-      soundLevelTick.value++;
-      // Clear _currentRoom and stop any active Watch Party video up front
-      // so async downloads or socket events cannot restart playback after exit.
-      _currentRoom = null;
-      _videoState = VoiceRoomVideoState.empty;
-      VoiceRoomVideoPlayerService().reset();
-      _musicLoadGeneration++;
-      _localPlaybackActive = false;
-      _currentPlayingTrackId = null;
+    _visit++;
+    _entering = null;
+    final room = _currentRoom;
+    final user = currentUser;
+
+    _flirtClearTimer?.cancel();
+    _flirtClearTimer = null;
+    _clearChatRateLimitLock();
+    _giftClearTimer?.cancel();
+    _giftClearTimer = null;
+    clearCombo();
+    for (final gift in _pendingGifts.values) {
+      gift.timeout.cancel();
+    }
+    _pendingGifts.clear();
+    _coinsOutOfSync = false;
+    _audioRetryTimer?.cancel();
+    _audioRetryTimer = null;
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _stopHostMusicSyncTimer();
 
     if (room != null) {
+      // Clear all seats' soundLevel immediately so no empty seat keeps a stale speaking glow
+      for (final s in room.seats) {
+        s.soundLevel = 0.0;
+      }
       try {
         final socket = FeedService.getSocket();
         if (socket != null && socket.connected && user != null) {
@@ -3845,38 +3859,18 @@ class VoiceRoomController extends ChangeNotifier {
       } catch (e) {
         debugPrint('[VoiceRoomController] leaveRoom socket error: $e');
       }
-
-      try {
-        await ZegoVoiceService().leaveRoom();
-      } catch (e) {
-        debugPrint('[VoiceRoomController] leaveRoom zego error: $e');
-      }
     }
-
     try {
       _removeSocketListeners();
     } catch (_) {}
 
-    try {
-      _heartbeatTimer?.cancel();
-      _heartbeatTimer = null;
-      _soundSubscription?.cancel();
-      _soundSubscription = null;
-      ZegoVoiceService().soundLevelsNotifier.removeListener(_onSoundLevelsUpdated);
-      ZegoVoiceService().mySoundLevelNotifier.removeListener(_onMySoundLevelUpdated);
-      ZegoVoiceService().mediaPlayerStateNotifier.removeListener(_onZegoMediaPlayerStateChanged);
-      ZegoVoiceService().mediaPlayerDurationNotifier.removeListener(_onZegoMediaPlayerDurationChanged);
-      ZegoVoiceService().onMusicCompleted = null;
-    } catch (_) {}
-
-    try {
-      await _roomMusicPlayerStateSub?.cancel();
-      _roomMusicPlayerStateSub = null;
-      await _roomMusicPlayerDurationSub?.cancel();
-      _roomMusicPlayerDurationSub = null;
-      await GlobalAudioPlayerService.instance.stopVoiceRoomMusic();
-      await ZegoVoiceService().stopBackgroundMusic();
-    } catch (_) {}
+    final zego = ZegoVoiceService();
+    zego.onAudioLost = null;
+    zego.onMusicCompleted = null;
+    zego.soundLevelsNotifier.removeListener(_onSoundLevelsUpdated);
+    zego.mySoundLevelNotifier.removeListener(_onMySoundLevelUpdated);
+    zego.mediaPlayerStateNotifier.removeListener(_onZegoMediaPlayerStateChanged);
+    zego.mediaPlayerDurationNotifier.removeListener(_onZegoMediaPlayerDurationChanged);
 
     // Stop voice room foreground service
     unawaited(VoiceRoomForegroundService.stop());
@@ -3885,18 +3879,23 @@ class VoiceRoomController extends ChangeNotifier {
     _currentRoom = null;
     _currentUser = null;
     _isMinimized = false;
+    _audienceMembers = [];
     _mySeatIndex = null;
     _isMuted = _preferredMicMuted;
+    _isSpeakerMuted = _preferredSpeakerMuted;
     _isHostMuted = false;
     _hostSoundLevel = 0.0;
+    soundLevelTick.value++;
     _messages.clear();
     _recentJoinTimestamps.clear();
-    _activePlayingGift = null;
-    _activeGiftSender = null;
-    _activeGiftReceiver = null;
-    _isMusicEnabled = false;
+    _clearPlayingGift();
     _videoState = VoiceRoomVideoState.empty;
     VoiceRoomVideoPlayerService().reset();
+    _musicLoadGeneration++;
+    _localPlaybackActive = false;
+    _currentPlayingTrackId = null;
+    _isAdvancingQueue = false;
+    _isMusicEnabled = false;
     _isMusicPillVisible = true;
     _musicBroadcasterId = null;
     _musicLoopMode = VoiceRoomMusicLoopMode.listLoop;
@@ -3904,15 +3903,34 @@ class VoiceRoomController extends ChangeNotifier {
     _syncedMusicPositionMs = 0;
     _syncedMusicDurationMs = 0;
     _syncedMusicReceivedAt = null;
-    _stopHostMusicSyncTimer();
     _musicQueue.clear();
     _currentQueueIndex = -1;
-      _isRoomMusicPlaying = false;
-      _isRoomMusicLoading = false;
+    _isRoomMusicPlaying = false;
+    _isRoomMusicLoading = false;
+    final playerStateSub = _roomMusicPlayerStateSub;
+    final playerDurationSub = _roomMusicPlayerDurationSub;
+    final soundSub = _soundSubscription;
+    _roomMusicPlayerStateSub = null;
+    _roomMusicPlayerDurationSub = null;
+    _soundSubscription = null;
 
-      notifyListeners();
-    } finally {
-      _isLeaving = false;
+    // Started now and only waited for below, so none of it can stop the next room's music
+    final shutdown = Future.wait<void>([
+      if (playerStateSub != null) playerStateSub.cancel(),
+      if (playerDurationSub != null) playerDurationSub.cancel(),
+      if (soundSub != null) soundSub.cancel(),
+      GlobalAudioPlayerService.instance.stopVoiceRoomMusic(),
+      zego.stopBackgroundMusic(),
+      if (room != null) zego.leaveRoom(),
+    ]);
+    notifyListeners();
+
+    try {
+      // On a bad connection a login may still be running. It is hung up when it ends, without
+      // keeping the user waiting here.
+      await shutdown.timeout(const Duration(seconds: 3));
+    } catch (e) {
+      debugPrint('[VoiceRoomController] leaveRoom audio error: $e');
     }
   }
 
@@ -4206,7 +4224,8 @@ class VoiceRoomController extends ChangeNotifier {
       _currentQueueIndex = currentQueueIndex;
     }
 
-    if (!isMusicBroadcaster) {
+    // The DJ's own player knows the position, unless nothing is loaded in it yet
+    if (!isMusicBroadcaster || !_localPlaybackActive) {
       final posMs = (data['positionMs'] as num?)?.toInt();
       final durMs = (data['durationMs'] as num?)?.toInt();
       if (action == 'queue_clear' || action == 'stop' || action == 'disable' || _roomCdnTrack == null) {
@@ -4267,13 +4286,12 @@ class VoiceRoomController extends ChangeNotifier {
         }
       }
 
-      // 3. If nothing is actively playing, but queue has songs and music is enabled:
-      // Auto-start playback of the first song in queue!
-      if (!_localPlaybackActive && !_isRoomMusicLoading && _musicQueue.isNotEmpty && _isMusicEnabled) {
-        final firstTrack = _roomCdnTrack ?? _musicQueue.first;
-        debugPrint('[VoiceRoomController] Broadcaster auto-starting playback for newly queued song: "${firstTrack.title}"');
-        _currentPlayingTrackId = firstTrack.id;
-        unawaited(playCdnMusic(firstTrack, queueIndex: 0, emitToServer: false));
+      // 3. Paused with nothing loaded here (e.g. I just became the DJ): stay paused until someone
+      // resumes. A pause while the song is still loading cancels it.
+      if (!isPlaying && !_localPlaybackActive && (!_isRoomMusicLoading || action == 'pause')) {
+        if (_isRoomMusicLoading) unawaited(_stopLocalMusicInternal());
+        _isRoomMusicPlaying = false;
+        notifyListeners();
         return;
       }
 

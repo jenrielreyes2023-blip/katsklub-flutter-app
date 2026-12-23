@@ -69,16 +69,19 @@ List<Map> _audioCalls(String method) =>
 const _me = {'id': 20, 'username': 'me', 'fullName': 'Me'};
 
 Map<String, dynamic> _room({
+  int id = 7,
   bool locked = false,
   bool restricted = false,
   int hostId = 10,
   bool seated = false,
   bool isMuted = false,
   bool isForceMuted = false,
+  bool admin = false,
 }) =>
     {
-      'id': 7,
-      'roomCode': restricted ? '' : 'code-7',
+      'id': id,
+      'roomCode': restricted ? '' : 'code-$id',
+      if (admin) 'admins': [_me],
       'title': 'Test room',
       'roomType': 'temporary',
       'isActive': true,
@@ -115,6 +118,8 @@ void main() {
   late bool micAllowed;
   late int loginError; // what the audio service answers; 0 is success
   late int balanceChecks;
+  Completer<void>? loginRunning; // holds back the audio login until completed
+  late Duration logoutTime;
 
   // Answers for the few API calls a room makes; everything else is an empty 404.
   final api = MockClient((request) async {
@@ -135,6 +140,9 @@ void main() {
     if (path.endsWith('/api/voice-rooms/7')) {
       return http.Response(jsonEncode({'ok': true, 'room': serverRoom}), 200);
     }
+    if (path.endsWith('/api/voice-rooms/8')) {
+      return http.Response(jsonEncode({'ok': true, 'room': _room(id: 8)}), 200);
+    }
     return http.Response('{}', 404);
   });
 
@@ -151,6 +159,8 @@ void main() {
     micAllowed = true;
     loginError = 0;
     balanceChecks = 0;
+    loginRunning = null;
+    logoutTime = Duration.zero;
     _audio.clear();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -158,7 +168,17 @@ void main() {
       const MethodChannel('plugins.zego.im/zego_express_engine'),
       (call) async {
         _audio.add((method: call.method, args: call.arguments as Map? ?? {}));
+        if (call.method == 'loginRoom') await loginRunning?.future;
+        if (call.method == 'logoutRoom' && logoutTime > Duration.zero) {
+          await Future<void>.delayed(logoutTime);
+        }
         return switch (call.method) {
+          'createMediaPlayer' => 0,
+          'mediaPlayerLoadResource' => {'errorCode': 0},
+          'mediaPlayerGetTotalDuration' => 180000,
+          'mediaPlayerGetCurrentState' => 1,
+          'mediaPlayerSeekTo' => {'errorCode': 0},
+          'mediaPlayerGetPublishVolume' || 'mediaPlayerGetPlayVolume' => 85,
           'loginRoom' => {'errorCode': loginError, 'extendedData': '{}'},
           'logoutRoom' => {'errorCode': 0, 'extendedData': '{}'},
           _ => null,
@@ -570,5 +590,229 @@ void main() {
     expect(find.textContaining('moved to another device'), findsOneWidget);
     await tester.pump(const Duration(minutes: 2));
     expect(_audioCalls('loginRoom'), hasLength(1));
+  });
+
+  Future<void> wait(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+  // Audio logins and logouts, in order, as (in 7, out 7)
+  List<String> audioRooms() => [
+        for (final c in _audio)
+          if (c.method == 'loginRoom') 'in ${c.args['roomID']}' else if (c.method == 'logoutRoom') 'out ${c.args['roomID']}',
+      ];
+  Finder screens() => find.byType(VoiceRoomScreen, skipOffstage: false);
+  Future<void> closeTopPage(WidgetTester tester) async {
+    UpdateChecker.navigatorKey.currentState!.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  testWidgets('entering a room right after leaving one keeps the new room',
+      (tester) async {
+    await openRoom(tester, _room());
+    logoutTime = const Duration(milliseconds: 100);
+    await tester.runAsync(() => withApi(() async {
+          final leaving = controller.leaveRoom();
+          await wait(10); // the old room is still being cleaned up
+          expect(await controller.enterRoom(VoiceRoom.fromJson(_room(id: 8)), user), isTrue);
+          await leaving;
+          await wait(150);
+        }));
+    expect(controller.currentRoom?.id, 8);
+    expect(controller.currentUser?.id, '20');
+    expect(audioRooms(), ['in code-7', 'out code-7', 'in code-8']);
+    socket.receive('voice_room:user_blocked', {'roomId': 8, 'userId': 20}); // still listening
+    expect(controller.currentRoom, isNull);
+    await settle(tester);
+    await finishToast(tester);
+  });
+
+  testWidgets('a double tap opens one screen and joins once', (tester) async {
+    await openRoom(tester, _room());
+    await tester.runAsync(controller.leaveRoom);
+    await closeTopPage(tester);
+    _audio.clear();
+    socket.sent.clear();
+    final context = tester.element(find.text('HOME'));
+    await tester.runAsync(() => withApi(() => Future.wait([
+          VoiceRoomScreen.open(context, VoiceRoom.fromJson(_room()), user),
+          VoiceRoomScreen.open(context, VoiceRoom.fromJson(_room()), user),
+        ])));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(screens(), findsOneWidget);
+    expect(audioRooms(), ['in code-7']);
+    expect(socket.sentOf('voice_room:join'), hasLength(1));
+    await closeTopPage(tester);
+    expect(screens(), findsNothing);
+  });
+
+  testWidgets('of two rooms tapped quickly only the last one opens',
+      (tester) async {
+    await openRoom(tester, _room());
+    await tester.runAsync(controller.leaveRoom);
+    await closeTopPage(tester);
+    _audio.clear();
+    socket.sent.clear();
+    final context = tester.element(find.text('HOME'));
+    await tester.runAsync(() => withApi(() async {
+          loginRunning = Completer<void>(); // room 7 is still connecting
+          final first = VoiceRoomScreen.open(context, VoiceRoom.fromJson(_room()), user);
+          await wait(20);
+          final second =
+              VoiceRoomScreen.open(context, VoiceRoom.fromJson(_room(id: 8)), user);
+          await wait(20);
+          loginRunning!.complete();
+          await Future.wait([first, second]);
+        }));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(screens(), findsOneWidget);
+    expect(controller.currentRoom?.id, 8);
+    expect(audioRooms(), ['in code-7', 'out code-7', 'in code-8']);
+    expect(socket.sentOf('voice_room:join').single['roomId'], 8);
+  });
+
+  testWidgets('leaving while audio is still connecting hangs it up',
+      (tester) async {
+    await openRoom(tester, _room());
+    await tester.runAsync(controller.leaveRoom);
+    await closeTopPage(tester);
+    _audio.clear();
+    await tester.runAsync(() => withApi(() async {
+          loginRunning = Completer<void>();
+          final entering = controller.enterRoom(VoiceRoom.fromJson(_room()), user);
+          await wait(20);
+          final leaving = controller.leaveRoom();
+          loginRunning!.complete();
+          expect(await entering, isFalse);
+          await leaving;
+        }));
+    expect(controller.currentRoom, isNull);
+    expect(audioRooms(), ['in code-7', 'out code-7']);
+  });
+
+  testWidgets('another room opened from a page on top reuses the room screen',
+      (tester) async {
+    await openRoom(tester, _room());
+    final navigator = UpdateChecker.navigatorKey.currentState!;
+    unawaited(navigator.push(MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('PROFILE')))));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final context = tester.element(find.text('PROFILE'));
+    await tester.runAsync(() => withApi(
+        () => VoiceRoomScreen.open(context, VoiceRoom.fromJson(_room(id: 8)), user)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('PROFILE'), findsNothing);
+    expect(screens(), findsOneWidget);
+    expect(controller.currentRoom?.id, 8);
+    await closeTopPage(tester);
+    expect(find.text('HOME'), findsOneWidget);
+  });
+
+  testWidgets('a room still opens when the page that opened it has closed',
+      (tester) async {
+    await openRoom(tester, _room());
+    await tester.runAsync(controller.leaveRoom);
+    await closeTopPage(tester);
+    final navigator = UpdateChecker.navigatorKey.currentState!;
+    unawaited(navigator.push(MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('CREATE')))));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final context = tester.element(find.text('CREATE'));
+    late Future<void> opening;
+    await tester.runAsync(() => withApi(() async {
+          loginRunning = Completer<void>();
+          navigator.pop();
+          opening = VoiceRoomScreen.open(context, VoiceRoom.fromJson(_room()), user);
+          await wait(20);
+        }));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(context.mounted, isFalse);
+    await tester.runAsync(() async {
+      loginRunning!.complete();
+      await opening;
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(screens(), findsOneWidget);
+  });
+
+  testWidgets('losing a seat while the mic is starting closes the mic',
+      (tester) async {
+    await openRoom(tester, _room());
+    _audio.clear();
+    await tester.runAsync(() async {
+      socket.receive('voice_room:seat_updated', {'roomId': 7, 'seatIndex': 2, 'user': _me});
+      expect(controller.mySeatIndex, 2);
+      // The host closed the seat at that moment
+      socket.receive('voice_room:seat_updated',
+          {'roomId': 7, 'seatIndex': 2, 'user': null, 'isLocked': true});
+      socket.receive('voice_room:kicked_from_seat', {'roomId': 7, 'seatIndex': 2});
+      await wait(50);
+    });
+    expect(controller.mySeatIndex, isNull);
+    final publishing = [
+      for (final c in _audio)
+        if (c.method == 'startPublishingStream' || c.method == 'stopPublishingStream') c.method,
+    ];
+    expect(publishing.isEmpty || publishing.last == 'stopPublishingStream', isTrue,
+        reason: '$publishing');
+  });
+
+  Map<String, dynamic> music({
+    required int dj,
+    required bool isPlaying,
+    String? action,
+    int positionMs = 42000,
+  }) {
+    const song = {
+      'id': 's1', 'title': 'Song', 'artist': 'A', 'streamUrl': '/music/song.m4a', 'addedByUserId': 10,
+    };
+    return {
+      'roomId': 7, 'action': action, 'isEnabled': true, 'isPlaying': isPlaying,
+      'currentTrack': song, 'queue': [song], 'currentQueueIndex': 0,
+      'broadcasterId': dj, 'positionMs': positionMs, 'durationMs': 180000,
+    };
+  }
+
+  testWidgets('paused music stays paused when I become the DJ', (tester) async {
+    serverRoom = _room(seated: true, admin: true);
+    await openRoom(tester, serverRoom);
+    await tester.runAsync(() async {
+      socket.receive('voice_room:music_updated', music(dj: 10, isPlaying: true));
+      socket.receive('voice_room:music_updated', music(dj: 10, isPlaying: false, action: 'pause'));
+      socket.receive('voice_room:music_updated',
+          music(dj: 20, isPlaying: false, action: 'broadcaster_changed'));
+      await wait(50);
+    });
+    expect(controller.isMusicBroadcaster, isTrue);
+    expect(_audioCalls('mediaPlayerStart'), isEmpty);
+    expect(controller.isRoomMusicPlaying, isFalse);
+
+    // Pressing play continues where it was paused, and tells the others
+    socket.sent.clear();
+    await tester.runAsync(controller.togglePauseRoomMusic);
+    expect(_audioCalls('mediaPlayerStart'), hasLength(1));
+    expect(_audioCalls('mediaPlayerSeekTo').single['millisecond'], 42000);
+    expect(controller.isRoomMusicPlaying, isTrue);
+    final resumed = socket.sentOf('voice_room:music_pause').single;
+    expect(resumed['isPlaying'], isTrue);
+    expect(resumed['positionMs'], 42000);
+  });
+
+  testWidgets('playing music goes on when I become the DJ', (tester) async {
+    serverRoom = _room(seated: true, admin: true);
+    await openRoom(tester, serverRoom);
+    await tester.runAsync(() async {
+      socket.receive('voice_room:music_updated', music(dj: 10, isPlaying: true));
+      socket.receive('voice_room:music_updated',
+          music(dj: 20, isPlaying: true, action: 'broadcaster_changed'));
+      await wait(600);
+    });
+    expect(_audioCalls('mediaPlayerStart'), hasLength(1));
+    expect(controller.isRoomMusicPlaying, isTrue);
   });
 }

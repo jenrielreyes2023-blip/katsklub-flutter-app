@@ -43,30 +43,36 @@ import '../../widgets/voice_seat_widget.dart';
 class VoiceRoomScreen extends StatefulWidget {
   const VoiceRoomScreen({super.key});
 
-  /// Tracks whether the full-screen VoiceRoomScreen is currently mounted
-  static bool isScreenOpen = false;
+  static Route<void>? _openRoute;
 
   static Future<void> open(BuildContext context, VoiceRoom room, User user) async {
-    final controller = VoiceRoomController();
-    await controller.enterRoom(room, user);
+    // Taken now, since the page that opens a room may close while it connects
+    final navigator = Navigator.of(context, rootNavigator: true);
+    // False if refused or closed (the reason is already on screen), or if another room was tapped
+    if (!await VoiceRoomController().enterRoom(room, user)) return;
+    if (navigator.mounted) show(navigator);
+  }
 
-    // Refused or closed before the screen could open; the reason is already on screen
-    if (controller.currentRoom?.id != room.id) return;
-
-    if (context.mounted) {
-      Navigator.of(context, rootNavigator: true).push(
-        PageRouteBuilder<void>(
-          opaque: true,
-          transitionDuration: const Duration(milliseconds: 300),
-          pageBuilder: (context, animation, secondaryAnimation) {
-            return FadeTransition(
-              opacity: animation,
-              child: const VoiceRoomScreen(),
-            );
-          },
-        ),
-      );
+  /// Shows the current room. There is only ever one room screen: if it is already open, pages on
+  /// top of it are closed instead of opening a second one.
+  static void show(NavigatorState navigator) {
+    final open = _openRoute;
+    if (open != null && open.isActive) {
+      navigator.popUntil((route) => identical(route, open));
+      return;
     }
+    navigator.push(
+      _openRoute = PageRouteBuilder<void>(
+        opaque: true,
+        transitionDuration: const Duration(milliseconds: 300),
+        pageBuilder: (context, animation, secondaryAnimation) {
+          return FadeTransition(
+            opacity: animation,
+            child: const VoiceRoomScreen(),
+          );
+        },
+      ),
+    );
   }
 
   @override
@@ -101,7 +107,6 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    VoiceRoomScreen.isScreenOpen = true;
     WakelockPlus.enable().catchError((_) {});
     _svgaController = SVGAAnimationController(vsync: this);
     final controller = VoiceRoomController();
@@ -170,7 +175,6 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     WidgetsBinding.instance.removeObserver(this);
     WakelockPlus.disable().catchError((_) {});
     _followToastTimer?.cancel();
-    VoiceRoomScreen.isScreenOpen = false;
     VoiceRoomController().removeListener(_handleControllerUpdate);
     _svgaController?.dispose();
     _chatTextController.dispose();

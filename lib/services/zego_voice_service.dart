@@ -288,9 +288,27 @@ class ZegoVoiceService {
   /// login starts clean instead of being refused as a second one.
   Future<void> _logoutQuietly(String roomId) async {
     try {
-      await ZegoExpressEngine.instance.logoutRoom(roomId);
+      await ZegoExpressEngine.instance.logoutRoom(roomId).timeout(const Duration(seconds: 5));
     } catch (e) {
       debugPrint('[ZegoVoiceService] logoutRoom error: $e');
+    }
+  }
+
+  Future<void>? _busyWithRoom;
+
+  /// Runs logins and logouts one after the other. Zego refuses to log in while another login is
+  /// still running, and a logout during a login would leave that room's audio on.
+  Future<T> _inTurn<T>(Future<T> Function() action) async {
+    while (_busyWithRoom != null) {
+      await _busyWithRoom;
+    }
+    final done = Completer<void>();
+    _busyWithRoom = done.future;
+    try {
+      return await action();
+    } finally {
+      _busyWithRoom = null;
+      done.complete();
     }
   }
 
@@ -300,6 +318,19 @@ class ZegoVoiceService {
     required String userId,
     required String userName,
     bool initialSpeakerMuted = false,
+  }) =>
+      _inTurn(() => _joinRoom(
+            roomId: roomId,
+            userId: userId,
+            userName: userName,
+            initialSpeakerMuted: initialSpeakerMuted,
+          ));
+
+  Future<bool> _joinRoom({
+    required String roomId,
+    required String userId,
+    required String userName,
+    required bool initialSpeakerMuted,
   }) async {
     final initialized = await ensureInitialized();
     if (!initialized) {
@@ -319,7 +350,7 @@ class ZegoVoiceService {
 
     // Leave existing room if any
     if (_currentRoomId != null && _currentRoomId != roomId) {
-      await leaveRoom();
+      await _leaveRoom();
     }
 
     try {
@@ -331,11 +362,9 @@ class ZegoVoiceService {
       final roomConfig = ZegoRoomConfig.defaultConfig()
         ..isUserStatusNotify = true;
 
-      final result = await ZegoExpressEngine.instance.loginRoom(
-        roomId,
-        user,
-        config: roomConfig,
-      );
+      final result = await ZegoExpressEngine.instance
+          .loginRoom(roomId, user, config: roomConfig)
+          .timeout(const Duration(seconds: 15)); // the next room waits for this one
 
       if (result.errorCode == 0 || result.errorCode == 1002001) {
         _currentRoomId = roomId;
@@ -355,6 +384,7 @@ class ZegoVoiceService {
       }
     } catch (e) {
       debugPrint('[ZegoVoiceService] loginRoom exception: $e');
+      await _logoutQuietly(roomId);
       return false;
     }
   }
@@ -485,7 +515,9 @@ class ZegoVoiceService {
   }
 
   /// Leave room and reset engine state
-  Future<void> leaveRoom() async {
+  Future<void> leaveRoom() => _inTurn(_leaveRoom);
+
+  Future<void> _leaveRoom() async {
     final roomToLeave = _currentRoomId;
     if (roomToLeave == null) return;
     _currentRoomId = null;
@@ -505,7 +537,7 @@ class ZegoVoiceService {
       _isSpeakerMuted = false;
       await ZegoExpressEngine.instance.muteSpeaker(false);
       await ZegoExpressEngine.instance.stopSoundLevelMonitor();
-      await ZegoExpressEngine.instance.logoutRoom(roomToLeave);
+      await _logoutQuietly(roomToLeave);
       soundLevelsNotifier.value = {};
       mySoundLevelNotifier.value = 0.0;
       debugPrint('[ZegoVoiceService] Left room and cleared engine state');
@@ -706,7 +738,7 @@ class ZegoVoiceService {
       await stopBackgroundMusic();
     } catch (_) {}
     try {
-      await leaveRoom();
+      await _leaveRoom(); // the app is closing, no time to wait for a login
     } catch (_) {}
     try {
       await ZegoExpressEngine.destroyEngine();
