@@ -1,8 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -15,6 +12,7 @@ import '../utils/update_checker.dart';
 import '../widgets/audio_call_overlay.dart';
 import '../widgets/video_call_overlay.dart';
 import 'auth_service.dart';
+import 'call_credential_service.dart';
 import 'call_sound_service.dart';
 import 'feed_service.dart';
 
@@ -25,54 +23,6 @@ enum CallStatus {
   connecting,
   connected,
   ended,
-}
-
-/// Generates cryptographic UserSig required by Tencent Cloud TRTC SDK.
-class GenerateTestUserSig {
-  static const int sdkAppId = 20047589;
-  static const String secretKey =
-      'c0b8b7bcfa71a45063ec13d8cb56f919d872473dd4222a1e320497d963d78ae6';
-  static const int expireTime = 604800; // 7 days in seconds
-
-  static String genTestSig(String userId) {
-    final currTime = (DateTime.now().millisecondsSinceEpoch / 1000).floor();
-    final sigDoc = <String, dynamic>{
-      'TLS.ver': '2.0',
-      'TLS.identifier': userId,
-      'TLS.sdkappid': sdkAppId,
-      'TLS.expire': expireTime,
-      'TLS.time': currTime,
-    };
-
-    final sig = _hmacsha256(
-      identifier: userId,
-      currTime: currTime,
-      expire: expireTime,
-    );
-    sigDoc['TLS.sig'] = sig;
-    final jsonStr = json.encode(sigDoc);
-    final compress = zlib.encode(utf8.encode(jsonStr));
-    return _escape(base64.encode(compress));
-  }
-
-  static String _hmacsha256({
-    required String identifier,
-    required int currTime,
-    required int expire,
-  }) {
-    final contentToBeSigned =
-        'TLS.identifier:$identifier\nTLS.sdkappid:$sdkAppId\nTLS.time:$currTime\nTLS.expire:$expire\n';
-    final hmac = Hmac(sha256, utf8.encode(secretKey));
-    final digest = hmac.convert(utf8.encode(contentToBeSigned));
-    return base64.encode(digest.bytes);
-  }
-
-  static String _escape(String content) {
-    return content
-        .replaceAll('+', '*')
-        .replaceAll('/', '-')
-        .replaceAll('=', '_');
-  }
 }
 
 /// Information snapshot for active TRTC call session.
@@ -196,6 +146,7 @@ class TRTCCallService {
             }
           } else {
             debugPrint('[TRTC] onEnterRoom failed with code: $result');
+            CallCredentialService.instance.clear();
             endCall(reason: 'enter_room_failed');
           }
         },
@@ -277,6 +228,9 @@ class TRTCCallService {
     if (socket == null) return;
     _socketRetryTimer?.cancel();
     _socketRetryTimer = null;
+
+    // Ready before the first call, so ringing and answering stay instant
+    unawaited(CallCredentialService.instance.get());
 
     socket.off('call:incoming');
     socket.off('call:accepted');
@@ -432,7 +386,15 @@ class TRTCCallService {
       'avatarUrl': myUser?.avatarUrl ?? '',
     };
 
-    // 2. Emit invite to socket
+    // 2. Never ring the other person for a call that cannot connect
+    final credentials = await CallCredentialService.instance.get();
+    if (!_isActive(callId)) return false; // hung up while waiting
+    if (credentials == null || !socket.connected) {
+      _failCall();
+      return false;
+    }
+
+    // 3. Emit invite to socket
     socket.emit('call:invite', {
       'callId': callId,
       'targetUserId': targetUserId,
@@ -450,8 +412,8 @@ class TRTCCallService {
       }
     });
 
-    // 3. Enter TRTC Room as anchor
-    await _enterTRTCRoom(callId, isVideo);
+    // 4. Enter TRTC Room as anchor
+    _enterTRTCRoom(callId, isVideo, credentials);
 
     return true;
   }
@@ -459,7 +421,7 @@ class TRTCCallService {
   /// Accepts an incoming call.
   Future<bool> acceptCall() async {
     final current = sessionNotifier.value;
-    if (current == null) return false;
+    if (current == null || current.status != CallStatus.incoming) return false;
 
     if (current.isVideo) {
       final statuses = await [Permission.camera, Permission.microphone].request();
@@ -476,7 +438,19 @@ class TRTCCallService {
       }
     }
 
+    if (!_isActive(current.callId)) return false; // caller hung up meanwhile
+    if (sessionNotifier.value!.status != CallStatus.incoming) return false;
+    sessionNotifier.value = current.copyWith(status: CallStatus.connecting);
+
     await _ensureEngine();
+
+    final credentials = await CallCredentialService.instance.get();
+    if (!_isActive(current.callId)) return false;
+    if (credentials == null) {
+      rejectCall(reason: 'connection_failed');
+      _showCallMessage();
+      return false;
+    }
 
     final socket = FeedService.getSocket();
     if (socket != null && socket.connected) {
@@ -493,7 +467,7 @@ class TRTCCallService {
     );
     _startDurationTimer();
 
-    await _enterTRTCRoom(current.callId, current.isVideo);
+    _enterTRTCRoom(current.callId, current.isVideo, credentials);
 
     try {
       const MethodChannel('com.katsklub.app/notification_taps')
@@ -646,15 +620,38 @@ class TRTCCallService {
     });
   }
 
-  Future<void> _enterTRTCRoom(String callId, bool isVideo) async {
-    final user = await AuthService().getSavedUser();
-    final myUserId = user?.id?.toString() ?? 'user_${DateTime.now().millisecondsSinceEpoch}';
-    final userSig = GenerateTestUserSig.genTestSig(myUserId);
+  bool _isActive(String callId) {
+    final session = sessionNotifier.value;
+    return session != null &&
+        session.callId == callId &&
+        session.status != CallStatus.ended &&
+        session.status != CallStatus.idle;
+  }
 
+  void _failCall() {
+    endCall(reason: 'connection_failed', notifyPeer: false);
+    _showCallMessage();
+  }
+
+  void _showCallMessage() {
+    final context = UpdateChecker.navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text('Could not connect the call. Please try again.'),
+      ),
+    );
+  }
+
+  void _enterTRTCRoom(
+    String callId,
+    bool isVideo,
+    CallCredentials credentials,
+  ) {
     final trtcParams = TRTCParams(
-      sdkAppId: GenerateTestUserSig.sdkAppId,
-      userId: myUserId,
-      userSig: userSig,
+      sdkAppId: credentials.sdkAppId,
+      userId: credentials.userId,
+      userSig: credentials.userSig,
       strRoomId: callId,
       roomId: 0,
       role: TRTCRoleType.anchor,
