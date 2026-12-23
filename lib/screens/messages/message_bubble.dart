@@ -20,6 +20,7 @@ import '../../widgets/voice_room_invite_card.dart';
 import '../post_detail_screen.dart';
 import '../user_profile_screen.dart';
 import '../webview_screen.dart';
+import 'message_file_actions.dart';
 import 'message_overlay_reactions.dart';
 import 'message_photo_viewer.dart';
 import 'voice_note_player.dart';
@@ -925,6 +926,17 @@ class _SingleMessageAttachmentView extends StatelessWidget {
       subtitle: _formatAttachmentSize(attachment.size),
       sentByMe: sentByMe,
       theme: theme,
+      trailing: attachment.isVideo
+          ? null
+          : MessageFileDownloadIcon(
+              attachment: attachment,
+              color: sentByMe ? theme.ownBubbleText : theme.otherBubbleText,
+            ),
+      onTap: attachment.url.isEmpty
+          ? null
+          : () => attachment.isVideo
+              ? MessageVideoViewer.open(context, attachment)
+              : saveMessageFile(context, attachment),
     );
   }
 }
@@ -1183,6 +1195,8 @@ class _MessageAttachmentRow extends StatelessWidget {
     required this.subtitle,
     required this.sentByMe,
     required this.theme,
+    this.trailing,
+    this.onTap,
   });
 
   final IconData icon;
@@ -1190,54 +1204,64 @@ class _MessageAttachmentRow extends StatelessWidget {
   final String subtitle;
   final bool sentByMe;
   final ConversationTheme theme;
+  final Widget? trailing;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final textColor = sentByMe ? theme.ownBubbleText : theme.otherBubbleText;
     final background =
         sentByMe ? const Color(0x22FFFFFF) : const Color(0xFFF3F4F6);
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 220),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: textColor, size: 24),
-          SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontFamily: 'SF Pro Rounded',
-                    color: textColor,
-                    fontSize: 13.sp,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if (subtitle.isNotEmpty)
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 220),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: textColor, size: 24),
+            SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    subtitle,
+                    title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontFamily: 'SF Pro Rounded',
                       color: textColor,
-                      fontSize: 11.sp,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13.sp,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-              ],
+                  if (subtitle.isNotEmpty)
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontFamily: 'SF Pro Rounded',
+                        color: textColor,
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ],
+            if (trailing != null) ...[
+              const SizedBox(width: 8),
+              trailing!,
+            ],
+          ],
+        ),
       ),
     );
   }

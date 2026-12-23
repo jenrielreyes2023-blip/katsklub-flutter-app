@@ -358,7 +358,12 @@ class DirectMessageAttachment {
       name: rawName,
       mime: rawMime.isNotEmpty
           ? rawMime
-          : (rawUrl.endsWith('.m4a') ? 'audio/m4a' : (rawUrl.endsWith('.mp3') ? 'audio/mp3' : 'image/jpeg')),
+          : (rawUrl.endsWith('.m4a')
+              ? 'audio/m4a'
+              : (rawUrl.endsWith('.mp3')
+                  ? 'audio/mp3'
+                  // Guessing "image" for a file or video would show a broken photo
+                  : (rawType.isEmpty || rawType == 'image' ? 'image/jpeg' : ''))),
       size: rawSize,
     );
   }
