@@ -131,7 +131,13 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     if (cachedUid.isNotEmpty &&
         MessagesInboxScreen._cachedUserId == cachedUid &&
         MessagesInboxScreen._cachedThreads.isNotEmpty) {
-      _threads = List<MessageThread>.from(MessagesInboxScreen._cachedThreads);
+      // Chats opened elsewhere (e.g. from a notification) may be read by now
+      _threads = [
+        for (final thread in MessagesInboxScreen._cachedThreads)
+          FeedService.unreadCountInMemory(thread.id) == 0
+              ? thread.copyWith(unreadCount: 0)
+              : thread,
+      ];
       _notes = List<UserNote>.from(MessagesInboxScreen._cachedNotes);
       _stories = List<Story>.from(MessagesInboxScreen._cachedStories);
       _hasLoadedThreadsOnce = true;

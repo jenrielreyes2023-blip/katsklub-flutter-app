@@ -506,7 +506,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     });
     _scrollToBottomSoon();
 
-    if (!event.message.sentByMe) {
+    // While the app is in the background nobody has seen it yet; coming back
+    // to the app marks it as read
+    if (!event.message.sentByMe && FeedService.isAppInForeground) {
       _feedService.markThreadRead(t.id);
     }
   }

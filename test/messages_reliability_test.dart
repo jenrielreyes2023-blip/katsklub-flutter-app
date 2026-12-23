@@ -10,6 +10,7 @@ import 'package:katsklub_flutter/models/user.dart';
 import 'package:katsklub_flutter/providers/theme_provider.dart';
 import 'package:katsklub_flutter/screens/messages/chat_thread_screen.dart';
 import 'package:katsklub_flutter/screens/messages/messages_inbox_screen.dart';
+import 'package:katsklub_flutter/screens/messages/messages_thread_widgets.dart';
 import 'package:katsklub_flutter/services/feed_service.dart';
 import 'package:katsklub_flutter/services/tencent_chat_service.dart';
 import 'package:katsklub_flutter/services/unsent_messages.dart';
@@ -29,6 +30,8 @@ class _FakeMessagesApi {
   final Set<int> deleted = {};
   final List<int?> pagesRequested = [];
   final List<String> unsendCalls = [];
+  int reads = 0;
+  int unread = 0;
 
   Map<String, dynamic> message(int id) => {
         'id': '$id',
@@ -44,7 +47,10 @@ class _FakeMessagesApi {
     if (failing) return http.Response('{}', 500);
     final path = request.url.path;
     if (request.method != 'GET') {
-      if (path.endsWith('/read')) return http.Response('{"ok":true}', 200);
+      if (path.endsWith('/read')) {
+        reads++;
+        return http.Response('{"ok":true}', 200);
+      }
       unsendCalls.add('${request.method} $path ${request.body}');
       return http.Response('{"ok":true}', 200);
     }
@@ -56,6 +62,7 @@ class _FakeMessagesApi {
             if (hasThreads)
               {
                 ..._thread,
+                'unreadCount': unread,
                 'lastMessage':
                     message(deleted.contains(75) ? 74 : 75),
               },
@@ -303,6 +310,109 @@ void main() {
       ]);
       expect(left.map((m) => m.externalMsgId), ['new']);
     });
+  });
+
+  // A message reaches the phone through Tencent first and is saved in the
+  // backend a moment later; only then does the socket report it.
+  group('reading a message that is not saved yet', () {
+    void receive(String externalId, int id) =>
+        FeedService.emitExternalDirectMessage(
+          DirectMessageEvent(
+            threadId: 5,
+            message: _tencentCopy(externalId: externalId, id: id),
+          ),
+        );
+    bool saved(String externalId, int id) => FeedService.acceptSocketMessage(
+          _tencentCopy(externalId: externalId, id: id),
+          5,
+        );
+    Future<void> run(
+      WidgetTester tester,
+      _FakeMessagesApi api,
+      void Function() action,
+    ) async {
+      http.runWithClient(action, () => api.client);
+      await _settle(tester);
+    }
+
+    Future<_FakeMessagesApi> openChat(WidgetTester tester) async {
+      final api = _FakeMessagesApi();
+      await _pump(tester, api, const ChatThreadScreen(initialThreadId: 5));
+      await tester.pump(const Duration(milliseconds: 1300));
+      await _settle(tester);
+      api.reads = 0;
+      return api;
+    }
+
+    setUp(() => FeedService.resetRealtimeSync());
+    tearDown(() => FeedService.isAppInForeground = true);
+
+    testWidgets('in the open chat is confirmed once it is saved',
+        (tester) async {
+      final api = await openChat(tester);
+      await run(tester, api, () => receive('r-1', -30001));
+      expect(api.reads, 1);
+      await run(tester, api, () => expect(saved('r-1', 9001), isFalse));
+      expect(api.reads, 2);
+      await run(tester, api, () => expect(saved('r-1', 9001), isFalse));
+      expect(api.reads, 2);
+      await _close(tester);
+      expect(api.reads, 2);
+    });
+
+    testWidgets('is confirmed on leaving when the live event was missed',
+        (tester) async {
+      final api = await openChat(tester);
+      await run(tester, api, () => receive('r-2', -30002));
+      expect(api.reads, 1);
+      await _close(tester);
+      expect(api.reads, 2);
+    });
+
+    testWidgets('does not happen while the app is in the background',
+        (tester) async {
+      final api = await openChat(tester);
+      FeedService.isAppInForeground = false;
+      await run(tester, api, () => receive('r-3', -30003));
+      await run(tester, api, () => saved('r-3', 9003));
+      expect(api.reads, 0);
+      expect(FeedService.unreadCountInMemory(5), 1);
+      await _close(tester);
+    });
+
+    testWidgets('does not happen while no chat is open', (tester) async {
+      final api = _FakeMessagesApi();
+      await run(tester, api, () => receive('r-4', -30004));
+      await run(tester, api, () => saved('r-4', 9004));
+      expect(api.reads, 0);
+      expect(FeedService.unreadCountInMemory(5), 1);
+    });
+  });
+
+  testWidgets('a chat read from a notification is not bold in the inbox',
+      (tester) async {
+    tester.view
+      ..physicalSize = const Size(360, 690)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // The inbox copy is kept per signed-in user
+    SharedPreferences.setMockInitialValues({
+      'katsklub_auth_token': 'token',
+      'katsklub_user': jsonEncode({'id': '10', 'username': 'ann'}),
+    });
+    await FeedService.resetRealtimeSync();
+    final api = _FakeMessagesApi()..unread = 2;
+    await _pump(tester, api, const MessagesInboxScreen());
+    expect(find.byType(UnreadBadge), findsOneWidget);
+    await _close(tester);
+
+    http.runWithClient(() => FeedService().markThreadRead(5), () => api.client);
+    await _settle(tester);
+    api.failing = true; // only the saved copy of the inbox is available
+    await _pump(tester, api, const MessagesInboxScreen());
+    expect(find.textContaining('message 75'), findsOneWidget);
+    expect(find.byType(UnreadBadge), findsNothing);
+    await _close(tester);
   });
 
   test('unsend uses the Tencent id when there is no database id', () async {

@@ -821,6 +821,13 @@ class ThreadThemeUpdatedEvent {
   final Map<String, String> userThemes;
 }
 
+class _UnsavedDm {
+  _UnsavedDm(this.threadId, {required this.wasRead});
+
+  final int threadId;
+  bool wasRead;
+}
+
 class FeedService {
   static const String _cachedDiscoverPostsKey = 'cached_discover_posts';
   static const String _cachedHomePostsKey = 'cached_home_posts';
@@ -896,6 +903,29 @@ class FeedService {
   static final Map<int, DateTime> _recentlyReadThreadAt = <int, DateTime>{};
   static final Set<String> _seenExternalDmMsgIds = <String>{};
 
+  /// Received Tencent messages the backend has not confirmed saving yet, by
+  /// Tencent id. They arrive before they are saved, so reading them now would
+  /// store a read time older than the message and leave the chat unread.
+  static final Map<String, _UnsavedDm> _unsavedDms = <String, _UnsavedDm>{};
+
+  static bool _isViewingThread(int threadId) =>
+      isAppInForeground && threadId > 0 && activeChatThreadId == threadId;
+
+  /// The unread count known on this phone, or null when the chat is unknown.
+  static int? unreadCountInMemory(int threadId) => _unreadByThread[threadId];
+
+  /// False when this message was already shown, e.g. received through Tencent.
+  @visibleForTesting
+  static bool acceptSocketMessage(DirectMessage message, int threadId) {
+    if (message.id > 0 && !_seenDmMessageIds.add(message.id)) return false;
+    final externalId = (message.externalMsgId ?? '').trim();
+    if (externalId.isEmpty) return true;
+    // It is saved now, so a read from before this moment has to be sent again
+    final wasRead = _unsavedDms.remove(externalId)?.wasRead ?? false;
+    if (wasRead) unawaited(FeedService().markThreadRead(threadId));
+    return markExternalDmSeen(externalId);
+  }
+
   static bool markExternalDmSeen(String? externalMsgId) {
     final clean = (externalMsgId ?? '').trim();
     if (clean.isEmpty) return true;
@@ -924,11 +954,17 @@ class FeedService {
 
     final resolvedThreadId =
         event.threadId > 0 ? event.threadId : msg.conversationId;
-    final isViewingThisThread = isAppInForeground &&
-        activeChatThreadId != null &&
-        activeChatThreadId == resolvedThreadId;
+    final isViewingThisThread = _isViewingThread(resolvedThreadId);
 
     if (!msg.sentByMe && resolvedThreadId > 0) {
+      final externalId = (msg.externalMsgId ?? '').trim();
+      if (externalId.isNotEmpty) {
+        _unsavedDms[externalId] =
+            _UnsavedDm(resolvedThreadId, wasRead: isViewingThisThread);
+        if (_unsavedDms.length > 100) {
+          _unsavedDms.remove(_unsavedDms.keys.first);
+        }
+      }
       if (isViewingThisThread) {
         _unreadByThread[resolvedThreadId] = 0;
       } else {
@@ -977,6 +1013,9 @@ class FeedService {
     final now = DateTime.now();
     _recentlyReadThreadAt[threadId] = now;
     _unreadByThread[threadId] = 0;
+    for (final dm in _unsavedDms.values) {
+      if (dm.threadId == threadId) dm.wasRead = true;
+    }
     _recomputeUnreadMessagesTotal();
     _dmReadController.add(
       DirectMessageReadEvent(
@@ -1288,21 +1327,15 @@ class FeedService {
           messageJson.map((key, value) => MapEntry(key.toString(), value)),
         ),
       );
-      if (message.id > 0 && !_seenDmMessageIds.add(message.id)) {
-        return;
-      }
-      if ((message.externalMsgId ?? '').isNotEmpty &&
-          !markExternalDmSeen(message.externalMsgId)) {
+      final resolvedThreadId = threadId > 0 ? threadId : message.conversationId;
+      if (!acceptSocketMessage(message, resolvedThreadId)) {
         return;
       }
       if (_seenDmMessageIds.length > 200) {
         _seenDmMessageIds.remove(_seenDmMessageIds.first);
       }
 
-      final resolvedThreadId = threadId > 0 ? threadId : message.conversationId;
-      final isViewingThisThread = isAppInForeground &&
-          activeChatThreadId != null &&
-          activeChatThreadId == resolvedThreadId;
+      final isViewingThisThread = _isViewingThread(resolvedThreadId);
 
       MessageThread? thread;
       final threadJson = map['thread'];
@@ -1684,6 +1717,7 @@ class FeedService {
       notificationsNotifier.value = const <Map<String, dynamic>>[];
       unreadNotificationsNotifier.value = 0;
       _unreadByThread.clear();
+      _unsavedDms.clear();
       _pendingReadThreadIds.clear();
       _recentlyReadThreadAt.clear();
       unreadMessagesNotifier.value = 0;
@@ -3344,6 +3378,12 @@ class FeedService {
     if (threadId <= 0) return;
     if (activeChatThreadId == threadId) {
       activeChatThreadId = null;
+    }
+    // The live "saved" event may have been missed on a weak connection
+    final missed = _unsavedDms.values.any((dm) => dm.threadId == threadId);
+    if (missed) {
+      _unsavedDms.removeWhere((_, dm) => dm.threadId == threadId);
+      unawaited(markThreadRead(threadId));
     }
     final socket = _socket;
     if (socket != null && socket.connected) {
