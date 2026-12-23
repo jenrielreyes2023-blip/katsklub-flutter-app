@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -98,13 +99,16 @@ void main() {
     await settle(tester);
   }
 
-  void onServicesTab(String name, Future<void> Function(WidgetTester) body) {
+  void onServicesTab(String name, Future<void> Function(WidgetTester) body,
+      {bool dark = false, Map<String, dynamic>? project}) {
     testWidgets(name, (tester) => http.runWithClient(() async {
+          status['tokens'] = project;
           tester.view.physicalSize = const Size(1200, 2600);
           tester.view.devicePixelRatio = 2;
           addTearDown(tester.view.reset);
-          await tester.pumpWidget(const MaterialApp(
-            home: AdminDashboardScreen(sessionCookie: null, authToken: 'test'),
+          await tester.pumpWidget(MaterialApp(
+            theme: dark ? ThemeData.dark() : ThemeData.light(),
+            home: const AdminDashboardScreen(sessionCookie: null, authToken: 'test'),
           ));
           await settle(tester);
           final tab = find.widgetWithText(Tab, 'Services');
@@ -118,6 +122,7 @@ void main() {
   }
 
   Future<void> enter(WidgetTester tester, String appId, String appSign) async {
+    await tap(tester, 'For old app versions');
     await tester.enterText(find.widgetWithText(TextField, 'AppID'), appId);
     await tester.enterText(find.widgetWithText(TextField, 'AppSign'), appSign);
     await tester.pump();
@@ -172,6 +177,7 @@ void main() {
   });
 
   onServicesTab('Test tries the current key with Zego', (tester) async {
+    await tap(tester, 'For old app versions');
     await tap(tester, 'Test');
     expect(testedKey(), allOf(contains('111'), contains(oldSign)));
     expect(find.text('Zego accepts the current key.'), findsOneWidget);
@@ -204,8 +210,10 @@ void main() {
     expect(posts.last.body, {'appId': 333, 'serverSecret': secret});
     expect(find.text(secret), findsNothing); // cleared from the field
     expect(find.text('Saved, not in use'), findsOneWidget);
+    expect(find.text('AppID 111'), findsOneWidget); // old app versions are on another project
 
     await tap(tester, 'Use for voice rooms');
+    expect(find.textContaining('will not hear each other'), findsOneWidget);
     await tap(tester, 'Cancel');
     expect(posts, hasLength(2));
     await tap(tester, 'Use for voice rooms');
@@ -218,6 +226,32 @@ void main() {
     expect(posts.last.body, {'enabled': false});
     expect(posts.any((p) => p.action == 'config'), isFalse); // the public key is left alone
   });
+
+  onServicesTab('with one project everywhere, only its status shows', (tester) async {
+    expect(find.text('Same AppID as above. Nothing to do here.'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tap(tester, 'Use for voice rooms');
+    expect(find.text('Use this Zego project?'), findsOneWidget);
+    expect(find.textContaining('will not hear each other'), findsNothing);
+    await tap(tester, 'Cancel');
+    await tap(tester, 'Change project');
+    expect(find.byType(TextField), findsNWidgets(2));
+  }, project: {'appId': 111, 'enabled': false});
+
+  onServicesTab('typed text can be read when the app is dark', (tester) async {
+    final field = find.widgetWithText(TextField, 'New AppID');
+    await tester.enterText(field, '333');
+    await settle(tester);
+    double darkness(Color? color) => 1 - color!.computeLuminance();
+    final typed = tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText)));
+    expect(darkness(typed.style.color), greaterThan(0.8));
+    final label = tester.renderObject<RenderParagraph>(find.text('ServerSecret'));
+    expect(darkness(label.text.style?.color), greaterThan(0.6));
+    await enter(tester, '222', newSign);
+    await tap(tester, 'Save');
+    final dialog = tester.element(find.text('Replace the Zego key?'));
+    expect(Theme.of(dialog).brightness, Brightness.light);
+  }, dark: true);
 
   testWidgets('a key is not tested while in a room, which would cut its audio', (tester) async {
     await http.runWithClient(() async {

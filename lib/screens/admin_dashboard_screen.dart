@@ -66,7 +66,7 @@ List<String> _readAchievementKeys(dynamic value) {
   return achievements;
 }
 
-class AdminDashboardScreen extends StatefulWidget {
+class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({
     super.key,
     required this.sessionCookie,
@@ -77,10 +77,39 @@ class AdminDashboardScreen extends StatefulWidget {
   final String? authToken;
 
   @override
-  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+  Widget build(BuildContext context) {
+    final page = _AdminDashboard(sessionCookie: sessionCookie, authToken: authToken);
+    final theme = Theme.of(context);
+    if (theme.brightness == Brightness.light) return page;
+    // The page and its dialogs are drawn on white, where the dark theme's white text cannot be read
+    final primary = theme.colorScheme.primary;
+    return Theme(
+      data: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: primary,
+          primary: primary,
+          surface: Colors.white,
+          onSurface: const Color(0xFF1C1E21),
+        ),
+        fontFamily: theme.textTheme.bodyMedium?.fontFamily,
+        fontFamilyFallback: theme.textTheme.bodyMedium?.fontFamilyFallback,
+      ),
+      child: page,
+    );
+  }
 }
 
-class _AdminDashboardScreenState extends State<AdminDashboardScreen>
+class _AdminDashboard extends StatefulWidget {
+  const _AdminDashboard({required this.sessionCookie, required this.authToken});
+
+  final String? sessionCookie;
+  final String? authToken;
+
+  @override
+  State<_AdminDashboard> createState() => _AdminDashboardState();
+}
+
+class _AdminDashboardState extends State<_AdminDashboard>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final AuthService _authService = AuthService();
@@ -568,13 +597,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
   Future<void> _switchZegoProject(bool enabled) async {
     final confirmed = await _showConfirmDialog(
-      title: enabled ? 'Use the new Zego project?' : 'Go back to the old Zego project?',
-      content: enabled
-          ? 'Updated apps will use it the next time they enter a voice room. Apps without the '
-              'update stay on the old project, and the two groups will not hear each other. Anyone '
-              'in a room now must leave and come back.'
-          : 'Everyone will use the old project the next time they enter a voice room. Anyone in a '
-              'room now must leave and come back.',
+      title: enabled ? 'Use this Zego project?' : 'Stop using this Zego project?',
+      content: '${enabled ? 'Updated apps' : 'Everyone'} will use '
+          '${enabled ? 'it' : 'the key for old app versions'} the next time they enter a voice '
+          'room. ${enabled && !_sameZegoProject ? 'Old app versions stay on their own project, and '
+              'the two groups will not hear each other. ' : ''}'
+          'Anyone in a room now must leave and come back.',
       isDestructive: true,
     );
     if (confirmed != true || !mounted) return;
@@ -582,16 +610,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     try {
       if (await _postZego('tokens/enabled', {'enabled': enabled})) {
         _showSuccessSnackBar(enabled
-            ? 'Voice rooms now use the new project.'
-            : 'Voice rooms are back on the old project.');
+            ? 'Voice rooms now use this project.'
+            : 'Voice rooms now use the key for old app versions.');
       }
     } finally {
       if (mounted) setState(() => _isSavingZego = false);
     }
   }
 
-  Widget _buildZegoProjectCard() {
-    final project = _zegoStatus?['tokens'];
+  /// People only hear each other when both groups of apps are on the same project.
+  bool get _sameZegoProject => _zegoStatus?['tokens']?['appId'] == _zegoStatus?['appId'];
+
+  Widget _buildZegoCard(List<Widget> children) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -599,67 +629,168 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+      ),
+    );
+  }
+
+  Widget _buildZegoFold({required String title, String? subtitle, required List<Widget> children}) {
+    return ExpansionTile(
+      title: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+      subtitle: subtitle == null ? null : Text(subtitle, style: const TextStyle(fontSize: 12)),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(top: 8),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      shape: const Border(),
+      children: children,
+    );
+  }
+
+  Widget _buildZegoProjectCard() {
+    final project = _zegoStatus?['tokens'];
+    final form = [
+      TextField(
+        controller: _zegoTokenAppIdController,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(
+          labelText: 'New AppID',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _zegoSecretController,
+        obscureText: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: const InputDecoration(
+          labelText: 'ServerSecret',
+          hintText: '32 characters, not the AppSign',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+      ),
+      const SizedBox(height: 16),
+      SizedBox(
+        width: double.infinity,
+        child: ElevatedButton(
+          onPressed: _isZegoBusy ? null : _saveZegoProject,
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700),
+          child: const Text('Check and save', style: TextStyle(color: Colors.white)),
+        ),
+      ),
+    ];
+    return _buildZegoCard([
+      _buildStatusRow(
+        label: 'Zego project',
+        isActive: project?['enabled'] == true,
+        activeText: 'In use',
+        inactiveText: project == null ? 'Not set' : 'Saved, not in use',
+      ),
+      if (_isLoadingZego) ...[
+        const SizedBox(height: 12),
+        const LinearProgressIndicator(),
+      ],
+      const Divider(height: 24),
+      _buildConfigTextRow('AppID', project?['appId']?.toString() ?? '(Not set)'),
+      if (project == null) ...[
+        const SizedBox(height: 12),
+        ...form,
+      ] else ...[
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Use for voice rooms', style: TextStyle(fontSize: 14)),
+          value: project['enabled'] == true,
+          onChanged: _isZegoBusy ? null : _switchZegoProject,
+        ),
+        _buildZegoFold(title: 'Change project', children: form),
+      ],
+    ]);
+  }
+
+  /// The AppID and AppSign that anyone can read, for apps from before the project above existed.
+  Widget _buildOldZegoCard() {
+    final appId = _zegoStatus?['appId'];
+    return _buildZegoCard([
+      _buildZegoFold(
+        title: 'For old app versions',
+        subtitle: appId == null
+            ? 'Not set'
+            : _sameZegoProject
+                ? 'Same AppID as above. Nothing to do here.'
+                : 'AppID $appId',
         children: [
-          _buildStatusRow(
-            label: 'New Zego project (private)',
-            isActive: project?['enabled'] == true,
-            activeText: 'In use',
-            inactiveText: project == null ? 'Not set' : 'Saved, not in use',
-          ),
-          const SizedBox(height: 8),
           const Text(
-            'Put a new Zego project here. The ServerSecret stays on the server and is never shown.',
+            'Phones without the latest update use this key. Keep the AppID the same as above, so '
+            'everyone can hear each other.',
             style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
           ),
-          const Divider(height: 24),
-          _buildConfigTextRow('AppID', project?['appId']?.toString() ?? '(Not set)'),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           TextField(
-            controller: _zegoTokenAppIdController,
+            controller: _zegoAppIdController,
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(
-              labelText: 'New AppID',
+              labelText: 'AppID',
               border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
           const SizedBox(height: 12),
           TextField(
-            controller: _zegoSecretController,
+            controller: _zegoAppSignController,
             obscureText: true,
             autocorrect: false,
             enableSuggestions: false,
             decoration: const InputDecoration(
-              labelText: 'ServerSecret',
-              hintText: '32 characters, not the AppSign',
+              labelText: 'AppSign',
+              hintText: 'Paste new AppSign to replace',
               border: OutlineInputBorder(),
               isDense: true,
             ),
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _isZegoBusy ? null : _saveZegoProject,
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700),
-              child: const Text('Check and save', style: TextStyle(color: Colors.white)),
-            ),
-          ),
-          if (project != null)
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Use for voice rooms', style: TextStyle(fontSize: 14)),
-                value: project['enabled'] == true,
-                onChanged: _isZegoBusy ? null : _switchZegoProject,
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _isZegoBusy ? null : _testZegoConfig,
+                  icon: _isTestingZego
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.flourescent_outlined, size: 16),
+                  label: const Text('Test'),
+                ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _isZegoBusy ? null : _saveZegoConfig,
+                  icon: _isSavingZego
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.save_outlined, size: 16),
+                  style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700),
+                  label: const Text('Save', style: TextStyle(color: Colors.white)),
+                ),
+              ),
+            ],
+          ),
+          if (_zegoStatus?['previous'] != null)
+            TextButton.icon(
+              onPressed: _isZegoBusy ? null : _restoreZegoConfig,
+              icon: const Icon(Icons.history, size: 16),
+              label: Text('Restore previous key (AppID ${_zegoStatus!['previous']['appId']})'),
             ),
         ],
       ),
-    );
+    ]);
   }
 
   Future<void> _testZegoConfig() async {
@@ -2892,105 +3023,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           const SizedBox(height: 8),
           _buildZegoProjectCard(),
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE5E7EB)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildStatusRow(
-                  label: 'Old Zego project (public)',
-                  isActive: _zegoStatus?['configured'] == true,
-                  activeText: 'Configured',
-                  inactiveText: 'Not configured',
-                ),
-                if (_isLoadingZego) ...[
-                  const SizedBox(height: 12),
-                  const LinearProgressIndicator(),
-                ],
-                const SizedBox(height: 8),
-                const Text(
-                  'Anyone can read this AppID and AppSign. Only replace them if the old project '
-                  'runs out before most people have updated.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
-                ),
-                const Divider(height: 24),
-                _buildConfigTextRow('AppID',
-                    _zegoStatus?['appId']?.toString() ?? '(Not set)'),
-                _buildConfigTextRow('AppSign Configured',
-                    _zegoStatus?['appSignConfigured'] == true ? 'Yes' : 'No'),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _zegoAppIdController,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'AppID',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _zegoAppSignController,
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: const InputDecoration(
-                    labelText: 'AppSign',
-                    hintText: 'Paste new AppSign to replace',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _isZegoBusy ? null : _testZegoConfig,
-                        icon: _isTestingZego
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.flourescent_outlined, size: 16),
-                        label: const Text('Test'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _isZegoBusy ? null : _saveZegoConfig,
-                        icon: _isSavingZego
-                            ? const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.save_outlined, size: 16),
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.teal.shade700),
-                        label: const Text('Save',
-                            style: TextStyle(color: Colors.white)),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_zegoStatus?['previous'] != null)
-                  TextButton.icon(
-                    onPressed: _isZegoBusy ? null : _restoreZegoConfig,
-                    icon: const Icon(Icons.history, size: 16),
-                    label: Text(
-                        'Restore previous key (AppID ${_zegoStatus!['previous']['appId']})'),
-                  ),
-              ],
-            ),
-          ),
+          _buildOldZegoCard(),
           const SizedBox(height: 24),
 
           // Section A: Rclone Config
