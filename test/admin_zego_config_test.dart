@@ -17,6 +17,7 @@ void main() {
   late List<({String action, Map body})> posts;
   late int loginError; // what Zego answers; 0 means it accepts the key
   late Map<String, dynamic> status;
+  String? secretError; // why the server does not take a ServerSecret
 
   final api = MockClient((request) async {
     final path = request.url.path;
@@ -25,7 +26,22 @@ void main() {
     }
     if (path.contains('/api/admin/zego/')) {
       if (request.method == 'POST') {
-        posts.add((action: path.split('/').last, body: jsonDecode(request.body) as Map));
+        final action = path.split('/admin/zego/').last;
+        final body = jsonDecode(request.body) as Map;
+        posts.add((action: action, body: body));
+        if (action == 'tokens' && secretError != null) {
+          return http.Response(jsonEncode({'ok': false, 'error': secretError}), 400);
+        }
+        if (action.startsWith('tokens')) {
+          status = {
+            ...status,
+            'tokens': {
+              'appId': body['appId'] ?? status['tokens']['appId'],
+              'enabled': body['enabled'] ?? false,
+            },
+          };
+          return http.Response(jsonEncode(status), 200);
+        }
         status = {
           ...status,
           'appId': status['appId'] == 111 ? 222 : 111,
@@ -42,8 +58,10 @@ void main() {
     audio = [];
     posts = [];
     loginError = 0;
+    secretError = null;
     status = {
       'ok': true, 'configured': true, 'appId': 111, 'appSignConfigured': true, 'previous': null,
+      'tokens': null,
     };
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
@@ -72,6 +90,7 @@ void main() {
   }
 
   Future<void> tap(WidgetTester tester, String label) async {
+    await settle(tester); // typing scrolls to the field
     final button = find.text(label);
     await tester.ensureVisible(button);
     await tester.pump();
@@ -157,6 +176,47 @@ void main() {
     expect(testedKey(), allOf(contains('111'), contains(oldSign)));
     expect(find.text('Zego accepts the current key.'), findsOneWidget);
     expect(posts, isEmpty);
+  });
+
+  onServicesTab('a new project is saved privately, then turned on and off', (tester) async {
+    Future<void> enterProject(String secret) async {
+      await tester.enterText(find.widgetWithText(TextField, 'New AppID'), '333');
+      await tester.enterText(find.widgetWithText(TextField, 'ServerSecret'), secret);
+      await tap(tester, 'Check and save');
+    }
+
+    expect(find.byType(SwitchListTile), findsNothing);
+    await enterProject(newSign);
+    expect(find.textContaining('That is the AppSign'), findsOneWidget);
+    expect(posts, isEmpty);
+
+    final secret = 's3' * 16;
+    secretError = 'Zego refused this ServerSecret.';
+    await enterProject(secret);
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    expect(find.text(secretError!), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
+
+    secretError = null;
+    await tap(tester, 'Check and save');
+    expect(posts.last.action, 'tokens');
+    expect(posts.last.body, {'appId': 333, 'serverSecret': secret});
+    expect(find.text(secret), findsNothing); // cleared from the field
+    expect(find.text('Saved, not in use'), findsOneWidget);
+
+    await tap(tester, 'Use for voice rooms');
+    await tap(tester, 'Cancel');
+    expect(posts, hasLength(2));
+    await tap(tester, 'Use for voice rooms');
+    await tap(tester, 'Confirm');
+    expect(posts.last.action, 'tokens/enabled');
+    expect(posts.last.body, {'enabled': true});
+    expect(find.text('In use'), findsOneWidget);
+    await tap(tester, 'Use for voice rooms');
+    await tap(tester, 'Confirm');
+    expect(posts.last.body, {'enabled': false});
+    expect(posts.any((p) => p.action == 'config'), isFalse); // the public key is left alone
   });
 
   testWidgets('a key is not tested while in a room, which would cut its audio', (tester) async {

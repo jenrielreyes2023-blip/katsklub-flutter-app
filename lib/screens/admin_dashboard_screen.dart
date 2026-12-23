@@ -127,6 +127,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   final TextEditingController _postSearchController = TextEditingController();
   final TextEditingController _zegoAppIdController = TextEditingController();
   final TextEditingController _zegoAppSignController = TextEditingController();
+  final TextEditingController _zegoTokenAppIdController = TextEditingController();
+  final TextEditingController _zegoSecretController = TextEditingController();
 
   // Flag Tab Inner Segment
   int _flagSegmentIndex = 0; // 0 = Posts, 1 = Stories
@@ -187,6 +189,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     _themeSearchController.dispose();
     _zegoAppIdController.dispose();
     _zegoAppSignController.dispose();
+    _zegoTokenAppIdController.dispose();
+    _zegoSecretController.dispose();
     super.dispose();
   }
 
@@ -479,6 +483,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           _zegoStatus = data;
           _zegoAppIdController.text = data['appId']?.toString() ?? '';
           _zegoAppSignController.clear();
+          _zegoSecretController.clear();
         });
       }
       return true;
@@ -535,6 +540,126 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     } finally {
       if (mounted) setState(() => _isSavingZego = false);
     }
+  }
+
+  /// The project for audio tokens. The server checks the secret with Zego before keeping it.
+  Future<void> _saveZegoProject() async {
+    final appId = int.tryParse(_zegoTokenAppIdController.text.trim());
+    final serverSecret = _zegoSecretController.text.trim();
+    if (appId == null || appId <= 0) {
+      _showErrorSnackBar('AppID must be a positive number.');
+      return;
+    }
+    if (serverSecret.length != 32) {
+      _showErrorSnackBar(serverSecret.length == 64
+          ? 'That is the AppSign. Paste the ServerSecret (32 characters).'
+          : 'ServerSecret must be 32 characters.');
+      return;
+    }
+    setState(() => _isSavingZego = true);
+    try {
+      if (await _postZego('tokens', {'appId': appId, 'serverSecret': serverSecret})) {
+        _showSuccessSnackBar('Zego accepted the new project. It is saved.');
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingZego = false);
+    }
+  }
+
+  Future<void> _switchZegoProject(bool enabled) async {
+    final confirmed = await _showConfirmDialog(
+      title: enabled ? 'Use the new Zego project?' : 'Go back to the old Zego project?',
+      content: enabled
+          ? 'Updated apps will use it the next time they enter a voice room. Apps without the '
+              'update stay on the old project, and the two groups will not hear each other. Anyone '
+              'in a room now must leave and come back.'
+          : 'Everyone will use the old project the next time they enter a voice room. Anyone in a '
+              'room now must leave and come back.',
+      isDestructive: true,
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _isSavingZego = true);
+    try {
+      if (await _postZego('tokens/enabled', {'enabled': enabled})) {
+        _showSuccessSnackBar(enabled
+            ? 'Voice rooms now use the new project.'
+            : 'Voice rooms are back on the old project.');
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingZego = false);
+    }
+  }
+
+  Widget _buildZegoProjectCard() {
+    final project = _zegoStatus?['tokens'];
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildStatusRow(
+            label: 'New Zego project (private)',
+            isActive: project?['enabled'] == true,
+            activeText: 'In use',
+            inactiveText: project == null ? 'Not set' : 'Saved, not in use',
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Put a new Zego project here. The ServerSecret stays on the server and is never shown.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+          ),
+          const Divider(height: 24),
+          _buildConfigTextRow('AppID', project?['appId']?.toString() ?? '(Not set)'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _zegoTokenAppIdController,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'New AppID',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _zegoSecretController,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(
+              labelText: 'ServerSecret',
+              hintText: '32 characters, not the AppSign',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _isZegoBusy ? null : _saveZegoProject,
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.teal.shade700),
+              child: const Text('Check and save', style: TextStyle(color: Colors.white)),
+            ),
+          ),
+          if (project != null)
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Use for voice rooms', style: TextStyle(fontSize: 14)),
+                value: project['enabled'] == true,
+                onChanged: _isZegoBusy ? null : _switchZegoProject,
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _testZegoConfig() async {
@@ -2760,11 +2885,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           // Section: ZegoCloud voice config
           _buildServiceHeaderCard(
             title: 'ZegoCloud Voice',
-            subtitle: 'Voice room AppID and AppSign',
+            subtitle: 'Voice room audio',
             icon: Icons.mic_outlined,
             color: Colors.teal.shade700,
           ),
           const SizedBox(height: 8),
+          _buildZegoProjectCard(),
+          const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -2776,7 +2903,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildStatusRow(
-                  label: 'Zego config',
+                  label: 'Old Zego project (public)',
                   isActive: _zegoStatus?['configured'] == true,
                   activeText: 'Configured',
                   inactiveText: 'Not configured',
@@ -2785,6 +2912,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   const SizedBox(height: 12),
                   const LinearProgressIndicator(),
                 ],
+                const SizedBox(height: 8),
+                const Text(
+                  'Anyone can read this AppID and AppSign. Only replace them if the old project '
+                  'runs out before most people have updated.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+                ),
                 const Divider(height: 24),
                 _buildConfigTextRow('AppID',
                     _zegoStatus?['appId']?.toString() ?? '(Not set)'),
