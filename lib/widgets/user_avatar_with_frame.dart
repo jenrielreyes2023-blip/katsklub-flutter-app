@@ -165,13 +165,15 @@ class UserAvatarWithFrame extends StatelessWidget {
           child: isAnim
               ? SizedBox.square(
                   dimension: innerRadius * 2,
-                  child: ScrollAwareAnimatedBanner(
-                    imageUrl: ApiConfig.assetUrl(cleanUrl),
-                    memCacheWidth: animCachePx,
-                    memCacheHeight: animCachePx,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.center,
-                    errorBuilder: (_) => initialsFallback(),
+                  child: RepaintBoundary(
+                    child: ScrollAwareAnimatedBanner(
+                      imageUrl: ApiConfig.assetUrl(cleanUrl),
+                      memCacheWidth: animCachePx,
+                      memCacheHeight: animCachePx,
+                      fit: BoxFit.cover,
+                      alignment: Alignment.center,
+                      errorBuilder: (_) => initialsFallback(),
+                    ),
                   ),
                 )
               : Image(

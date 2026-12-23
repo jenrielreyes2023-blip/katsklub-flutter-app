@@ -208,10 +208,12 @@ class HeaderAmbientEffectOverlay extends StatefulWidget {
 class _HeaderAmbientEffectOverlayState extends State<HeaderAmbientEffectOverlay>
     with SingleTickerProviderStateMixin {
   AnimationController? _controller;
+  bool _tickersEnabled = true;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickersEnabled = TickerMode.valuesOf(context).enabled;
     _syncController();
   }
 
@@ -231,7 +233,14 @@ class _HeaderAmbientEffectOverlayState extends State<HeaderAmbientEffectOverlay>
       _controller ??= AnimationController(
         vsync: this,
         duration: const Duration(seconds: 24),
-      )..repeat();
+      );
+      // Stop instead of leaving a muted ticker: muted time still elapses, so
+      // the particles would jump when they resume.
+      if (!_tickersEnabled) {
+        _controller!.stop();
+      } else if (!_controller!.isAnimating) {
+        _controller!.repeat();
+      }
     }
   }
 
@@ -464,16 +473,14 @@ class _SnowCapPainter extends CustomPainter {
     final path = _buildMeltingCapPath(w, h);
 
     // 1. Soft ambient-occlusion shadow where snow sits on the avatar/bubble
-    // (single blur pass per cap to stay GPU-light during fast list scrolling)
+    // (layered offsets, not a blur: Impeller re-runs blurs on every frame)
     final contactShadow = Paint()
       ..color = isDark
-          ? Colors.black.withValues(alpha: 0.42)
-          : const Color(0xFF334155).withValues(alpha: 0.22)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.0);
-    canvas.save();
-    canvas.translate(0, 1.3);
-    canvas.drawPath(path, contactShadow);
-    canvas.restore();
+          ? Colors.black.withValues(alpha: 0.13)
+          : const Color(0xFF334155).withValues(alpha: 0.07);
+    for (final dy in const [0.9, 1.8, 2.7]) {
+      canvas.drawPath(path.shift(Offset(0, dy)), contactShadow);
+    }
 
     // Subtle soft atmospheric edge on Light Mode so white snow separates cleanly
     // from white backgrounds without an extra blur pass.
@@ -505,10 +512,7 @@ class _SnowCapPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawPath(path, bodyPaint);
 
-    // 3. Underside shading + tiny powdery snow flecks clipped inside the cap
-    canvas.save();
-    canvas.clipPath(path);
-
+    // 3. Underside shading + tiny powdery snow flecks inside the cap
     // Soft cool blue-gray underside shading along the bottom lip
     final shadePaint = Paint()
       ..shader = LinearGradient(
@@ -521,7 +525,7 @@ class _SnowCapPainter extends CustomPainter {
         ],
         stops: const [0.55, 1.0],
       ).createShader(Rect.fromLTWH(0, 0, w, h));
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), shadePaint);
+    canvas.drawPath(path, shadePaint);
 
     // 4. Tiny natural powdery snow flecks near the cap (no per-fleck blur)
     final fleckCount = 2 + (seedHash % 3); // 2 to 4 micro flecks
@@ -529,12 +533,15 @@ class _SnowCapPainter extends CustomPainter {
       final fx = w * (0.12 + _rand(i + 11) * 0.76);
       final fy = h * (0.10 + _rand(i + 29) * 0.42);
       final fr = 0.65 + _rand(i + 47) * 0.75;
+      // Skip flecks that would poke out of the cap; cheaper than a clip.
+      final fits = path.contains(Offset(fx - fr, fy - fr)) &&
+          path.contains(Offset(fx + fr, fy - fr)) &&
+          path.contains(Offset(fx, fy + fr));
+      if (!fits) continue;
       final fleckPaint = Paint()
         ..color = Colors.white.withValues(alpha: 0.55 + _rand(i + 63) * 0.4);
       canvas.drawCircle(Offset(fx, fy), fr, fleckPaint);
     }
-
-    canvas.restore();
   }
 
   /// Builds a melting snow cap whose lower edge follows the top arc of the

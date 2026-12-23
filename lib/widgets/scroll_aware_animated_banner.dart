@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../utils/motion_prefs.dart';
@@ -54,7 +55,7 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
   bool _firstFrameOnly = false;
   bool _failed = false;
 
-  ValueNotifier<bool>? _scrollingNotifier;
+  List<ValueNotifier<bool>> _scrollingNotifiers = const [];
   bool _isScrolling = false;
   bool _reduceMotion = false;
   bool _tickersEnabled = true;
@@ -65,12 +66,14 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _dependenciesReady = true;
-    final notifier = Scrollable.maybeOf(context)?.position.isScrollingNotifier;
-    if (!identical(notifier, _scrollingNotifier)) {
-      _scrollingNotifier?.removeListener(_onScrollingChanged);
-      _scrollingNotifier = notifier;
-      _scrollingNotifier?.addListener(_onScrollingChanged);
-      _isScrolling = notifier?.value ?? false;
+    final notifiers = _ancestorScrollingNotifiers();
+    if (!listEquals(notifiers, _scrollingNotifiers)) {
+      _stopListeningToScroll();
+      _scrollingNotifiers = notifiers;
+      for (final notifier in notifiers) {
+        notifier.addListener(_onScrollingChanged);
+      }
+      _isScrolling = _anyScrolling;
     }
     _reduceMotion = shouldReduceMotion(context);
     _tickersEnabled = TickerMode.valuesOf(context).enabled;
@@ -96,8 +99,7 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
   void dispose() {
     _reattachTimer?.cancel();
     _reattachTimer = null;
-    _scrollingNotifier?.removeListener(_onScrollingChanged);
-    _scrollingNotifier = null;
+    _stopListeningToScroll();
     _detach();
     _imageStream = null;
     _imageInfo?.dispose();
@@ -105,9 +107,32 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
     super.dispose();
   }
 
+  /// Every enclosing scrollable, not just the nearest: a story avatar sits in
+  /// a horizontal rail but must also freeze when the feed around it scrolls.
+  List<ValueNotifier<bool>> _ancestorScrollingNotifiers() {
+    final notifiers = <ValueNotifier<bool>>[];
+    var scrollable = Scrollable.maybeOf(context);
+    while (scrollable != null) {
+      notifiers.add(scrollable.position.isScrollingNotifier);
+      scrollable =
+          scrollable.context.findAncestorStateOfType<ScrollableState>();
+    }
+    return notifiers;
+  }
+
+  bool get _anyScrolling =>
+      _scrollingNotifiers.any((notifier) => notifier.value);
+
+  void _stopListeningToScroll() {
+    for (final notifier in _scrollingNotifiers) {
+      notifier.removeListener(_onScrollingChanged);
+    }
+    _scrollingNotifiers = const [];
+  }
+
   void _onScrollingChanged() {
     if (!mounted) return;
-    final scrolling = _scrollingNotifier?.value ?? false;
+    final scrolling = _anyScrolling;
     if (scrolling == _isScrolling) return;
     _isScrolling = scrolling;
     _syncAttachment();

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'dart:async';
 
 import '../config/api_config.dart';
@@ -102,6 +103,9 @@ class _HomeScreenState extends State<HomeScreen>
 
   bool _isHomeMenuOpen = false;
   final ValueNotifier<bool> _isHeaderVisibleNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> _bannerOnScreenNotifier = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> _ambientMotionNotifier = ValueNotifier<bool>(true);
+  double _lastBannerHeight = 0;
   final ValueNotifier<bool> _isMediaClampingNotifier = ValueNotifier<bool>(false);
   final Set<String> _prefetchedPostImages = <String>{};
   int _feedLoadGeneration = 0;
@@ -214,6 +218,8 @@ class _HomeScreenState extends State<HomeScreen>
     _scrollController.dispose();
     _mediaSnapCoordinator.dispose();
     _isHeaderVisibleNotifier.dispose();
+    _bannerOnScreenNotifier.dispose();
+    _ambientMotionNotifier.dispose();
     _isMediaClampingNotifier.dispose();
     _postDeletedSubscription?.cancel();
     _postHiddenSubscription?.cancel();
@@ -605,6 +611,7 @@ class _HomeScreenState extends State<HomeScreen>
     final bannerHeight = totalHeaderHeight + storiesRowHeight;
     final surfaceColor = Theme.of(context).colorScheme.surface;
     _lastTotalHeaderHeight = totalHeaderHeight;
+    _lastBannerHeight = bannerHeight;
     final posts = _homePosts(_posts);
 
     return ColoredBox(
@@ -677,14 +684,7 @@ class _HomeScreenState extends State<HomeScreen>
                                     right: 0,
                                     child: (!_hasLoadedNetworkFeed && _storyGroups.isEmpty)
                                         ? const StorySkeletonRow()
-                                        : _StoriesRow(
-                                            key: const PageStorageKey<String>('home_stories_row_stable'),
-                                            user: _currentUser,
-                                            ownStories: _ownStories,
-                                            storyGroups: _storyGroups,
-                                            onStoryTap: _openStoryViewer,
-                                            onCreateStory: _openCreateStory,
-                                          ),
+                                        : _buildStoriesRow(),
                                   ),
                                 ],
                               ),
@@ -730,12 +730,7 @@ class _HomeScreenState extends State<HomeScreen>
                     offset: showHeader ? Offset.zero : const Offset(0, -1),
                     duration: _homeHeaderAnimationDuration,
                     curve: Curves.easeOutCubic,
-                    child: AnimatedOpacity(
-                      opacity: showHeader ? 1 : 0,
-                      duration: _homeHeaderAnimationDuration,
-                      curve: Curves.easeOutCubic,
-                      child: child,
-                    ),
+                    child: child,
                   ),
                 );
               },
@@ -836,19 +831,26 @@ class _HomeScreenState extends State<HomeScreen>
                       final offset = _scrollController.hasClients
                           ? _scrollController.offset.clamp(0.0, bannerHeight)
                           : 0.0;
-                      if (offset >= bannerHeight) {
-                        return const SizedBox.shrink();
-                      }
-                      return Transform.translate(
-                        offset: Offset(0, -offset),
-                        child: child,
+                      // Keep it mounted off screen so scrolling back to the
+                      // stories does not rebuild and restart the effect.
+                      return Offstage(
+                        offstage: offset >= bannerHeight,
+                        child: Transform.translate(
+                          offset: Offset(0, -offset),
+                          child: child,
+                        ),
                       );
                     },
-                    child: HeaderAmbientEffectOverlay(
-                      effect: remoteTheme.ambientEffect,
-                      accentColor: remoteTheme.accentColor,
-                      particleCount: 26,
-                      forceLightParticles: true,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _ambientMotionNotifier,
+                      builder: (context, moving, child) =>
+                          TickerMode(enabled: moving, child: child!),
+                      child: HeaderAmbientEffectOverlay(
+                        effect: remoteTheme.ambientEffect,
+                        accentColor: remoteTheme.accentColor,
+                        particleCount: 26,
+                        forceLightParticles: true,
+                      ),
                     ),
                   ),
                 ),
@@ -1003,6 +1005,24 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  Widget _buildStoriesRow() {
+    // The row stays mounted while the user is far down the feed, so mute its
+    // animated avatars whenever it is off screen.
+    return ValueListenableBuilder<bool>(
+      valueListenable: _bannerOnScreenNotifier,
+      builder: (context, onScreen, child) =>
+          TickerMode(enabled: onScreen, child: child!),
+      child: _StoriesRow(
+        key: const PageStorageKey<String>('home_stories_row_stable'),
+        user: _currentUser,
+        ownStories: _ownStories,
+        storyGroups: _storyGroups,
+        onStoryTap: _openStoryViewer,
+        onCreateStory: _openCreateStory,
+      ),
+    );
+  }
+
   Widget _buildHomeItem(BuildContext context, int index, List<Post> posts) {
     if (index == 0) {
       if (context.read<ThemeProvider>().remoteTheme.headerBgImageUrl != null) {
@@ -1021,14 +1041,7 @@ class _HomeScreenState extends State<HomeScreen>
       return RepaintBoundary(
         child: ColoredBox(
           color: surfaceColor,
-          child: _StoriesRow(
-            key: const PageStorageKey<String>('home_stories_row_stable'),
-            user: _currentUser,
-            ownStories: _ownStories,
-            storyGroups: _storyGroups,
-            onStoryTap: _openStoryViewer,
-            onCreateStory: _openCreateStory,
-          ),
+          child: _buildStoriesRow(),
         ),
       );
     }
@@ -1216,6 +1229,30 @@ class _HomeScreenState extends State<HomeScreen>
     return _buildSnappablePostCard(posts[contentIndex]);
   }
 
+  void _syncBannerMotion(ScrollNotification notification) {
+    // UserScrollNotification(idle) arrives after ScrollEnd and must not undo it.
+    if (notification is UserScrollNotification ||
+        notification.depth != 0 ||
+        notification.metrics.axis != Axis.vertical) {
+      return;
+    }
+    final onScreen = notification.metrics.pixels < _lastBannerHeight;
+    final moving = notification is ScrollEndNotification && onScreen;
+    void apply() {
+      if (!mounted) return;
+      _bannerOnScreenNotifier.value = onScreen;
+      _ambientMotionNotifier.value = moving;
+    }
+
+    // A scroll can end during layout, when listeners must not rebuild.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => apply());
+    } else {
+      apply();
+    }
+  }
+
   bool _handleHomeScrollNotification(
     ScrollNotification notification,
     List<Post> posts,
@@ -1225,6 +1262,7 @@ class _HomeScreenState extends State<HomeScreen>
     } else if (notification is ScrollEndNotification) {
       SharedShimmerClock.resumeAfterScroll();
     }
+    _syncBannerMotion(notification);
     _mediaSnapCoordinator.handleNotification(
       notification,
       posts: posts,

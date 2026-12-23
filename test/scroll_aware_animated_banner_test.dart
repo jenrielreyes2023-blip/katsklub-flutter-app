@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:katsklub_flutter/widgets/remote_themed_icon.dart';
 import 'package:katsklub_flutter/widgets/scroll_aware_animated_banner.dart';
 import 'package:katsklub_flutter/widgets/user_avatar_with_frame.dart';
 
@@ -88,5 +89,76 @@ void main() {
     ));
     expect(find.byType(ScrollAwareAnimatedBanner), findsOneWidget);
     expect(find.byType(Image), findsNothing);
+  });
+
+  testWidgets('image inside a horizontal rail freezes when the feed scrolls',
+      (tester) async {
+    final image =
+        (await tester.runAsync(() => createTestImage(width: 32, height: 6)))!;
+    final completer = _FakeCompleter(image);
+    late Object key;
+    unawaited(
+        ResizeImage.resizeIfNeeded(null, 72, const CachedNetworkImageProvider(url))
+            .obtainKey(ImageConfiguration.empty)
+            .then<void>((value) => key = value));
+    imageCache.putIfAbsent(key, () => completer);
+    addTearDown(imageCache.clear);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(MaterialApp(
+      home: ListView(controller: controller, children: [
+        SizedBox(
+          height: 90,
+          child: ListView(scrollDirection: Axis.horizontal, children: const [
+            SizedBox(
+              width: 60,
+              child: ScrollAwareAnimatedBanner(
+                imageUrl: url,
+                memCacheHeight: 72,
+              ),
+            ),
+          ]),
+        ),
+        for (var i = 0; i < 30; i++) const SizedBox(height: 200),
+      ]),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(completer.listening, isTrue);
+
+    unawaited(controller.animateTo(60,
+        duration: const Duration(seconds: 1), curve: Curves.linear));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(completer.listening, isFalse);
+
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(completer.listening, isTrue);
+  });
+
+  testWidgets('header snow stops while muted and then resumes', (tester) async {
+    Widget build(bool enabled) => MaterialApp(
+          home: TickerMode(
+            enabled: enabled,
+            child: const HeaderAmbientEffectOverlay(
+              effect: 'snow',
+              accentColor: Colors.green,
+            ),
+          ),
+        );
+    await tester.pumpWidget(build(true));
+    await tester.pump(const Duration(seconds: 1));
+    final state = tester.state(find.byType(HeaderAmbientEffectOverlay));
+    expect(tester.hasRunningAnimations, isTrue);
+
+    await tester.pumpWidget(build(false));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isFalse);
+
+    await tester.pumpWidget(build(true));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isTrue);
+    expect(tester.state(find.byType(HeaderAmbientEffectOverlay)), same(state));
   });
 }
