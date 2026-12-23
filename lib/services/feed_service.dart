@@ -1155,6 +1155,9 @@ class FeedService {
 
   static io.Socket? getSocket() => _socket;
 
+  @visibleForTesting
+  static set debugSocket(io.Socket? socket) => _socket = socket;
+
   static final List<void Function(io.Socket)> _onSocketConnectedCallbacks = [];
 
   static void onSocketReady(void Function(io.Socket) callback) {

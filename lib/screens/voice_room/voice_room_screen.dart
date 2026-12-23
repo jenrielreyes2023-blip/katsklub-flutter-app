@@ -50,6 +50,9 @@ class VoiceRoomScreen extends StatefulWidget {
     final controller = VoiceRoomController();
     await controller.enterRoom(room, user);
 
+    // Refused or closed before the screen could open; the reason is already on screen
+    if (controller.currentRoom?.id != room.id) return;
+
     if (context.mounted) {
       Navigator.of(context, rootNavigator: true).push(
         PageRouteBuilder<void>(
@@ -76,6 +79,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   SVGAAnimationController? _svgaController;
   int _lastHandledGiftToken = -1;
   int _lastHandledChatErrorToken = 0;
+  int _lastHandledForcedExitToken = 0;
+  bool _isClosing = false;
   final List<({int token, VoiceRoomGift gift})> _activeImageGifts = [];
   String _selectedRoomMode = 'Normal';
   String _selectedRoomTag = 'Chill';
@@ -101,6 +106,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     _svgaController = SVGAAnimationController(vsync: this);
     final controller = VoiceRoomController();
     _lastHandledChatErrorToken = controller.chatErrorToken;
+    _lastHandledForcedExitToken = controller.forcedExitToken;
+    if (controller.currentRoom == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _closeAfterForcedExit());
+    }
     controller.addListener(_handleControllerUpdate);
     _startFollowToastTimer();
     _maybeLoadRecommendedRooms(controller);
@@ -168,9 +177,29 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     super.dispose();
   }
 
+  /// Closes this screen and anything open on top of it (sheets, dialogs, room
+  /// settings) when the user was taken out of the room. [VoiceRoomMiniOverlay]
+  /// shows the reason, since it is there with or without this screen.
+  void _closeAfterForcedExit() {
+    if (!mounted || _isClosing) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    _isClosing = true;
+    final navigator = Navigator.of(context);
+    navigator.popUntil((r) => identical(r, route));
+    navigator.pop();
+  }
+
   void _handleControllerUpdate() {
     if (!mounted) return;
     final controller = VoiceRoomController();
+
+    if (controller.forcedExitToken != _lastHandledForcedExitToken) {
+      _lastHandledForcedExitToken = controller.forcedExitToken;
+      setState(() {});
+      _closeAfterForcedExit();
+      return;
+    }
 
     // Show non-blocking floating pill toast for voice_room:error (rate limit, disabled chat/images)
     if (controller.chatErrorToken != _lastHandledChatErrorToken) {
@@ -748,11 +777,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     final room = controller.currentRoom;
 
     if (room == null) {
-      return const AnnotatedRegion<SystemUiOverlayStyle>(
+      return AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
         child: Scaffold(
-          backgroundColor: Color(0xFF2A2B30),
-          body: Center(child: CircularProgressIndicator()),
+          backgroundColor: const Color(0xFF2A2B30),
+          body: _isClosing
+              ? null
+              : const Center(child: CircularProgressIndicator()),
         ),
       );
     }

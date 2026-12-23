@@ -34,11 +34,20 @@ class VoiceRoomChatToast {
     String message, {
     bool showAppLogo = true,
   }) {
-    final text = message.trim();
-    if (text.isEmpty) return;
-
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
+    showOn(overlay, message, showAppLogo: showAppLogo);
+  }
+
+  /// Same toast for callers that sit outside the navigator and have no overlay
+  /// of their own above them.
+  static void showOn(
+    OverlayState overlay,
+    String message, {
+    bool showAppLogo = true,
+  }) {
+    final text = message.trim();
+    if (text.isEmpty) return;
 
     _dismissImmediate();
 

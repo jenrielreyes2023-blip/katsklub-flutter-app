@@ -7,6 +7,7 @@ import '../services/voice_room_controller.dart';
 import '../services/auth_service.dart';
 import '../screens/voice_room/voice_room_screen.dart';
 import '../utils/update_checker.dart';
+import 'voice_room_chat_toast.dart';
 
 /// Global floating black minimalist compact pill overlay for Voice Rooms (PIP)
 class VoiceRoomMiniOverlay extends StatefulWidget {
@@ -36,6 +37,7 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
   void initState() {
     super.initState();
     VoiceRoomController.onOpenActiveRoom = _maximizeAndOpenRoom;
+    _lastForcedExitToken = VoiceRoomController().forcedExitToken;
     VoiceRoomController().addListener(_onControllerChange);
   }
 
@@ -50,6 +52,7 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
   }
 
   bool _leavingAccountMismatch = false;
+  int _lastForcedExitToken = 0;
   int? _lastRoomId;
   String? _lastRoomTitle;
   String? _lastCoverUrl;
@@ -57,6 +60,15 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
   void _onControllerChange() {
     if (!mounted) return;
     final controller = VoiceRoomController();
+
+    if (controller.forcedExitToken != _lastForcedExitToken) {
+      _lastForcedExitToken = controller.forcedExitToken;
+      final overlay = UpdateChecker.navigatorKey.currentState?.overlay;
+      if (overlay != null) {
+        VoiceRoomChatToast.showOn(overlay, controller.forcedExitMessage);
+      }
+    }
+
     final isMin = controller.isMinimized;
     final room = controller.currentRoom;
     final roomId = room?.id;

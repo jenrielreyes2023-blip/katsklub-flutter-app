@@ -137,6 +137,17 @@ class VoiceRoomController extends ChangeNotifier {
   int _chatErrorToken = 0;
   bool _isLeaving = false;
 
+  /// Raised when the user is taken out of a room they did not choose to leave
+  /// (refused, blocked, or the room closed), so the UI can close and say why.
+  int _forcedExitToken = 0;
+  String _forcedExitMessage = '';
+  int? _dissolvingRoomId;
+
+  /// PINs entered in this app session, sent again when the connection drops so
+  /// a locked room does not shut out someone who already entered its PIN.
+  final Map<int, String> _verifiedPins = <int, String>{};
+  DateTime? _lastRejoinAt;
+
   final List<VoiceRoomMessage> _messages = [];
   int _messagesVersion = 0;
   List<VoiceRoomUser> _audienceMembers = [];
@@ -181,6 +192,8 @@ class VoiceRoomController extends ChangeNotifier {
       (_currentRoom?.roomMode ?? '').trim().toLowerCase() == 'video';
   String? get lastChatErrorMessage => _lastChatErrorMessage;
   int get chatErrorToken => _chatErrorToken;
+  int get forcedExitToken => _forcedExitToken;
+  String get forcedExitMessage => _forcedExitMessage;
   bool get isChatSendLocked =>
       _chatRateLimitUntil != null && DateTime.now().isBefore(_chatRateLimitUntil!);
 
@@ -1178,7 +1191,10 @@ class VoiceRoomController extends ChangeNotifier {
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        if (data['ok'] == true && data['room'] is Map) {
+        // `restricted`: a locked room this user would need the PIN for again
+        if (data['ok'] == true &&
+            data['room'] is Map &&
+            data['room']['restricted'] != true) {
           final room = VoiceRoom.fromJson(Map<String, dynamic>.from(data['room']));
           if (_currentRoom == null) {
             debugPrint('[VoiceRoomController] 🔄 Auto-restoring VR $savedRoomId (minimized) after ${elapsed}ms');
@@ -1234,6 +1250,7 @@ class VoiceRoomController extends ChangeNotifier {
     final roomId = targetRoomId ?? room?.id;
     if (roomId == null) return false;
 
+    _dissolvingRoomId = roomId;
     try {
       final token = await AuthService().getToken();
       var res = await http.post(
@@ -1262,6 +1279,8 @@ class VoiceRoomController extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('[VoiceRoomController] dissolveRoom error: $e');
+    } finally {
+      _dissolvingRoomId = null;
     }
     return false;
   }
@@ -1659,7 +1678,9 @@ class VoiceRoomController extends ChangeNotifier {
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        return data['ok'] == true && data['verified'] == true;
+        final verified = data['ok'] == true && data['verified'] == true;
+        if (verified) _verifiedPins[roomId] = pin.trim();
+        return verified;
       }
     } catch (e) {
       debugPrint('[VoiceRoomController] verifyRoomPin error: $e');
@@ -1684,7 +1705,13 @@ class VoiceRoomController extends ChangeNotifier {
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        if (data['ok'] == true && data['room'] is Map && _currentRoom != null && _currentRoom!.id == roomId) {
+        // `restricted` hides the seats, music and audio code of a locked room. While
+        // reconnecting that only means the join was not processed yet, so keep what we have.
+        if (data['ok'] == true &&
+            data['room'] is Map &&
+            data['room']['restricted'] != true &&
+            _currentRoom != null &&
+            _currentRoom!.id == roomId) {
           final refreshedRoom = VoiceRoom.fromJson(Map<String, dynamic>.from(data['room']));
           final liveAudience = refreshedRoom.audienceCount > 0
               ? refreshedRoom.audienceCount
@@ -1749,6 +1776,8 @@ class VoiceRoomController extends ChangeNotifier {
               } else {
                 await ZegoVoiceService().stopSpeaking();
               }
+            } else if (foundSeat != null && foundForceMuted) {
+              _applyMissedForceMute();
             }
           }
           // Sync music state from HTTP snapshot if available
@@ -1781,6 +1810,76 @@ class VoiceRoomController extends ChangeNotifier {
     } catch (e) {
       debugPrint('[VoiceRoomController] refreshRoomDetails error: $e');
     }
+  }
+
+  void _emitJoin(dynamic socket, int roomId, User user) {
+    final pin = _verifiedPins[roomId];
+    socket.emit('voice_room:join', {
+      'roomId': roomId,
+      if (pin != null) 'pin': pin,
+      'user': {
+        'id': user.id,
+        'username': user.username,
+        'fullName': user.fullName ?? user.username,
+        'avatarUrl': user.avatarUrl ?? '',
+        'avatarFrame': user.avatarFrame,
+        'charmPoints': user.charmPoints,
+        'gender': user.gender ?? '',
+      },
+    });
+  }
+
+  /// The server no longer counts this connection as in the room. Join again (it
+  /// answers with a refusal if the user really may not be here).
+  void _rejoinCurrentRoom() {
+    final room = _currentRoom;
+    final user = currentUser;
+    final socket = FeedService.getSocket();
+    if (room == null || user == null || socket == null || !socket.connected) return;
+    final now = DateTime.now();
+    if (_lastRejoinAt != null && now.difference(_lastRejoinAt!).inSeconds < 5) return;
+    _lastRejoinAt = now;
+    _emitJoin(socket, room.id, user);
+  }
+
+  Future<String> _fetchRoomCode(int roomId) async {
+    try {
+      final token = await AuthService().getToken();
+      final res = await http.get(
+        ApiConfig.uri('/api/voice-rooms/$roomId'),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      ).timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true && data['room'] is Map) {
+          return data['room']['roomCode']?.toString() ?? '';
+        }
+      }
+    } catch (e) {
+      debugPrint('[VoiceRoomController] fetchRoomCode error: $e');
+    }
+    return '';
+  }
+
+  /// Takes the user out of the room (audio included) and tells the UI why.
+  Future<void> _forceExit(String message) async {
+    if (_currentRoom == null) return;
+    _forcedExitMessage = message;
+    _forcedExitToken++;
+    final leaving = leaveRoom();
+    notifyListeners(); // close the screen now, not after the audio has shut down
+    await leaving;
+  }
+
+  /// A host or admin muted this seat while the connection was down: the event was
+  /// missed, so the microphone has to be closed from the room snapshot instead.
+  void _applyMissedForceMute() {
+    if (_isMuted) return;
+    _isMuted = true;
+    unawaited(ZegoVoiceService().setMuted(true));
   }
 
   /// Joins a voice room, connects Zego audio, and registers socket listeners
@@ -1856,9 +1955,19 @@ class VoiceRoomController extends ChangeNotifier {
       }
     }
 
+    // The lobby leaves out the audio code of a locked room; get it now that the PIN was entered
+    var roomCode = room.roomCode;
+    if (roomCode.isEmpty) {
+      roomCode = await _fetchRoomCode(room.id);
+      if (_currentRoom?.id != room.id) return false;
+      if (roomCode.isNotEmpty) {
+        _currentRoom = _currentRoom!.copyWith(roomCode: roomCode);
+      }
+    }
+
     // Connect to ZegoCloud RTC with saved speaker preference applied immediately
     final zegoOk = await ZegoVoiceService().joinRoom(
-      roomId: room.roomCode.isNotEmpty ? room.roomCode : 'room_${room.id}',
+      roomId: roomCode.isNotEmpty ? roomCode : 'room_${room.id}',
       userId: user.id.toString(),
       userName: user.fullName ?? user.username ?? 'User',
       initialSpeakerMuted: _isSpeakerMuted,
@@ -1890,18 +1999,7 @@ class VoiceRoomController extends ChangeNotifier {
     void sendJoin(dynamic s) {
       if (s == null || s.connected != true) return;
       debugPrint('[VoiceRoomController] 🚪 Emitting voice_room:join: roomId=${room.id}, userId=${user.id}');
-      s.emit('voice_room:join', {
-        'roomId': room.id,
-        'user': {
-          'id': user.id,
-          'username': user.username,
-          'fullName': user.fullName ?? user.username,
-          'avatarUrl': user.avatarUrl ?? '',
-          'avatarFrame': user.avatarFrame,
-          'charmPoints': user.charmPoints,
-          'gender': user.gender ?? '',
-        },
-      });
+      _emitJoin(s, room.id, user);
       if (isUserHost && _isMuted) {
         s.emit('voice_room:toggle_host_mute', {
           'roomId': room.id,
@@ -2144,18 +2242,7 @@ class VoiceRoomController extends ChangeNotifier {
     _onSocketConnect = (_) {
       final user = currentUser;
       if (_currentRoom != null && user != null) {
-        socket.emit('voice_room:join', {
-          'roomId': _currentRoom!.id,
-          'user': {
-            'id': user.id,
-            'username': user.username,
-            'fullName': user.fullName ?? user.username,
-            'avatarUrl': user.avatarUrl ?? '',
-            'avatarFrame': user.avatarFrame,
-            'charmPoints': user.charmPoints,
-            'gender': user.gender ?? '',
-          },
-        });
+        _emitJoin(socket, _currentRoom!.id, user);
         _sendHeartbeat();
         unawaited(refreshRoomDetails(_currentRoom!.id));
       }
@@ -2241,6 +2328,21 @@ class VoiceRoomController extends ChangeNotifier {
               );
             } else {
               ZegoVoiceService().stopSpeaking();
+            }
+          } else if (mySeat != null) {
+            if (myForceMuted) {
+              _applyMissedForceMute();
+            } else if (myMuted != _isMuted) {
+              // Muted or unmuted while offline: the others still see the old mic icon
+              for (final seat in _currentRoom!.seats) {
+                if (seat.seatIndex == mySeat) seat.isMuted = _isMuted;
+              }
+              socket.emit('voice_room:toggle_mute_seat', {
+                'roomId': _currentRoom!.id,
+                'seatIndex': mySeat,
+                'isMuted': _isMuted,
+                'isForceMute': false,
+              });
             }
           }
         }
@@ -2344,8 +2446,16 @@ class VoiceRoomController extends ChangeNotifier {
       final message = data['message']?.toString().trim() ?? '';
       if (message.isEmpty) return;
       final code = data['code']?.toString() ?? '';
+      if (data['joinRefused'] == true) {
+        if (data['roomId']?.toString() != _currentRoom!.id.toString()) return;
+        if (code == 'ROOM_PIN_REQUIRED') _verifiedPins.remove(_currentRoom!.id);
+        unawaited(_forceExit(message));
+        return;
+      }
       if (code == 'RATE_LIMITED') {
         _startChatRateLimitLock();
+      } else if (code == 'NOT_IN_ROOM') {
+        _rejoinCurrentRoom();
       }
       triggerChatErrorToast(message);
     });
@@ -2398,7 +2508,7 @@ class VoiceRoomController extends ChangeNotifier {
       if (blockedUserId == null) return;
       _audienceMembers.removeWhere((u) => u.id.toString() == blockedUserId);
       if (_currentUser != null && _currentUser!.id.toString() == blockedUserId) {
-        unawaited(leaveRoom());
+        unawaited(_forceExit('You have been removed from this room'));
       } else {
         notifyListeners();
       }
@@ -2752,6 +2862,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.on('voice_room:gift_error', (data) {
       debugPrint('[VoiceRoomController] ⚠️ gift_error: $data');
       clearCombo();
+      if (data is Map && data['code'] == 'NOT_IN_ROOM') _rejoinCurrentRoom();
     });
 
     socket.on('voice_room:guards_updated', (data) {
@@ -2812,7 +2923,13 @@ class VoiceRoomController extends ChangeNotifier {
     socket.on('voice_room:closed', (data) {
       if (_currentRoom == null) return;
       if (data is Map && data['roomId'] != null && data['roomId'].toString() != _currentRoom!.id.toString()) return;
-      leaveRoom();
+      if (_dissolvingRoomId == _currentRoom!.id) {
+        // This host is closing the room from the exit menu, which closes the screen itself
+        unawaited(leaveRoom());
+        return;
+      }
+      final reason = data is Map ? (data['message']?.toString().trim() ?? '') : '';
+      unawaited(_forceExit(reason.isNotEmpty ? reason : 'This voice room was closed'));
     });
 
     socket.on('voice_room:user_joined', (data) {
