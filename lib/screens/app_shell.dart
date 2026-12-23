@@ -281,7 +281,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               ),
             );
             if (mounted) {
-              unawaited(FeedService().loadMessageThreads());
+              FeedService().loadMessageThreads().ignore();
             }
             return;
           }

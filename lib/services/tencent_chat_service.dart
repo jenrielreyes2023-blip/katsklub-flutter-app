@@ -11,6 +11,7 @@ import 'package:tencent_cloud_chat_sdk/enum/V2TimConversationListener.dart';
 import 'package:tencent_cloud_chat_sdk/enum/V2TimSDKListener.dart';
 import 'package:tencent_cloud_chat_sdk/enum/log_level_enum.dart';
 import 'package:tencent_cloud_chat_sdk/enum/message_elem_type.dart';
+import 'package:tencent_cloud_chat_sdk/enum/message_status.dart';
 import 'package:tencent_cloud_chat_sdk/models/v2_tim_conversation.dart';
 import 'package:tencent_cloud_chat_sdk/models/v2_tim_message.dart';
 import 'package:tencent_cloud_chat_sdk/models/v2_tim_message_receipt.dart';
@@ -21,6 +22,7 @@ import '../config/api_config.dart';
 import '../models/user.dart';
 import 'auth_service.dart';
 import 'feed_service.dart';
+import 'unsent_messages.dart';
 
 /// Event emitted when a new C2C message arrives via Tencent Cloud Chat SDK.
 class TencentIncomingMessage {
@@ -222,6 +224,9 @@ class TencentChatService {
       onRecvNewMessage: (V2TimMessage msg) {
         unawaited(_handleIncomingV2TimMessage(msg));
       },
+      onRecvMessageRevoked: _handleRecalledMessage,
+      onRecvMessageRevokedWithInfo: (String msgID, _, __) =>
+          _handleRecalledMessage(msgID),
       onRecvC2CReadReceipt: (List<V2TimMessageReceipt> receiptList) {
         for (final r in receiptList) {
           final peerId = r.userID.trim();
@@ -265,6 +270,11 @@ class TencentChatService {
       },
     );
     convManager.addConversationListener(listener: _conversationListener!);
+  }
+
+  void _handleRecalledMessage(String msgID) {
+    if (msgID.trim().isEmpty) return;
+    FeedService.emitMessageUnsent(externalMsgId: msgID.trim());
   }
 
   void _setReadyState(bool loggedIn) {
@@ -1150,6 +1160,10 @@ class TencentChatService {
     List<DirectMessageAttachment>? resolvedAttachments,
   }) async {
     final msgIdStr = (msg.msgID ?? '').trim();
+    if (msg.status == MessageStatus.V2TIM_MSG_STATUS_LOCAL_REVOKED) {
+      UnsentMessages.add(externalMsgId: msgIdStr);
+      return null;
+    }
     final cloudMeta = _parseCloudCustomData(msg.cloudCustomData);
 
     // Bridge metadata from old-app socket mirror carries dbMessageId & attachments
@@ -1247,6 +1261,7 @@ class TencentChatService {
 
   /// Merges existing DB messages with Tencent C2C history messages,
   /// deduplicating by `id` and `externalMsgId`, and ordering chronologically.
+  /// Leaves out unsent messages and Tencent copies from a chat the user deleted.
   static List<DirectMessage> mergeAndDeduplicateMessages({
     required List<DirectMessage> dbMessages,
     required List<DirectMessage> tencentMessages,
@@ -1257,6 +1272,7 @@ class TencentChatService {
 
     // 1. Keep all DB messages first (authoritative for reactions, edits, replies, and old history)
     for (final m in dbMessages) {
+      if (UnsentMessages.isUnsent(m)) continue;
       if (m.id > 0 && !seenIds.add(m.id)) continue;
       final ext = (m.externalMsgId ?? '').trim();
       if (ext.isNotEmpty) {
@@ -1267,6 +1283,7 @@ class TencentChatService {
 
     // 2. Append any Tencent messages not already present in DB history
     for (final tm in tencentMessages) {
+      if (UnsentMessages.hidesTencentCopy(tm)) continue;
       if (tm.id > 0 && seenIds.contains(tm.id)) continue;
       final ext = (tm.externalMsgId ?? '').trim();
       if (ext.isNotEmpty && seenExternalIds.contains(ext)) continue;

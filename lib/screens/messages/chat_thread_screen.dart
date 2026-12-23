@@ -17,6 +17,7 @@ import '../../services/feed_service.dart';
 import '../../services/message_sound_service.dart';
 import '../../services/tencent_chat_service.dart';
 import '../../services/trtc_call_service.dart';
+import '../../services/unsent_messages.dart';
 import '../../widgets/feed_momentum_scroll_physics.dart';
 import '../../widgets/smooth_bottom_sheet.dart';
 import '../../widgets/special_name_text.dart';
@@ -64,6 +65,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   List<DirectMessage> _messages = const <DirectMessage>[];
   bool _hasMoreMessages = true;
   bool _isLoadingMoreMessages = false;
+  bool _olderLoadFailed = false;
+
+  /// Where the next older page starts. Null until the newest page is loaded.
+  int? _oldestDbMessageId;
 
   void _cacheCurrentMessages(int? threadId, List<DirectMessage> msgs) {
     if (threadId == null || threadId <= 0) return;
@@ -119,7 +124,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     if (initialId != null && initialId > 0) {
       final cached = _threadMessagesCache[initialId];
       if (cached != null && cached.isNotEmpty) {
-        _messages = cached;
+        _messages =
+            cached.where((m) => !UnsentMessages.isUnsent(m)).toList();
         _hasMoreMessages = cached.length >= 30;
       }
     }
@@ -361,12 +367,11 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   }
 
   void _onDmMessageDeleted(DirectMessageDeletedEvent event) {
-    final t = _thread;
-    if (t == null || event.threadId != t.id || !mounted) return;
+    if (!mounted || !_messages.any(event.matches)) return;
 
     setState(() {
-      _messages = _messages.where((m) => m.id != event.messageId).toList();
-      _cacheCurrentMessages(t.id, _messages);
+      _messages = _messages.where((m) => !event.matches(m)).toList();
+      _cacheCurrentMessages(_thread?.id, _messages);
     });
   }
 
@@ -611,16 +616,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
       if (!mounted) return;
 
       if (page != null) {
-        final merged = TencentChatService.mergeAndDeduplicateMessages(
-          dbMessages: page.messages,
-          tencentMessages: _messages.where((m) => m.id < 0).toList(),
-        );
-        setState(() {
-          _thread = page.thread;
-          _messages = merged;
-          _hasMoreMessages = page.messages.length >= 30;
-          _cacheCurrentMessages(page.thread.id, merged);
-        });
+        _showNewestPage(page);
+      } else if (_oldestDbMessageId == null) {
+        setState(() => _olderLoadFailed = true);
       }
 
       _loadWallpaperSettings(thread.id);
@@ -654,16 +652,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
       if (!mounted) return;
 
       if (page != null) {
-        final merged = TencentChatService.mergeAndDeduplicateMessages(
-          dbMessages: page.messages,
-          tencentMessages: _messages.where((m) => m.id < 0).toList(),
-        );
-        setState(() {
-          _thread = page.thread;
-          _messages = merged;
-          _hasMoreMessages = page.messages.length >= 30;
-          _cacheCurrentMessages(page.thread.id, merged);
-        });
+        _showNewestPage(page);
+      } else if (_oldestDbMessageId == null) {
+        setState(() => _olderLoadFailed = true);
       }
       _scrollToBottomSoon();
       if (page != null) {
@@ -709,49 +700,75 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     }
   }
 
+  void _showNewestPage(MessageThreadPage page) {
+    final merged = TencentChatService.mergeAndDeduplicateMessages(
+      dbMessages: page.messages,
+      tencentMessages: _messages.where((m) => m.id < 0).toList(),
+    );
+    setState(() {
+      _thread = page.thread;
+      _messages = merged;
+      _oldestDbMessageId = page.oldestMessageId;
+      _hasMoreMessages = page.messages.length >= 30;
+      _olderLoadFailed = false;
+      _cacheCurrentMessages(page.thread.id, merged);
+    });
+  }
+
   Future<void> _loadOlderMessages() async {
     final thread = _thread;
+    // Paging follows the database only: Tencent copies on this phone can be
+    // older than the loaded page, and starting from them would skip messages.
+    final beforeId = _oldestDbMessageId;
     if (thread == null ||
+        beforeId == null ||
         _isLoadingMoreMessages ||
-        !_hasMoreMessages ||
-        _messages.isEmpty) {
+        !_hasMoreMessages) {
       return;
     }
 
     setState(() {
       _isLoadingMoreMessages = true;
+      _olderLoadFailed = false;
     });
 
+    MessageThreadPage? page;
     try {
-      final oldestMessageId = _messages.first.id;
-      final page = await _feedService.loadMessageThread(
+      page = await _feedService.loadMessageThread(
         thread.id,
-        beforeId: oldestMessageId,
+        beforeId: beforeId,
       );
+    } catch (_) {}
+    if (!mounted) return;
 
-      if (!mounted) return;
+    setState(() {
+      _isLoadingMoreMessages = false;
+      // The newest page was reloaded meanwhile, so this page may leave a gap
+      if (_oldestDbMessageId != beforeId) return;
+      if (page == null) {
+        _olderLoadFailed = true;
+        return;
+      }
+      _messages = TencentChatService.mergeAndDeduplicateMessages(
+        dbMessages: [...page.messages, ..._messages.where((m) => m.id > 0)],
+        tencentMessages: _messages.where((m) => m.id < 0).toList(),
+      );
+      _oldestDbMessageId = page.oldestMessageId ?? beforeId;
+      _hasMoreMessages = page.messages.length >= 30;
+    });
+  }
 
-      setState(() {
-        if (page != null && page.messages.isNotEmpty) {
-          final existingIds = _messages.map((m) => m.id).toSet();
-          final newUnique =
-              page.messages.where((m) => !existingIds.contains(m.id)).toList();
-          if (newUnique.isNotEmpty) {
-            _messages = [...newUnique, ..._messages];
-            _hasMoreMessages = page.messages.length >= 30;
-          } else {
-            _hasMoreMessages = false;
-          }
-        } else {
-          _hasMoreMessages = false;
-        }
-        _isLoadingMoreMessages = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _isLoadingMoreMessages = false;
-      });
+  void _retryLoadingMessages() {
+    if (_oldestDbMessageId != null) {
+      _loadOlderMessages();
+      return;
+    }
+    setState(() => _olderLoadFailed = false);
+    final initialId = widget.initialThreadId;
+    if (_thread == null && initialId != null) {
+      _loadThreadById(initialId);
+    } else {
+      _loadThread();
     }
   }
 
@@ -764,13 +781,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         final page = await _feedService.loadMessageThread(threadId);
         if (!mounted || page == null) return;
         final currentIds = _messages.map((m) => m.id).toSet();
-        final fresh = page.messages
-            .where((m) => m.id > 0 && !currentIds.contains(m.id))
-            .toList();
-        if (fresh.isEmpty) return;
+        final hasFresh = page.messages.any(
+          (m) => !currentIds.contains(m.id) && !UnsentMessages.isUnsent(m),
+        );
+        if (!hasFresh) return;
         setState(() {
           _thread = page.thread;
-          _messages = [..._messages, ...fresh];
+          _messages = TencentChatService.mergeAndDeduplicateMessages(
+            dbMessages: [...page.messages, ..._messages.where((m) => m.id > 0)],
+            tencentMessages: _messages.where((m) => m.id < 0).toList(),
+          );
         });
         _scrollToBottomSoon();
         _feedService.markThreadRead(threadId);
@@ -904,6 +924,16 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     }
   }
 
+  void _restoreMessage(DirectMessage message) {
+    if (TencentChatService.isDuplicateMessage(_messages, message)) return;
+    setState(() {
+      _messages = TencentChatService.mergeAndDeduplicateMessages(
+        dbMessages: [..._messages, message],
+        tencentMessages: const <DirectMessage>[],
+      );
+    });
+  }
+
   void _startReplyTo(DirectMessage message) {
     if (!mounted) return;
     setState(() {
@@ -1032,8 +1062,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
                     _messages =
                         _messages.where((m) => m.id != message.id).toList();
                   });
-                  final ok = await _feedService.deleteMessage(message.id);
+                  final ok = await _feedService.unsendMessage(
+                    _thread?.id ?? message.conversationId,
+                    message,
+                  );
                   if (mounted) {
+                    if (!ok) _restoreMessage(message);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
@@ -1134,6 +1168,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
 
   Future<void> _showForwardPicker(DirectMessage message) async {
     final threadsFuture = _feedService.loadMessageThreads();
+    threadsFuture.ignore(); // the sheet below shows the error
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -1190,9 +1225,15 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
                     }
                     final threads = snapshot.data ?? const <MessageThread>[];
                     if (threads.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Center(child: Text('No conversations found')),
+                      return Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(
+                          child: Text(
+                            snapshot.hasError
+                                ? 'Could not load your chats'
+                                : 'No conversations found',
+                          ),
+                        ),
                       );
                     }
                     return ListView.builder(
@@ -1733,7 +1774,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
 
     final chatMessages = <ChatMessage>[];
 
-    if (_hasMoreMessages && _messages.isNotEmpty) {
+    if ((_hasMoreMessages && _messages.isNotEmpty) || _olderLoadFailed) {
       final sentinelTime = DateTime.now().subtract(const Duration(days: 365));
       chatMessages.add(
         SfDirectChatMessage(
@@ -1840,6 +1881,12 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
           (BuildContext context, int index, ChatMessage chatMessage) {
         if (chatMessage is SfDirectChatMessage) {
           final message = chatMessage.directMessage;
+          if (message.id == -998 && _olderLoadFailed) {
+            return MessagesRetryRow(
+              text: 'Could not load messages',
+              onRetry: _retryLoadingMessages,
+            );
+          }
           if (message.id == -998) {
             if (!_isLoadingMoreMessages) {
               WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -74,6 +74,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
   bool _isLoadingThreads = false;
   bool _hasLoadedThreadsOnce = false;
   bool _hasTriggeredInboxLoad = false;
+  bool _threadsLoadFailed = false;
 
   MessagesPageState _state = MessagesPageState.general;
   User? _currentUser;
@@ -90,6 +91,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
   StreamSubscription<MessageThread>? _dmThreadSub;
   StreamSubscription<DirectTypingEvent>? _dmTypingSub;
   StreamSubscription<DirectMessageReadEvent>? _dmReadSub;
+  StreamSubscription<DirectMessageDeletedEvent>? _dmDeletedSub;
   StreamSubscription<void>? _notesUpdatedSub;
   StreamSubscription<UserBubbleThemeEvent>? _userBubbleThemeSub;
   StreamSubscription<ThreadThemeUpdatedEvent>? _dmThreadThemeSub;
@@ -110,6 +112,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     _dmThreadSub = FeedService.dmThreadUpdatedStream.listen(_onDmThreadUpdated);
     _dmTypingSub = FeedService.dmTypingStream.listen(_onDmTyping);
     _dmReadSub = FeedService.dmReadStream.listen(_onDmRead);
+    _dmDeletedSub = FeedService.onDmMessageDeleted.listen(_onDmMessageDeleted);
     _notesUpdatedSub =
         FeedService.notesUpdatedStream.listen((_) => _reloadNotesOnly());
     _userBubbleThemeSub =
@@ -172,6 +175,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     _dmThreadSub?.cancel();
     _dmTypingSub?.cancel();
     _dmReadSub?.cancel();
+    _dmDeletedSub?.cancel();
     _notesUpdatedSub?.cancel();
     _userBubbleThemeSub?.cancel();
     _dmThreadThemeSub?.cancel();
@@ -247,6 +251,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
         _threads = _sortThreadsPinnedFirst(threads);
         _isLoadingThreads = false;
         _hasLoadedThreadsOnce = true;
+        _threadsLoadFailed = false;
       });
       _syncCache();
 
@@ -272,11 +277,23 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
       }
     } catch (_) {
       if (!mounted) return;
+      // Keep whatever is on screen: a failed refresh says nothing about the chats
       setState(() {
         _isLoadingThreads = false;
-        _hasLoadedThreadsOnce = true;
+        _threadsLoadFailed = true;
       });
     }
+  }
+
+  Future<void> _refreshThreads() async {
+    await _loadThreads();
+    if (!mounted || !_threadsLoadFailed || _threads.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Could not refresh your chats.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
 
   void _onTencentConversationsUpdated(List<V2TimConversation> conversations) {
@@ -468,6 +485,14 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     if (!event.message.sentByMe && senderId.isNotEmpty) {
       _clearTyping(event.threadId, senderId);
     }
+  }
+
+  void _onDmMessageDeleted(DirectMessageDeletedEvent event) {
+    final isPreview = _threads.any((t) {
+      final last = t.lastMessage;
+      return last != null && event.matches(last);
+    });
+    if (mounted && isPreview) _loadThreads();
   }
 
   void _onDmThreadUpdated(MessageThread updated) {
@@ -951,6 +976,22 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
     final isInitialLoading =
         _isLoadingThreads && !_hasLoadedThreadsOnce && _threads.isEmpty;
 
+    if (_threadsLoadFailed && !_hasLoadedThreadsOnce && _threads.isEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 180,
+            child: _isLoadingThreads
+                ? const Center(child: CircularProgressIndicator())
+                : MessagesRetryRow(
+                    text: 'Could not load your chats',
+                    onRetry: _loadThreads,
+                  ),
+          ),
+        ),
+      ];
+    }
+
     switch (_state) {
       case MessagesPageState.groups:
         if (isInitialLoading) {
@@ -1122,7 +1163,7 @@ class _MessagesInboxScreenState extends State<MessagesInboxScreen>
             MessagesPageHeader(onBack: widget.onBack),
             Expanded(
               child: RefreshIndicator(
-                onRefresh: _loadThreads,
+                onRefresh: _refreshThreads,
                 child: CustomScrollView(
                   cacheExtent: 500,
                   physics: const AlwaysScrollableScrollPhysics(),

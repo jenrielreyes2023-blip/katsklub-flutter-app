@@ -1257,6 +1257,39 @@ class MessagesThreadAvatar extends StatelessWidget {
   }
 }
 
+class MessagesRetryRow extends StatelessWidget {
+  const MessagesRetryRow({
+    super.key,
+    required this.text,
+    required this.onRetry,
+  });
+
+  final String text;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: 'SF Pro Rounded',
+              color: const Color(0xFF9CA3AF),
+              fontSize: 13.sp,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Try again')),
+        ],
+      ),
+    );
+  }
+}
+
 class MessagesInfoState extends StatelessWidget {
   const MessagesInfoState({
     required this.icon,

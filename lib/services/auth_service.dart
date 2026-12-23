@@ -9,6 +9,7 @@ import '../models/user.dart';
 import '../screens/messages/chat_thread_screen.dart';
 import 'push_notification_service.dart';
 import 'tencent_chat_service.dart';
+import 'unsent_messages.dart';
 import 'voice_room_controller.dart';
 
 class AuthResult {
@@ -944,6 +945,7 @@ class AuthService {
 
     // 0b. Logout from Tencent Cloud Chat SDK & clear in-memory DM cache
     ChatThreadScreen.clearMessageCache();
+    UnsentMessages.clear();
     try {
       await TencentChatService.instance.logout();
     } catch (e) {

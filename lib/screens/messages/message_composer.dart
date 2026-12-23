@@ -491,6 +491,9 @@ class _MessageComposerState extends State<MessageComposer> {
       if (useTencentTransport) {
         final bridgeMeta = <String, dynamic>{
           'threadId': '${thread.id}',
+          // Photos and their caption travel as separate Tencent messages; this
+          // lets the backend recall all of them when the message is unsent.
+          'batchId': '${DateTime.now().microsecondsSinceEpoch}',
           if (replyToId != null && replyToId > 0) 'replyToId': '$replyToId',
         };
 

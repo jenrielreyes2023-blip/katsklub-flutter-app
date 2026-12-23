@@ -19,6 +19,7 @@ import 'dynamic_bubble_skin_store.dart';
 import 'message_sound_service.dart';
 import 'presence_service.dart';
 import 'push_notification_service.dart';
+import 'unsent_messages.dart';
 
 class HomeFeedData {
   const HomeFeedData({
@@ -665,6 +666,10 @@ class MessageThreadPage {
 
   final MessageThread thread;
   final List<DirectMessage> messages;
+
+  int? get oldestMessageId => messages.isEmpty
+      ? null
+      : messages.map((m) => m.id).reduce((a, b) => a < b ? a : b);
 }
 
 class CommentCountChange {
@@ -749,12 +754,24 @@ class DirectMessageReactionEvent {
 
 class DirectMessageDeletedEvent {
   const DirectMessageDeletedEvent({
-    required this.threadId,
     required this.messageId,
+    this.externalMsgId,
   });
 
-  final int threadId;
+  /// 0 when only the Tencent id is known.
   final int messageId;
+  final String? externalMsgId;
+
+  bool matches(DirectMessage message) {
+    if (messageId > 0 && message.id == messageId) return true;
+    final external = (externalMsgId ?? '').trim();
+    return external.isNotEmpty && message.externalMsgId == external;
+  }
+}
+
+/// The chat list could not be loaded, which is not the same as having no chats.
+class MessageThreadsLoadException implements Exception {
+  const MessageThreadsLoadException();
 }
 
 class DirectMessageEditedEvent {
@@ -888,6 +905,7 @@ class FeedService {
   /// into FeedService's shared dmMessageStream with deduplication.
   static void emitExternalDirectMessage(DirectMessageEvent event) {
     final msg = event.message;
+    if (UnsentMessages.isUnsent(msg)) return;
     if (msg.id > 0 && !_seenDmMessageIds.add(msg.id)) {
       return;
     }
@@ -922,6 +940,17 @@ class FeedService {
         MessageSoundService.playIncoming();
       }
     }
+  }
+
+  /// Hides an unsent message everywhere in the app, now and after reloads.
+  static void emitMessageUnsent({int messageId = 0, String? externalMsgId}) {
+    UnsentMessages.add(messageId: messageId, externalMsgId: externalMsgId);
+    _dmDeletedController.add(
+      DirectMessageDeletedEvent(
+        messageId: messageId,
+        externalMsgId: externalMsgId,
+      ),
+    );
   }
 
   static void emitExternalReadEvent(DirectMessageReadEvent event) {
@@ -1406,14 +1435,9 @@ class FeedService {
       final map = Map<String, dynamic>.from(
         payload.map((key, value) => MapEntry(key.toString(), value)),
       );
-      final threadId = _readStaticInt(map['threadId']);
-      final messageId = _readStaticInt(map['messageId']);
-
-      _dmDeletedController.add(
-        DirectMessageDeletedEvent(
-          threadId: threadId,
-          messageId: messageId,
-        ),
+      emitMessageUnsent(
+        messageId: _readStaticInt(map['messageId']),
+        externalMsgId: map['externalMsgId']?.toString(),
       );
     });
 
@@ -3101,12 +3125,13 @@ class FeedService {
     return null;
   }
 
+  /// Throws [MessageThreadsLoadException] when offline or on a server error.
   Future<List<MessageThread>> loadMessageThreads() async {
     final startedAt = DateTime.now();
     final data = await _authenticatedGet('/api/messages/threads');
     final threads = data['threads'];
     if (threads is! List) {
-      return [];
+      throw const MessageThreadsLoadException();
     }
 
     final parsed = threads
@@ -3150,6 +3175,7 @@ class FeedService {
     if (data['ok'] != true || thread is! Map<String, dynamic>) {
       return null;
     }
+    UnsentMessages.readThreadResponse(threadId, data);
 
     return MessageThreadPage(
       thread: MessageThread.fromJson(thread),
@@ -3163,14 +3189,26 @@ class FeedService {
     );
   }
 
-  Future<bool> deleteMessage(int messageId) async {
-    if (messageId <= 0) return false;
-    try {
-      final res = await _authenticatedDelete('/api/messages/$messageId');
-      return res['ok'] == true;
-    } catch (_) {
+  /// Removes the user's own message for everyone in the chat.
+  Future<bool> unsendMessage(int threadId, DirectMessage message) async {
+    final externalMsgId = (message.externalMsgId ?? '').trim();
+    final Map<String, dynamic> res;
+    if (message.id > 0) {
+      res = await _authenticatedDelete('/api/messages/${message.id}');
+    } else if (externalMsgId.isNotEmpty) {
+      res = await _authenticatedPost(
+        '/api/messages/threads/$threadId/unsend',
+        body: {'externalMsgId': externalMsgId},
+      );
+    } else {
       return false;
     }
+    if (res['ok'] != true) return false;
+    emitMessageUnsent(
+      messageId: message.id > 0 ? message.id : 0,
+      externalMsgId: externalMsgId,
+    );
+    return true;
   }
 
   Future<bool> reactToMessage(int messageId, String emoji) async {
