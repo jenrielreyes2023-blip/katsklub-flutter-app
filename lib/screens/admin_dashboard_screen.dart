@@ -8,6 +8,8 @@ import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import 'shop_screen.dart';
 import '../services/promotions_service.dart';
+import '../services/voice_room_controller.dart';
+import '../services/zego_voice_service.dart';
 import '../widgets/admin_remote_theme_tab.dart';
 
 class _AdminAchievementOption {
@@ -425,7 +427,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
-        if (data['ok'] == true) {
+        if (data['ok'] == true && mounted) {
           setState(() {
             _zegoStatus = data;
             if (_zegoAppIdController.text.trim().isEmpty &&
@@ -446,6 +448,50 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     }
   }
 
+  bool get _isZegoBusy => _isSavingZego || _isTestingZego;
+
+  /// Tries the key with Zego itself. A wrong one would silence every voice room.
+  Future<bool> _zegoAccepts([({int appId, String appSign})? credentials]) async {
+    // Testing restarts the audio engine, which would cut off the room this phone is in
+    final problem = VoiceRoomController().currentRoom != null
+        ? 'Leave the voice room first.'
+        : await ZegoVoiceService().testCredentials(credentials);
+    if (problem != null) _showErrorSnackBar(problem);
+    return problem == null;
+  }
+
+  Future<bool> _postZego(String action, [Map<String, dynamic>? body]) async {
+    try {
+      final token = await _getToken();
+      if (token == null) return false;
+      final res = await http.post(
+        Uri.parse('${ApiConfig.apiBaseUrl}/api/admin/zego/$action'),
+        headers: _headers(token),
+        body: jsonEncode(body ?? const {}),
+      );
+      final data = jsonDecode(res.body);
+      if (res.statusCode != 200 || data['ok'] != true) {
+        _showErrorSnackBar(data['error']?.toString() ?? 'Failed to update the Zego config.');
+        return false;
+      }
+      if (mounted) {
+        setState(() {
+          _zegoStatus = data;
+          _zegoAppIdController.text = data['appId']?.toString() ?? '';
+          _zegoAppSignController.clear();
+        });
+      }
+      return true;
+    } catch (e) {
+      _showErrorSnackBar('An error occurred.');
+      return false;
+    }
+  }
+
+  static const _zegoSwitchWarning =
+      'All voice rooms will use it right away. Anyone who already used a voice room must close and '
+      'reopen the app, or they will not hear the others.';
+
   Future<void> _saveZegoConfig() async {
     final appId = int.tryParse(_zegoAppIdController.text.trim());
     final appSign = _zegoAppSignController.text.trim();
@@ -453,75 +499,52 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       _showErrorSnackBar('AppID must be a positive number.');
       return;
     }
-    if (appSign.isEmpty) {
-      _showErrorSnackBar('AppSign is required.');
+    if (!RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(appSign)) {
+      _showErrorSnackBar('AppSign must be 64 characters (0-9, a-f).');
       return;
     }
-    setState(() {
-      _isSavingZego = true;
-    });
+    setState(() => _isSavingZego = true);
     try {
-      final token = await _getToken();
-      if (token == null) return;
-
-      final url = Uri.parse('${ApiConfig.apiBaseUrl}/api/admin/zego/config');
-      final res = await http.post(
-        url,
-        headers: _headers(token),
-        body: jsonEncode({'appId': appId, 'appSign': appSign}),
+      if (!await _zegoAccepts((appId: appId, appSign: appSign)) || !mounted) return;
+      final confirmed = await _showConfirmDialog(
+        title: 'Replace the Zego key?',
+        content: 'Zego accepted the new key. $_zegoSwitchWarning',
+        isDestructive: true,
       );
-      final data = jsonDecode(res.body);
-      if (res.statusCode == 200 && data['ok'] == true) {
-        _zegoAppSignController.clear();
-        setState(() {
-          _zegoStatus = data;
-        });
+      if (confirmed != true) return;
+      if (await _postZego('config', {'appId': appId, 'appSign': appSign})) {
         _showSuccessSnackBar('Zego config saved.');
-      } else {
-        _showErrorSnackBar(data['error']?.toString() ?? 'Failed to save Zego config.');
       }
-    } catch (e) {
-      _showErrorSnackBar('An error occurred.');
     } finally {
-      if (mounted) {
-        setState(() {
-          _isSavingZego = false;
-        });
+      if (mounted) setState(() => _isSavingZego = false);
+    }
+  }
+
+  Future<void> _restoreZegoConfig() async {
+    final confirmed = await _showConfirmDialog(
+      title: 'Go back to the previous Zego key?',
+      content: _zegoSwitchWarning,
+      isDestructive: true,
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _isSavingZego = true);
+    try {
+      if (await _postZego('restore')) {
+        _showSuccessSnackBar('Previous Zego key restored. Tap Test to check it.');
       }
+    } finally {
+      if (mounted) setState(() => _isSavingZego = false);
     }
   }
 
   Future<void> _testZegoConfig() async {
-    setState(() {
-      _isTestingZego = true;
-    });
+    setState(() => _isTestingZego = true);
     try {
-      final token = await _getToken();
-      if (token == null) return;
-
-      final url = Uri.parse('${ApiConfig.apiBaseUrl}/api/admin/zego/test');
-      final res = await http.post(url, headers: _headers(token));
-      final data = jsonDecode(res.body);
-      if (res.statusCode == 200 && data['ok'] == true) {
-        setState(() {
-          _zegoStatus = data;
-        });
-        if (data['configured'] == true) {
-          _showSuccessSnackBar('Zego config is readable and valid.');
-        } else {
-          _showErrorSnackBar('Zego config is missing or invalid.');
-        }
-      } else {
-        _showErrorSnackBar('Failed to test Zego config.');
+      if (await _zegoAccepts()) {
+        _showSuccessSnackBar('Zego accepts the current key.');
       }
-    } catch (e) {
-      _showErrorSnackBar('An error occurred.');
     } finally {
-      if (mounted) {
-        setState(() {
-          _isTestingZego = false;
-        });
-      }
+      if (mounted) setState(() => _isTestingZego = false);
     }
   }
 
@@ -2795,7 +2818,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: _isTestingZego ? null : _testZegoConfig,
+                        onPressed: _isZegoBusy ? null : _testZegoConfig,
                         icon: _isTestingZego
                             ? const SizedBox(
                                 width: 14,
@@ -2809,7 +2832,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: _isSavingZego ? null : _saveZegoConfig,
+                        onPressed: _isZegoBusy ? null : _saveZegoConfig,
                         icon: _isSavingZego
                             ? const SizedBox(
                                 width: 14,
@@ -2825,6 +2848,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                     ),
                   ],
                 ),
+                if (_zegoStatus?['previous'] != null)
+                  TextButton.icon(
+                    onPressed: _isZegoBusy ? null : _restoreZegoConfig,
+                    icon: const Icon(Icons.history, size: 16),
+                    label: Text(
+                        'Restore previous key (AppID ${_zegoStatus!['previous']['appId']})'),
+                  ),
               ],
             ),
           ),

@@ -312,6 +312,51 @@ class ZegoVoiceService {
     }
   }
 
+  /// Connects to Zego once with [credentials], or with the ones the app uses now. Returns null if
+  /// Zego accepts them, or else what went wrong. The next room starts the engine again.
+  Future<String?> testCredentials([({int appId, String appSign})? credentials]) =>
+      _inTurn(() async {
+        if (_currentRoomId != null) return 'Leave the voice room first.';
+        final tested = credentials ?? await _fetchRemoteCredentials();
+        if (tested == null) return 'Could not read the Zego config from the server.';
+        await _destroyEngine();
+        final id = 'config_test_${DateTime.now().millisecondsSinceEpoch}';
+        try {
+          await ZegoExpressEngine.createEngineWithProfile(ZegoEngineProfile(
+            tested.appId,
+            ZegoScenario.HighQualityChatroom,
+            appSign: tested.appSign,
+          ));
+          final result = await ZegoExpressEngine.instance
+              .loginRoom(id, ZegoUser(id, id))
+              .timeout(const Duration(seconds: 15));
+          return switch (result.errorCode) {
+            0 => null,
+            ZegoErrorCode.EngineAppidIncorrectOrNotOnline ||
+            ZegoErrorCode.EngineAppsignIncorrect ||
+            ZegoErrorCode.RoomErrorAuthenticationFailed =>
+              'Zego refused this AppID and AppSign (${result.errorCode}).',
+            _ => 'Could not connect to Zego (${result.errorCode}).',
+          };
+        } on TimeoutException {
+          return 'Zego did not answer. Check your internet and try again.';
+        } catch (e) {
+          return 'Could not start Zego with this key: $e';
+        } finally {
+          await _logoutQuietly(id);
+          await _destroyEngine();
+        }
+      });
+
+  Future<void> _destroyEngine() async {
+    try {
+      await ZegoExpressEngine.destroyEngine();
+    } catch (_) {}
+    _isInitialized = false;
+    _initFuture = null;
+    _mediaPlayer = null;
+  }
+
   /// Join a Voice Room in ZegoCloud
   Future<bool> joinRoom({
     required String roomId,
@@ -740,12 +785,7 @@ class ZegoVoiceService {
     try {
       await _leaveRoom(); // the app is closing, no time to wait for a login
     } catch (_) {}
-    try {
-      await ZegoExpressEngine.destroyEngine();
-    } catch (_) {}
-    _isInitialized = false;
-    _initFuture = null;
-    _mediaPlayer = null;
+    await _destroyEngine();
     _isPublishing = false;
     _currentRoomId = null;
   }
