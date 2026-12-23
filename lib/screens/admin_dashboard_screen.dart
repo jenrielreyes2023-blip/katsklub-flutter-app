@@ -93,6 +93,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   Map<String, dynamic>? _rcloneStatus;
   Map<String, dynamic>? _r2Status;
   Map<String, dynamic>? _awsStatus;
+  Map<String, dynamic>? _zegoStatus;
 
   // Loading States
   bool _isLoadingUsers = false;
@@ -102,6 +103,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   bool _isLoadingRclone = false;
   bool _isLoadingR2 = false;
   bool _isLoadingAWS = false;
+  bool _isLoadingZego = false;
   bool _isShopStateLoading = true;
   List<Promotion> _promotionsList = [];
   bool _isLoadingPromotions = false;
@@ -111,6 +113,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   bool _isTestingAWS = false;
   bool _isRestartingRclone = false;
   bool _isResettingPostcards = false;
+  bool _isSavingZego = false;
+  bool _isTestingZego = false;
 
   // Search Queries
   String _userSearchQuery = '';
@@ -119,6 +123,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   // Controllers
   final TextEditingController _userSearchController = TextEditingController();
   final TextEditingController _postSearchController = TextEditingController();
+  final TextEditingController _zegoAppIdController = TextEditingController();
+  final TextEditingController _zegoAppSignController = TextEditingController();
 
   // Flag Tab Inner Segment
   int _flagSegmentIndex = 0; // 0 = Posts, 1 = Stories
@@ -162,6 +168,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     _fetchRcloneStatus();
     _fetchR2Status();
     _fetchAWSStatus();
+    _fetchZegoConfig();
     _loadAdminShopSettings();
     _fetchAdminFrames();
     _fetchAdminEffects();
@@ -176,6 +183,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     _frameSearchController.dispose();
     _effectSearchController.dispose();
     _themeSearchController.dispose();
+    _zegoAppIdController.dispose();
+    _zegoAppSignController.dispose();
     super.dispose();
   }
 
@@ -399,6 +408,120 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       setState(() {
         _isLoadingAWS = false;
       });
+    }
+  }
+
+
+  Future<void> _fetchZegoConfig() async {
+    setState(() {
+      _isLoadingZego = true;
+    });
+    try {
+      final token = await _getToken();
+      if (token == null) return;
+
+      final url = Uri.parse('${ApiConfig.apiBaseUrl}/api/admin/zego/config');
+      final res = await http.get(url, headers: _headers(token));
+
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['ok'] == true) {
+          setState(() {
+            _zegoStatus = data;
+            if (_zegoAppIdController.text.trim().isEmpty &&
+                data['appId'] != null) {
+              _zegoAppIdController.text = data['appId'].toString();
+            }
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching Zego config: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingZego = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _saveZegoConfig() async {
+    final appId = int.tryParse(_zegoAppIdController.text.trim());
+    final appSign = _zegoAppSignController.text.trim();
+    if (appId == null || appId <= 0) {
+      _showErrorSnackBar('AppID must be a positive number.');
+      return;
+    }
+    if (appSign.isEmpty) {
+      _showErrorSnackBar('AppSign is required.');
+      return;
+    }
+    setState(() {
+      _isSavingZego = true;
+    });
+    try {
+      final token = await _getToken();
+      if (token == null) return;
+
+      final url = Uri.parse('${ApiConfig.apiBaseUrl}/api/admin/zego/config');
+      final res = await http.post(
+        url,
+        headers: _headers(token),
+        body: jsonEncode({'appId': appId, 'appSign': appSign}),
+      );
+      final data = jsonDecode(res.body);
+      if (res.statusCode == 200 && data['ok'] == true) {
+        _zegoAppSignController.clear();
+        setState(() {
+          _zegoStatus = data;
+        });
+        _showSuccessSnackBar('Zego config saved.');
+      } else {
+        _showErrorSnackBar(data['error']?.toString() ?? 'Failed to save Zego config.');
+      }
+    } catch (e) {
+      _showErrorSnackBar('An error occurred.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSavingZego = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _testZegoConfig() async {
+    setState(() {
+      _isTestingZego = true;
+    });
+    try {
+      final token = await _getToken();
+      if (token == null) return;
+
+      final url = Uri.parse('${ApiConfig.apiBaseUrl}/api/admin/zego/test');
+      final res = await http.post(url, headers: _headers(token));
+      final data = jsonDecode(res.body);
+      if (res.statusCode == 200 && data['ok'] == true) {
+        setState(() {
+          _zegoStatus = data;
+        });
+        if (data['configured'] == true) {
+          _showSuccessSnackBar('Zego config is readable and valid.');
+        } else {
+          _showErrorSnackBar('Zego config is missing or invalid.');
+        }
+      } else {
+        _showErrorSnackBar('Failed to test Zego config.');
+      }
+    } catch (e) {
+      _showErrorSnackBar('An error occurred.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isTestingZego = false;
+        });
+      }
     }
   }
 
@@ -2611,6 +2734,102 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Section: ZegoCloud voice config
+          _buildServiceHeaderCard(
+            title: 'ZegoCloud Voice',
+            subtitle: 'Voice room AppID and AppSign',
+            icon: Icons.mic_outlined,
+            color: Colors.teal.shade700,
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildStatusRow(
+                  label: 'Zego config',
+                  isActive: _zegoStatus?['configured'] == true,
+                  activeText: 'Configured',
+                  inactiveText: 'Not configured',
+                ),
+                if (_isLoadingZego) ...[
+                  const SizedBox(height: 12),
+                  const LinearProgressIndicator(),
+                ],
+                const Divider(height: 24),
+                _buildConfigTextRow('AppID',
+                    _zegoStatus?['appId']?.toString() ?? '(Not set)'),
+                _buildConfigTextRow('AppSign Configured',
+                    _zegoStatus?['appSignConfigured'] == true ? 'Yes' : 'No'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _zegoAppIdController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'AppID',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _zegoAppSignController,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'AppSign',
+                    hintText: 'Paste new AppSign to replace',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _isTestingZego ? null : _testZegoConfig,
+                        icon: _isTestingZego
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.flourescent_outlined, size: 16),
+                        label: const Text('Test'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: _isSavingZego ? null : _saveZegoConfig,
+                        icon: _isSavingZego
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.save_outlined, size: 16),
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.teal.shade700),
+                        label: const Text('Save',
+                            style: TextStyle(color: Colors.white)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+
           // Section A: Rclone Config
           _buildServiceHeaderCard(
             title: 'Rclone (Google Drive mount)',
