@@ -698,9 +698,9 @@ class VoiceRoomController extends ChangeNotifier {
       return;
     }
 
-    if (!isMusicBroadcaster) {
-      // Remote DJ / Admin / Listener: emit play event to socket so server assigns broadcasterId
-      // (Host if present, otherwise seated DJ or seated Admin) and broadcasts music_updated.
+    if (!isMusicBroadcaster || (emitToServer && _playsOnAnotherPhone(track))) {
+      // Not for this phone to play: ask the server, which names the phone that will (the one of
+      // whoever added the song) and broadcasts music_updated.
       final user = currentUser;
       final socket = FeedService.getSocket();
       final targetQueueIndex = queueIndex ?? _currentQueueIndex;
@@ -965,15 +965,16 @@ class VoiceRoomController extends ChangeNotifier {
   Future<void> _stopLocalMusicInternal() async {
     _stopHostMusicSyncTimer();
     _musicLoadGeneration++;
+    // Before waiting for anything: another phone may already be playing by the time this one is quiet
+    _localPlaybackActive = false;
+    _currentPlayingTrackId = null;
+    _isRoomMusicPlaying = false;
+    _isRoomMusicLoading = false;
     try {
       await _roomMusicPlayerStateSub?.cancel();
       _roomMusicPlayerStateSub = null;
       await _roomMusicPlayerDurationSub?.cancel();
       _roomMusicPlayerDurationSub = null;
-      _localPlaybackActive = false;
-      _currentPlayingTrackId = null;
-      _isRoomMusicPlaying = false;
-      _isRoomMusicLoading = false;
       await ZegoVoiceService().stopBackgroundMusic();
       await GlobalAudioPlayerService.instance.stopVoiceRoomMusic();
     } catch (e) {
@@ -1071,6 +1072,17 @@ class VoiceRoomController extends ChangeNotifier {
       return myId == _musicBroadcasterId;
     }
     return isHost && isHostInRoom;
+  }
+
+  /// Whether someone else here added [track]. Starting it on this phone first would let the room hear
+  /// its beginning twice.
+  bool _playsOnAnotherPhone(VoiceRoomMusicTrack track) {
+    final addedBy = track.addedByUserId?.toString();
+    if (addedBy == null || addedBy == currentUser?.id?.toString()) return false;
+    if (FeedService.getSocket()?.connected != true) return false;
+    final room = _currentRoom!;
+    if (addedBy == room.host.id.toString()) return isHostInRoom;
+    return room.seats.any((s) => s.user?.id.toString() == addedBy);
   }
 
   /// Fetches up to [limit] active recommended voice rooms excluding the current room.

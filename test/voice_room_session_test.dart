@@ -840,6 +840,57 @@ void main() {
     expect(controller.isRoomMusicPlaying, isTrue);
   });
 
+  testWidgets('my song plays here, and the next one on the phone of who added it', (tester) async {
+    serverRoom = _room(seated: true); // no host or admin
+    await openRoom(tester, serverRoom);
+    Map<String, dynamic> songs(int current, {required int dj}) {
+      final queue = [
+        for (final (id, addedBy) in [('mine', 20), ('theirs', 10), ('mine2', 20)])
+          {'id': id, 'title': id, 'artist': 'A', 'streamUrl': '/music/$id.m4a', 'addedByUserId': addedBy},
+      ];
+      return {
+        'roomId': 7, 'action': 'play', 'isEnabled': true, 'isPlaying': true, 'queue': queue,
+        'currentTrack': queue[current], 'currentQueueIndex': current, 'broadcasterId': dj,
+        'positionMs': 0, 'durationMs': 180000,
+      };
+    }
+
+    await tester.runAsync(() async {
+      socket.receive('voice_room:music_updated', songs(0, dj: 20));
+      await wait(100);
+    });
+    expect(_audioCalls('mediaPlayerStart'), hasLength(1));
+
+    // The song ends: the other phone starts the next one, this one stays quiet
+    await tester.runAsync(() async {
+      ZegoVoiceService().onMusicCompleted!();
+      await wait(100);
+    });
+    expect(socket.sentOf('voice_room:music_play').single['track']['id'], 'theirs');
+    expect(_audioCalls('mediaPlayerStart'), hasLength(1));
+    await tester.runAsync(() async {
+      socket.receive('voice_room:music_updated', songs(1, dj: 10));
+      await wait(100);
+    });
+    expect(controller.isMusicBroadcaster, isFalse);
+    expect(controller.isRoomMusicPlaying, isTrue);
+    expect(_audioCalls('mediaPlayerStart'), hasLength(1));
+
+    // and then my own song again
+    await tester.runAsync(() async {
+      socket.receive('voice_room:music_updated', songs(2, dj: 20));
+      await wait(100);
+    });
+    expect(_audioCalls('mediaPlayerStart'), hasLength(2));
+
+    // If the server says this phone plays someone else's song after all, it does
+    await tester.runAsync(() async {
+      socket.receive('voice_room:music_updated', songs(1, dj: 20));
+      await wait(100);
+    });
+    expect(_audioCalls('mediaPlayerStart'), hasLength(3));
+  });
+
   group('audio pass', () {
     // Every test starts without an engine left over from another one
     setUp(() async {
