@@ -104,6 +104,11 @@ class ApiConfig {
     return '$apiBaseUrl/$url';
   }
 
+  /// Picture for a video sent in a chat, made by the backend.
+  static String videoThumbUrl(String videoUrl) =>
+      '$apiBaseUrl/api/video-thumb?url='
+      '${Uri.encodeQueryComponent(_migrateLegacyHost(videoUrl.trim()))}';
+
   static int _normalizedPort(Uri uri) {
     if (uri.hasPort) {
       return uri.port;

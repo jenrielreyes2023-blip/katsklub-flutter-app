@@ -148,8 +148,9 @@ class MessageBubble extends StatelessWidget {
 
     final attachments = message.attachments;
     final body = message.body.trim();
-    final imageOnly =
-        attachments.length == 1 && attachments.first.isImage && body.isEmpty;
+    final pictureOnly = attachments.length == 1 &&
+        (attachments.first.isImage || attachments.first.isVideo) &&
+        body.isEmpty;
 
     // An explicit per-conversation skin choice wins over the globally
     // equipped Store skin for each participant in that thread, and is
@@ -185,8 +186,8 @@ class MessageBubble extends StatelessWidget {
     final isCyberpunk = senderBubbleSkin == 'cyberpunk' ||
         senderBubbleSkin == 'cyberpunk_bubble' ||
         (sentByMe && (theme.id == 'cyberpunk' || theme.id == 'cyberpunk_bubble'));
-    final isCyberpunkCustom = isCyberpunk && !imageOnly;
-    final useCustomAsset = (isSagittarius || isBoba) && !imageOnly;
+    final isCyberpunkCustom = isCyberpunk && !pictureOnly;
+    final useCustomAsset = (isSagittarius || isBoba) && !pictureOnly;
     final customAssetTextColor = isCyberpunkCustom
         ? const Color(0xFFF0FDFA)
         : (isBoba ? const Color(0xFF5B3A29) : const Color(0xFF381E00));
@@ -195,7 +196,7 @@ class MessageBubble extends StatelessWidget {
         ? DynamicBubbleSkinStore.byKey(senderBubbleSkin)
         : null;
     final useDynamicImage =
-        dynamicSkin != null && dynamicSkin.isImageSkin && !imageOnly;
+        dynamicSkin != null && dynamicSkin.isImageSkin && !pictureOnly;
     final useAnyImageBubble = useCustomAsset || useDynamicImage;
     final useDynamicStyle =
         dynamicSkin != null && !useCustomAsset && !isCyberpunkCustom;
@@ -431,7 +432,7 @@ class MessageBubble extends StatelessWidget {
             constraints: BoxConstraints(
               maxWidth: MediaQuery.sizeOf(context).width * 0.72,
             ),
-            padding: imageOnly
+            padding: pictureOnly
                 ? const EdgeInsets.all(4)
                 : (useAnyImageBubble
                     ? const EdgeInsets.symmetric(horizontal: 16, vertical: 11)
@@ -515,7 +516,7 @@ class MessageBubble extends StatelessWidget {
           ],
         ],
       );
-    } else if (dynamicSkin != null && dynamicSkin.hasOrnaments && !imageOnly) {
+    } else if (dynamicSkin != null && dynamicSkin.hasOrnaments && !pictureOnly) {
       decoratedBubble = DynamicBubbleOrnamentStack(
         skin: dynamicSkin,
         sentByMe: sentByMe,
@@ -913,30 +914,33 @@ class _SingleMessageAttachmentView extends StatelessWidget {
       );
     }
 
-    final icon = attachment.isVideo
-        ? Icons.play_arrow_rounded
-        : Icons.insert_drive_file_outlined;
+    if (attachment.isVideo) {
+      return _MessageImageTile(
+        attachment: attachment,
+        width: 160,
+        height: 200,
+        borderRadius: 14,
+        onTap: () => MessageVideoViewer.open(context, attachment),
+      );
+    }
+
     final title = attachment.name.isEmpty
         ? 'Attachment'
         : attachment.name;
 
     return _MessageAttachmentRow(
-      icon: icon,
+      icon: Icons.insert_drive_file_outlined,
       title: title,
       subtitle: _formatAttachmentSize(attachment.size),
       sentByMe: sentByMe,
       theme: theme,
-      trailing: attachment.isVideo
-          ? null
-          : MessageFileDownloadIcon(
-              attachment: attachment,
-              color: sentByMe ? theme.ownBubbleText : theme.otherBubbleText,
-            ),
+      trailing: MessageFileDownloadIcon(
+        attachment: attachment,
+        color: sentByMe ? theme.ownBubbleText : theme.otherBubbleText,
+      ),
       onTap: attachment.url.isEmpty
           ? null
-          : () => attachment.isVideo
-              ? MessageVideoViewer.open(context, attachment)
-              : saveMessageFile(context, attachment),
+          : () => saveMessageFile(context, attachment),
     );
   }
 }
@@ -1020,6 +1024,7 @@ class _MessageImageGallery extends StatelessWidget {
   }
 }
 
+/// A photo, or the picture of a video with a play button on it.
 class _MessageImageTile extends StatelessWidget {
   const _MessageImageTile({
     required this.attachment,
@@ -1039,6 +1044,7 @@ class _MessageImageTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cacheW = (width * dpr).toInt();
+    final isVideo = attachment.isVideo;
 
     return Material(
       color: Colors.transparent,
@@ -1046,26 +1052,53 @@ class _MessageImageTile extends StatelessWidget {
         onTap: onTap,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(borderRadius),
-          child: CachedNetworkImage(
-            imageUrl: ApiConfig.assetUrl(attachment.url),
-            width: width,
-            height: height,
-            memCacheWidth: cacheW > 0 ? cacheW : null,
-            fit: BoxFit.cover,
-            placeholder: (context, url) => _ImageTileSkeleton(
-              width: width,
-              height: height,
-              borderRadius: borderRadius,
-            ),
-            errorWidget: (_, __, ___) => Container(
-              width: width,
-              height: height,
-              color: const Color(0xFFF3F4F6),
-              child: const Icon(
-                Icons.broken_image_outlined,
-                color: Color(0xFF6B7280),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              CachedNetworkImage(
+                imageUrl: isVideo
+                    ? ApiConfig.videoThumbUrl(attachment.url)
+                    : ApiConfig.assetUrl(attachment.url),
+                width: width,
+                height: height,
+                // Video pictures are small already
+                memCacheWidth: cacheW > 0 && !isVideo ? cacheW : null,
+                fit: BoxFit.cover,
+                placeholder: (context, url) => _ImageTileSkeleton(
+                  width: width,
+                  height: height,
+                  borderRadius: borderRadius,
+                ),
+                errorWidget: (_, __, ___) => Container(
+                  width: width,
+                  height: height,
+                  color: isVideo
+                      ? const Color(0xFF27272A)
+                      : const Color(0xFFF3F4F6),
+                  child: isVideo
+                      ? null
+                      : const Icon(
+                          Icons.broken_image_outlined,
+                          color: Color(0xFF6B7280),
+                        ),
+                ),
               ),
-            ),
+              if (isVideo)
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: const BoxDecoration(
+                    color: Color(0x8C000000),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 32,
+                    semanticLabel: 'Play video',
+                  ),
+                ),
+            ],
           ),
         ),
       ),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 // ignore: implementation_imports
 import 'package:file_picker/src/platform/file_picker_platform_interface.dart';
@@ -233,7 +234,21 @@ void main() {
       await _settle(tester);
       expect(requested, [Uri.parse(_fileUrl)]);
 
-      await tester.tap(find.text('clip.mp4'));
+      // The video shows as a picture with a play button, not as a file name
+      expect(find.text('clip.mp4'), findsNothing);
+      final pictures = tester
+          .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+          .map((image) => image.imageUrl);
+      expect(
+        pictures,
+        contains(
+          endsWith(
+            '/api/video-thumb?url='
+            'https%3A%2F%2Fmedia.katsklub.co.uk%2Fv.mp4',
+          ),
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
       await _settle(tester);
       expect(find.byType(MessageVideoViewer), findsOneWidget);
       // There is no video engine in tests, so this also covers the error state
