@@ -1304,7 +1304,7 @@ enum _ProfileAchievementTheme {
       iconWidth: 0,
       iconHeight: 0,
       assetPillPath:
-          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker-v35.webp',
+          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker-v36-fast.webp',
       pillHeight: 40,
       assetAspectRatio: 400.0 / 160.0,
     ),
@@ -1321,7 +1321,7 @@ enum _ProfileAchievementTheme {
       iconWidth: 0,
       iconHeight: 0,
       assetPillPath:
-          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/content-v11-smooth.webp',
+          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/content-v12-fast.webp',
       pillHeight: 40,
       assetAspectRatio: 400.0 / 160.0,
     ),
