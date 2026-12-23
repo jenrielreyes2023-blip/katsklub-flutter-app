@@ -162,7 +162,7 @@ void main() {
   testWidgets('a key is not tested while in a room, which would cut its audio', (tester) async {
     await http.runWithClient(() async {
       final zego = ZegoVoiceService();
-      expect(await zego.joinRoom(roomId: 'r', userId: '1', userName: 'me'), isTrue);
+      expect(await zego.joinRoom(voiceRoomId: 7, roomId: 'r', userId: '1', userName: 'me'), isTrue);
       audio.clear();
       expect(await zego.testCredentials(), 'Leave the voice room first.');
       expect(audio, isEmpty);
@@ -170,7 +170,7 @@ void main() {
       expect(await zego.testCredentials(), isNull);
       // and a room can be joined again afterwards, with a fresh engine
       audio.clear();
-      expect(await zego.joinRoom(roomId: 'r', userId: '1', userName: 'me'), isTrue);
+      expect(await zego.joinRoom(voiceRoomId: 7, roomId: 'r', userId: '1', userName: 'me'), isTrue);
       expect(testedKey(), contains(oldSign));
       await zego.leaveRoom();
     }, () => api);

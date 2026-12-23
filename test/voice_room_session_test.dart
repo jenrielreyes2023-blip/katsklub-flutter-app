@@ -13,6 +13,7 @@ import 'package:katsklub_flutter/providers/theme_provider.dart';
 import 'package:katsklub_flutter/screens/voice_room/voice_room_screen.dart';
 import 'package:katsklub_flutter/services/feed_service.dart';
 import 'package:katsklub_flutter/services/voice_room_controller.dart';
+import 'package:katsklub_flutter/services/zego_voice_service.dart';
 import 'package:katsklub_flutter/utils/update_checker.dart';
 import 'package:katsklub_flutter/widgets/voice_room_mini_overlay.dart';
 import 'package:provider/provider.dart';
@@ -65,6 +66,9 @@ class _FakeSocket implements io.Socket {
 final List<({String method, Map args})> _audio = [];
 List<Map> _audioCalls(String method) =>
     [for (final c in _audio) if (c.method == method) c.args];
+
+String _passIn(Map login) => (login['config'] as Map)['token'] as String;
+Map _engineProfile() => _audioCalls('createEngineWithProfile').last['profile'] as Map;
 
 const _me = {'id': 20, 'username': 'me', 'fullName': 'Me'};
 
@@ -120,6 +124,10 @@ void main() {
   late int balanceChecks;
   Completer<void>? loginRunning; // holds back the audio login until completed
   late Duration logoutTime;
+  late int passStatus; // the server's answer to an audio pass; 503 means not set up
+  late int passSeconds; // how long a pass lasts
+  late int passesGiven;
+  late int passError; // what Zego says to a login with a pass
 
   // Answers for the few API calls a room makes; everything else is an empty 404.
   final api = MockClient((request) async {
@@ -136,6 +144,15 @@ void main() {
     if (path.endsWith('/api/wallet')) {
       balanceChecks++;
       return http.Response('{"balanceCents":10000}', 200);
+    }
+    if (path.endsWith('/audio-token')) {
+      if (passStatus != 200) return http.Response('{"ok":false}', passStatus);
+      return http.Response(
+        jsonEncode({
+          'ok': true, 'appId': 271234787, 'token': 'pass-${++passesGiven}', 'expiresIn': passSeconds,
+        }),
+        200,
+      );
     }
     if (path.endsWith('/api/voice-rooms/7')) {
       return http.Response(jsonEncode({'ok': true, 'room': serverRoom}), 200);
@@ -161,6 +178,10 @@ void main() {
     balanceChecks = 0;
     loginRunning = null;
     logoutTime = Duration.zero;
+    passStatus = 503;
+    passSeconds = 3600;
+    passesGiven = 0;
+    passError = 0;
     _audio.clear();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -179,7 +200,10 @@ void main() {
           'mediaPlayerGetCurrentState' => 1,
           'mediaPlayerSeekTo' => {'errorCode': 0},
           'mediaPlayerGetPublishVolume' || 'mediaPlayerGetPlayVolume' => 85,
-          'loginRoom' => {'errorCode': loginError, 'extendedData': '{}'},
+          'loginRoom' => {
+              'errorCode': _passIn(call.arguments as Map).isEmpty ? loginError : passError,
+              'extendedData': '{}',
+            },
           'logoutRoom' => {'errorCode': 0, 'extendedData': '{}'},
           _ => null,
         };
@@ -814,5 +838,73 @@ void main() {
     });
     expect(_audioCalls('mediaPlayerStart'), hasLength(1));
     expect(controller.isRoomMusicPlaying, isTrue);
+  });
+
+  group('audio pass', () {
+    // Every test starts without an engine left over from another one
+    setUp(() async {
+      await ZegoVoiceService().teardownOnAppDetached();
+      _audio.clear();
+    });
+
+    testWidgets('a room is joined with a pass and without the AppSign', (tester) async {
+      passStatus = 200;
+      await openRoom(tester, _room());
+      expect(_passIn(_audioCalls('loginRoom').single), 'pass-1');
+      expect(_engineProfile()['appSign'], anyOf(isNull, isEmpty));
+      expect(ZegoVoiceService().currentRoomId, 'code-7');
+    });
+
+    testWidgets('until the server has passes, the AppSign still works', (tester) async {
+      await openRoom(tester, _room());
+      expect(_passIn(_audioCalls('loginRoom').single), isEmpty);
+      expect(_engineProfile()['appSign'], hasLength(64));
+      expect(ZegoVoiceService().currentRoomId, 'code-7');
+    });
+
+    testWidgets('someone the server refuses does not get the audio another way', (tester) async {
+      passStatus = 403;
+      await openRoom(tester, _room());
+      expect(_audioCalls('loginRoom'), isEmpty);
+      expect(ZegoVoiceService().currentRoomId, isNull);
+      await finishToast(tester);
+    });
+
+    testWidgets('passes Zego does not accept do not silence the rooms', (tester) async {
+      passStatus = 200;
+      passError = 1002033;
+      await openRoom(tester, _room());
+      expect([for (final l in _audioCalls('loginRoom')) _passIn(l)], ['pass-1', '']);
+      expect(_engineProfile()['appSign'], hasLength(64));
+      expect(ZegoVoiceService().currentRoomId, 'code-7');
+    });
+
+    testWidgets('a lost connection is not mistaken for a refused pass', (tester) async {
+      passStatus = 200;
+      passError = 1002030;
+      await openRoom(tester, _room());
+      expect(_audioCalls('loginRoom'), hasLength(1));
+      await finishToast(tester);
+    });
+
+    testWidgets('a pass is renewed before it runs out', (tester) async {
+      passStatus = 200;
+      await openRoom(tester, _room());
+      await tester.runAsync(() => withApi(() async {
+            ZegoExpressEngine.onRoomTokenWillExpire!('code-7', 30);
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }));
+      expect(_audioCalls('renewToken').single['token'], 'pass-2');
+    });
+
+    testWidgets('an old pass is renewed before talking', (tester) async {
+      passStatus = 200;
+      passSeconds = 30;
+      serverRoom = _room(seated: true);
+      await openRoom(tester, serverRoom);
+      final steps = [for (final c in _audio) c.method];
+      expect(steps, contains('renewToken'));
+      expect(steps.indexOf('renewToken'), lessThan(steps.indexOf('startPublishingStream')));
+    });
   });
 }

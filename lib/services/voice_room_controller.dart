@@ -1237,6 +1237,7 @@ class VoiceRoomController extends ChangeNotifier {
     if (room == null || user == null) return false;
     final visit = _visit;
     final connected = await ZegoVoiceService().joinRoom(
+      voiceRoomId: room.id,
       roomId: room.roomCode.isNotEmpty ? room.roomCode : 'room_${room.id}',
       userId: user.id.toString(),
       userName: user.fullName ?? user.username ?? 'User',

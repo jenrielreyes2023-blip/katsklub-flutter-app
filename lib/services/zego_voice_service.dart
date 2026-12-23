@@ -4,7 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
+import '../config/api_config.dart';
+import 'auth_service.dart';
 import 'voice_room_foreground_service.dart';
+
+/// Lets this user into the audio of one room for a while, so the app needs no AppSign.
+typedef _AudioPass = ({int appId, String token, DateTime expiresAt});
 
 /// Global Singleton Service managing ZegoCloud RTC Engine for KatsKlub Voice Rooms.
 class ZegoVoiceService {
@@ -42,7 +47,40 @@ class ZegoVoiceService {
     return null;
   }
 
+  /// Asks our server for a pass. `refused` means this user may not enter the room. Without a pass
+  /// (not set up yet, or unreachable) the AppSign is used instead.
+  static Future<({_AudioPass? pass, bool refused})> _fetchPass(int voiceRoomId) async {
+    try {
+      final token = await AuthService().getToken();
+      final response = await http.get(
+        ApiConfig.uri('/api/voice-rooms/$voiceRoomId/audio-token'),
+        headers: {if (token != null) 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 5));
+      if (response.statusCode == 403) return (pass: null, refused: true);
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        return (
+          pass: (
+            appId: data['appId'] as int,
+            token: data['token'] as String,
+            expiresAt: DateTime.now().add(Duration(seconds: data['expiresIn'] as int)),
+          ),
+          refused: false,
+        );
+      }
+    } catch (e) {
+      debugPrint('[ZegoVoiceService] audio pass error: $e');
+    }
+    return (pass: null, refused: false);
+  }
+
   bool _isInitialized = false;
+
+  /// The AppID of an engine that connects with passes; null when it was started with the AppSign.
+  int? _passAppId;
+
+  /// The room our pass is for, and when it runs out; null when connected with the AppSign.
+  ({int voiceRoomId, DateTime expiresAt})? _pass;
   String? _currentRoomId;
   String? _myStreamId;
   bool _isPublishing = false;
@@ -109,9 +147,11 @@ class ZegoVoiceService {
     if (_isInitialized) return true;
 
     try {
-      final remote = await _fetchRemoteCredentials();
-      final effectiveAppId = remote?.appId ?? appID;
-      final effectiveAppSign = remote?.appSign ?? appSign;
+      final passAppId = _passAppId;
+      final remote = passAppId == null ? await _fetchRemoteCredentials() : null;
+      final effectiveAppId = passAppId ?? remote?.appId ?? appID;
+      // Zego checks the AppSign before the pass, so it is left out when there is a pass
+      final effectiveAppSign = passAppId == null ? remote?.appSign ?? appSign : null;
 
       final profile = ZegoEngineProfile(
         effectiveAppId,
@@ -230,6 +270,10 @@ class ZegoVoiceService {
         }
       };
 
+      ZegoExpressEngine.onRoomTokenWillExpire = (String roomID, int remainTimeInSecond) {
+        if (roomID == _currentRoomId) unawaited(_renewPass());
+      };
+
       ZegoExpressEngine.onRoomStateChanged =
           (String roomID, ZegoRoomStateChangedReason reason, int errorCode,
               Map<String, dynamic> extendedData) {
@@ -240,6 +284,7 @@ class ZegoVoiceService {
               await ZegoExpressEngine.instance.setAudioRouteToSpeaker(true);
               await ZegoExpressEngine.instance.muteSpeaker(_isSpeakerMuted);
               if (_isPublishing && _myStreamId != null) {
+                await _renewPassIfOld();
                 await ZegoExpressEngine.instance.enableCamera(false);
                 await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
                 await ZegoExpressEngine.instance.startPublishingStream(_myStreamId!);
@@ -275,6 +320,7 @@ class ZegoVoiceService {
   /// its sound is mixed into the next stream we publish.
   Future<void> _onRoomLost(String roomId, {required bool movedToOtherDevice}) async {
     _currentRoomId = null;
+    _pass = null;
     _isPublishing = false;
     _myStreamId = null;
     _remoteStreamIds.clear();
@@ -348,10 +394,32 @@ class ZegoVoiceService {
         }
       });
 
+  /// Zego lets people whose pass ran out stay and keep talking, but not start talking again.
+  Future<void> _renewPass() async {
+    final roomId = _currentRoomId;
+    final old = _pass;
+    if (roomId == null || old == null) return;
+    final pass = (await _fetchPass(old.voiceRoomId)).pass;
+    if (pass == null || _currentRoomId != roomId) return;
+    try {
+      await ZegoExpressEngine.instance.renewToken(roomId, pass.token);
+      _pass = (voiceRoomId: old.voiceRoomId, expiresAt: pass.expiresAt);
+    } catch (e) {
+      debugPrint('[ZegoVoiceService] renewToken error: $e');
+    }
+  }
+
+  Future<void> _renewPassIfOld() async {
+    final expiresAt = _pass?.expiresAt;
+    if (expiresAt == null) return;
+    if (expiresAt.difference(DateTime.now()) < const Duration(minutes: 1)) await _renewPass();
+  }
+
   Future<void> _destroyEngine() async {
     try {
       await ZegoExpressEngine.destroyEngine();
     } catch (_) {}
+    _passAppId = null;
     _isInitialized = false;
     _initFuture = null;
     _mediaPlayer = null;
@@ -359,12 +427,14 @@ class ZegoVoiceService {
 
   /// Join a Voice Room in ZegoCloud
   Future<bool> joinRoom({
+    required int voiceRoomId,
     required String roomId,
     required String userId,
     required String userName,
     bool initialSpeakerMuted = false,
   }) =>
       _inTurn(() => _joinRoom(
+            voiceRoomId: voiceRoomId,
             roomId: roomId,
             userId: userId,
             userName: userName,
@@ -372,17 +442,12 @@ class ZegoVoiceService {
           ));
 
   Future<bool> _joinRoom({
+    required int voiceRoomId,
     required String roomId,
     required String userId,
     required String userName,
     required bool initialSpeakerMuted,
   }) async {
-    final initialized = await ensureInitialized();
-    if (!initialized) {
-      debugPrint('[ZegoVoiceService] joinRoom aborted: engine failed to initialize');
-      return false;
-    }
-
     // Already logged into this exact Zego room -> re-assert speaker state cleanly
     if (_currentRoomId == roomId) {
       _isSpeakerMuted = initialSpeakerMuted;
@@ -398,14 +463,56 @@ class ZegoVoiceService {
       await _leaveRoom();
     }
 
+    final (:pass, :refused) = await _fetchPass(voiceRoomId);
+    if (refused) return false;
+
+    Future<int?> login(_AudioPass? pass) => _login(
+          roomId: roomId,
+          user: ZegoUser(userId, userName),
+          initialSpeakerMuted: initialSpeakerMuted,
+          pass: pass,
+        );
+    var result = await login(pass);
+    if (pass != null && _passRefusals.contains(result)) {
+      // Passes are set up wrong on the server. Rooms must not go silent because of that.
+      debugPrint('[ZegoVoiceService] Zego refused the pass ($result), using the AppSign');
+      result = await login(null);
+    } else if (pass != null && result == 0) {
+      _pass = (voiceRoomId: voiceRoomId, expiresAt: pass.expiresAt);
+    }
+    return result == 0;
+  }
+
+  static const _passRefusals = {
+    ZegoErrorCode.EngineAppidIncorrectOrNotOnline,
+    ZegoErrorCode.EngineAppsignIncorrect,
+    ZegoErrorCode.RoomErrorAuthenticationFailed,
+    ZegoErrorCode.RoomTokenExpireError,
+    ZegoErrorCode.RoomTokenVersionError,
+  };
+
+  /// Returns 0 when logged in, or else Zego's error code; null if there was no answer.
+  Future<int?> _login({
+    required String roomId,
+    required ZegoUser user,
+    required bool initialSpeakerMuted,
+    required _AudioPass? pass,
+  }) async {
+    if (_isInitialized && _passAppId != pass?.appId) await _destroyEngine();
+    if (!_isInitialized) _passAppId = pass?.appId;
+    if (!await ensureInitialized()) {
+      debugPrint('[ZegoVoiceService] joinRoom aborted: engine failed to initialize');
+      return null;
+    }
+
     try {
       _isSpeakerMuted = initialSpeakerMuted;
       _remoteStreamIds.clear();
       await ZegoExpressEngine.instance.enableCamera(false);
       await ZegoExpressEngine.instance.muteSpeaker(initialSpeakerMuted);
-      final user = ZegoUser(userId, userName);
       final roomConfig = ZegoRoomConfig.defaultConfig()
-        ..isUserStatusNotify = true;
+        ..isUserStatusNotify = true
+        ..token = pass?.token ?? '';
 
       final result = await ZegoExpressEngine.instance
           .loginRoom(roomId, user, config: roomConfig)
@@ -421,16 +528,16 @@ class ZegoVoiceService {
           config: ZegoSoundLevelConfig(200, false),
         );
         debugPrint('[ZegoVoiceService] Logged in to room $roomId successfully (code=${result.errorCode}, speakerMuted: $initialSpeakerMuted)');
-        return true;
+        return 0;
       } else {
         debugPrint('[ZegoVoiceService] loginRoom failed: code ${result.errorCode}');
         await _logoutQuietly(roomId);
-        return false;
+        return result.errorCode;
       }
     } catch (e) {
       debugPrint('[ZegoVoiceService] loginRoom exception: $e');
       await _logoutQuietly(roomId);
-      return false;
+      return null;
     }
   }
 
@@ -494,6 +601,8 @@ class ZegoVoiceService {
       // even while the microphone itself is muted via muteMicrophone(true).
       await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
       await ZegoExpressEngine.instance.muteMicrophone(!micGranted || _isMuted);
+      await _renewPassIfOld();
+      if (_currentRoomId == null || _myStreamId == null) return false; // left meanwhile
       await ZegoExpressEngine.instance.startPublishingStream(_myStreamId!);
       await ZegoExpressEngine.instance.mutePublishStreamAudio(false);
       await ZegoExpressEngine.instance.muteMicrophone(!micGranted || _isMuted);
@@ -566,6 +675,7 @@ class ZegoVoiceService {
     final roomToLeave = _currentRoomId;
     if (roomToLeave == null) return;
     _currentRoomId = null;
+    _pass = null;
 
     try {
       await stopBackgroundMusic();
