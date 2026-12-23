@@ -56,6 +56,16 @@ class ZegoVoiceService {
   /// Callback fired when Zego media player completes playback of a track
   void Function()? onMusicCompleted;
 
+  /// Fired when the room's audio is gone for good: Zego stopped trying to reconnect, or
+  /// (`movedToOtherDevice`) the same account joined audio somewhere else.
+  void Function({required bool movedToOtherDevice})? onAudioLost;
+
+  bool _micAllowed = true;
+  Future<bool>? _micRequest;
+
+  /// Whether the phone let us use the microphone the last time we asked.
+  bool get isMicAllowed => _micAllowed;
+
   /// Observable media player state (NoPlay, Playing, Pausing, PlayEnded)
   final ValueNotifier<ZegoMediaPlayerState> mediaPlayerStateNotifier =
       ValueNotifier<ZegoMediaPlayerState>(ZegoMediaPlayerState.NoPlay);
@@ -244,6 +254,11 @@ class ZegoVoiceService {
               debugPrint('[ZegoVoiceService] Reconnect recovery error: $e');
             }
           }());
+        } else if ((reason == ZegoRoomStateChangedReason.ReconnectFailed ||
+                reason == ZegoRoomStateChangedReason.KickOut) &&
+            roomID == _currentRoomId) {
+          unawaited(_onRoomLost(roomID,
+              movedToOtherDevice: reason == ZegoRoomStateChangedReason.KickOut));
         }
       };
 
@@ -253,6 +268,29 @@ class ZegoVoiceService {
     } catch (e) {
       debugPrint('[ZegoVoiceService] Engine init error: $e');
       return false;
+    }
+  }
+
+  /// Forgets a room Zego dropped, so [joinRoom] logs in again. The music player is kept:
+  /// its sound is mixed into the next stream we publish.
+  Future<void> _onRoomLost(String roomId, {required bool movedToOtherDevice}) async {
+    _currentRoomId = null;
+    _isPublishing = false;
+    _myStreamId = null;
+    _remoteStreamIds.clear();
+    soundLevelsNotifier.value = {};
+    mySoundLevelNotifier.value = 0.0;
+    await _logoutQuietly(roomId);
+    onAudioLost?.call(movedToOtherDevice: movedToOtherDevice);
+  }
+
+  /// Zego keeps retrying a failed login on its own for minutes. Logging out ends that, so our next
+  /// login starts clean instead of being refused as a second one.
+  Future<void> _logoutQuietly(String roomId) async {
+    try {
+      await ZegoExpressEngine.instance.logoutRoom(roomId);
+    } catch (e) {
+      debugPrint('[ZegoVoiceService] logoutRoom error: $e');
     }
   }
 
@@ -312,6 +350,7 @@ class ZegoVoiceService {
         return true;
       } else {
         debugPrint('[ZegoVoiceService] loginRoom failed: code ${result.errorCode}');
+        await _logoutQuietly(roomId);
         return false;
       }
     } catch (e) {
@@ -320,16 +359,44 @@ class ZegoVoiceService {
     }
   }
 
-  /// Start publishing microphone audio (when taking a seat)
+  /// Asks for the microphone if needed and says whether we may use it.
+  Future<bool> requestMic() =>
+      _micRequest ??= _requestMic().whenComplete(() => _micRequest = null);
+
+  Future<bool> _requestMic() async {
+    final wasAllowed = _micAllowed;
+    try {
+      _micAllowed = (await Permission.microphone.request()).isGranted;
+    } catch (e) {
+      debugPrint('[ZegoVoiceService] microphone permission error: $e');
+      _micAllowed = false;
+    }
+    if (_micAllowed && !wasAllowed) {
+      // Upgrade running Android foreground service to include MICROPHONE type
+      unawaited(VoiceRoomForegroundService.refresh());
+      if (_isPublishing) {
+        // The stream was started without a microphone, so the device has to be opened again
+        try {
+          await ZegoExpressEngine.instance.enableAudioCaptureDevice(false);
+          await ZegoExpressEngine.instance.enableAudioCaptureDevice(true);
+        } catch (e) {
+          debugPrint('[ZegoVoiceService] reopening microphone error: $e');
+        }
+      }
+    }
+    return _micAllowed;
+  }
+
+  /// Start publishing microphone audio (when taking a seat). Without microphone permission the
+  /// stream still starts, muted, because it also carries the room's music (see [isMicAllowed]).
   Future<bool> startSpeaking({
     required String userId,
     required int seatIndex,
   }) async {
     if (_currentRoomId == null) return false;
 
-    // Check microphone permission
-    final status = await Permission.microphone.request();
-    final micGranted = status.isGranted;
+    final micGranted = await requestMic();
+    if (_currentRoomId == null) return false; // left while the permission dialog was open
     if (micGranted) {
       // Upgrade running Android foreground service to include MICROPHONE type
       // so voice capture keeps working even when the user turns off the screen.

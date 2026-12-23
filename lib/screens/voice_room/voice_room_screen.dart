@@ -210,6 +210,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       }
     }
 
+    // A gift that was not sent must not keep playing
+    _activeImageGifts.removeWhere((g) => g.token == controller.undoneGiftToken);
+
     // Play Gift animation whenever a new gift token is emitted
     final activeGift = controller.activePlayingGift;
     if (activeGift != null) {

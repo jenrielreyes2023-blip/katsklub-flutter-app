@@ -22,6 +22,25 @@ import '../models/voice_room_video_state.dart';
 import '../widgets/voice_room_gift_sheet.dart';
 import 'wallet_service.dart';
 
+/// A gift shown right away, and what to take back if the server does not accept it.
+class _PendingGift {
+  _PendingGift({
+    required this.sender,
+    required this.playToken,
+    required this.guardPoints,
+    required this.messageId,
+    required this.timeout,
+  });
+
+  final VoiceRoomUser sender;
+  final int playToken;
+  final String? messageId;
+  final Timer timeout;
+
+  /// Points added to the guard list ahead of the server; 0 once its own list arrived.
+  int guardPoints;
+}
+
 enum VoiceRoomMusicLoopMode {
   listLoop,
   repeatOne,
@@ -138,9 +157,12 @@ class VoiceRoomController extends ChangeNotifier {
   bool _isLeaving = false;
 
   /// Raised when the user is taken out of a room they did not choose to leave
-  /// (refused, blocked, or the room closed), so the UI can close and say why.
+  /// (refused, blocked, or the room closed), so the UI can close.
   int _forcedExitToken = 0;
-  String _forcedExitMessage = '';
+
+  /// Something the user has to know even when the room screen is not open (yet).
+  int _noticeToken = 0;
+  String _noticeMessage = '';
   int? _dissolvingRoomId;
 
   /// PINs entered in this app session, sent again when the connection drops so
@@ -163,6 +185,20 @@ class VoiceRoomController extends ChangeNotifier {
   int _comboSessionToken = 0;
   double _comboRemainingCoins = 0.0;
   Timer? _comboButtonTimer;
+
+  /// Gifts already shown but not answered by the server yet, by the id sent with them.
+  final Map<String, _PendingGift> _pendingGifts = <String, _PendingGift>{};
+  int? _undoneGiftToken;
+  bool _coinsOutOfSync = false;
+  static const Duration _giftAnswerTimeout = Duration(seconds: 15);
+
+  Timer? _audioRetryTimer;
+  static const List<Duration> _audioRetryDelays = [
+    Duration(seconds: 3),
+    Duration(seconds: 8),
+    Duration(seconds: 20),
+    Duration(seconds: 45),
+  ];
   int _flirtEventToken = 0;
   VoiceRoomUser? _activeFlirtSender;
   VoiceRoomUser? _activeFlirtReceiver;
@@ -193,9 +229,19 @@ class VoiceRoomController extends ChangeNotifier {
   String? get lastChatErrorMessage => _lastChatErrorMessage;
   int get chatErrorToken => _chatErrorToken;
   int get forcedExitToken => _forcedExitToken;
-  String get forcedExitMessage => _forcedExitMessage;
+  int get noticeToken => _noticeToken;
+  String get noticeMessage => _noticeMessage;
+
+  /// The [giftPlayToken] of the last gift that turned out not to be sent.
+  int? get undoneGiftToken => _undoneGiftToken;
   bool get isChatSendLocked =>
       _chatRateLimitUntil != null && DateTime.now().isBefore(_chatRateLimitUntil!);
+
+  void _showNotice(String message) {
+    _noticeMessage = message;
+    _noticeToken++;
+    notifyListeners();
+  }
 
   void triggerChatErrorToast(String message) {
     final trimmed = message.trim();
@@ -1123,14 +1169,7 @@ class VoiceRoomController extends ChangeNotifier {
         soundLevel: effectiveMuted ? 0.0 : null,
       );
     }
-    unawaited(() async {
-      await ZegoVoiceService().setMuted(effectiveMuted);
-      await ZegoVoiceService().startSpeaking(
-        userId: userId,
-        seatIndex: seatIndex,
-      );
-      await ZegoVoiceService().setMuted(effectiveMuted);
-    }());
+    unawaited(_startMic(userId: userId, seatIndex: seatIndex));
     if (!serverForceMuted && effectiveMuted != serverMuted && _currentRoom != null) {
       final socket = FeedService.getSocket();
       if (socket != null && socket.connected) {
@@ -1142,6 +1181,88 @@ class VoiceRoomController extends ChangeNotifier {
         });
       }
     }
+  }
+
+  /// Opens the microphone for my seat, or shows the seat muted when that does not work.
+  Future<void> _startMic({required String userId, required int seatIndex}) async {
+    final zego = ZegoVoiceService();
+    await zego.setMuted(_isMuted); // before publishing, so nobody hears an unwanted second
+    final started = await zego.startSpeaking(userId: userId, seatIndex: seatIndex);
+    if (_mySeatIndex != seatIndex) {
+      // Left the seat while the permission dialog was open
+      if (_mySeatIndex == null) await zego.stopSpeaking();
+      return;
+    }
+    await zego.setMuted(_isMuted);
+    if (!zego.isMicAllowed) {
+      _closeMicWithoutPermission();
+    } else if (!started && zego.currentRoomId != null && !_isMuted) {
+      unawaited(_setOwnMute(true));
+      _showNotice('Your microphone could not start. Tap the mic to try again.');
+    }
+  }
+
+  /// Others must not see an open mic that cannot be heard.
+  void _closeMicWithoutPermission() {
+    if (_isMuted) return;
+    unawaited(_setOwnMute(true));
+    _showNotice(_micNotAllowed);
+  }
+
+  static const String _micNotAllowed =
+      'Microphone access is off. Allow it for KatsKlub in your phone settings to speak.';
+
+  /// Connects to the room's audio, and opens the microphone when seated.
+  Future<bool> _connectAudio() async {
+    final room = _currentRoom;
+    final user = _currentUser;
+    if (room == null || user == null) return false;
+    final zego = ZegoVoiceService();
+    final audioRoomId = room.roomCode.isNotEmpty ? room.roomCode : 'room_${room.id}';
+    final connected = await zego.joinRoom(
+      roomId: audioRoomId,
+      userId: user.id.toString(),
+      userName: user.fullName ?? user.username ?? 'User',
+      initialSpeakerMuted: _isSpeakerMuted,
+    );
+    if (_currentRoom?.id != room.id) {
+      // Left while connecting: nobody else will hang up this audio
+      if (connected && zego.currentRoomId == audioRoomId) await zego.leaveRoom();
+      return false;
+    }
+    if (connected && _mySeatIndex != null) {
+      await _startMic(userId: user.id.toString(), seatIndex: _mySeatIndex!);
+    }
+    return connected;
+  }
+
+  /// Chat, gifts and seats keep working without audio, so say it and keep trying.
+  void _retryAudio(int roomId, {int attempt = 0}) {
+    _audioRetryTimer?.cancel();
+    if (_currentRoom?.id != roomId) return;
+    if (attempt >= _audioRetryDelays.length) {
+      _showNotice('No room audio. Check your internet, then leave and join again.');
+      return;
+    }
+    if (attempt == 0) _showNotice('Room audio is not connected. Trying again...');
+    _audioRetryTimer = Timer(_audioRetryDelays[attempt], () async {
+      if (await _connectAudio()) {
+        if (_currentRoom?.id == roomId) _showNotice('Room audio is connected.');
+      } else {
+        _retryAudio(roomId, attempt: attempt + 1);
+      }
+    });
+  }
+
+  void _onAudioLost({required bool movedToOtherDevice}) {
+    final room = _currentRoom;
+    if (room == null) return;
+    if (movedToOtherDevice) {
+      // Connecting again from here would only cut off the other device
+      _showNotice('Room audio moved to another device. Leave and join again to use it here.');
+      return;
+    }
+    _retryAudio(room.id);
   }
 
   Future<void> _persistActiveRoomSession(int roomId, String userId) async {
@@ -1720,6 +1841,7 @@ class VoiceRoomController extends ChangeNotifier {
             audienceCount: liveAudience,
             isHostInRoom: isHost ? true : refreshedRoom.isHostInRoom,
           );
+          _useServerGuards(refreshedRoom.guards);
 
           // Re-sync Zego room if enterRoom started with an empty roomCode fallback ('room_<id>')
           // while the authoritative server room has a canonical roomCode.
@@ -1732,20 +1854,9 @@ class VoiceRoomController extends ChangeNotifier {
             debugPrint(
               '[VoiceRoomController] Re-syncing Zego roomId ${ZegoVoiceService().currentRoomId} -> $canonicalZegoRoomId',
             );
-            await ZegoVoiceService().joinRoom(
-              roomId: canonicalZegoRoomId,
-              userId: _currentUser!.id.toString(),
-              userName: _currentUser!.fullName ?? _currentUser!.username ?? 'User',
-              initialSpeakerMuted: _isSpeakerMuted,
-            );
-            if (_mySeatIndex != null) {
-              await ZegoVoiceService().setMuted(_isMuted);
-              await ZegoVoiceService().startSpeaking(
-                userId: _currentUser!.id.toString(),
-                seatIndex: _mySeatIndex!,
-              );
-              await ZegoVoiceService().setMuted(_isMuted);
-            }
+            final connected = await _connectAudio();
+            if (_currentRoom?.id != roomId) return;
+            if (!connected) _retryAudio(roomId);
           }
 
           // Re-sync local seat state
@@ -1867,10 +1978,9 @@ class VoiceRoomController extends ChangeNotifier {
   /// Takes the user out of the room (audio included) and tells the UI why.
   Future<void> _forceExit(String message) async {
     if (_currentRoom == null) return;
-    _forcedExitMessage = message;
     _forcedExitToken++;
     final leaving = leaveRoom();
-    notifyListeners(); // close the screen now, not after the audio has shut down
+    _showNotice(message); // closes the screen now, not after the audio has shut down
     await leaving;
   }
 
@@ -1956,36 +2066,19 @@ class VoiceRoomController extends ChangeNotifier {
     }
 
     // The lobby leaves out the audio code of a locked room; get it now that the PIN was entered
-    var roomCode = room.roomCode;
-    if (roomCode.isEmpty) {
-      roomCode = await _fetchRoomCode(room.id);
+    if (room.roomCode.isEmpty) {
+      final roomCode = await _fetchRoomCode(room.id);
       if (_currentRoom?.id != room.id) return false;
       if (roomCode.isNotEmpty) {
         _currentRoom = _currentRoom!.copyWith(roomCode: roomCode);
       }
     }
 
-    // Connect to ZegoCloud RTC with saved speaker preference applied immediately
-    final zegoOk = await ZegoVoiceService().joinRoom(
-      roomId: roomCode.isNotEmpty ? roomCode : 'room_${room.id}',
-      userId: user.id.toString(),
-      userName: user.fullName ?? user.username ?? 'User',
-      initialSpeakerMuted: _isSpeakerMuted,
-    );
-
-    if (!zegoOk) {
-      debugPrint('[VoiceRoomController] Failed to connect to ZegoCloud audio');
-    }
-
-    // If seated or host on stage, apply saved mic mute BEFORE publishing stream
-    if (_mySeatIndex != null) {
-      await ZegoVoiceService().setMuted(_isMuted);
-      await ZegoVoiceService().startSpeaking(
-        userId: user.id.toString(),
-        seatIndex: _mySeatIndex!,
-      );
-      await ZegoVoiceService().setMuted(_isMuted);
-    }
+    // Connect to ZegoCloud RTC with saved speaker and mic preferences applied immediately
+    ZegoVoiceService().onAudioLost = _onAudioLost;
+    final audioOk = await _connectAudio();
+    if (_currentRoom?.id != room.id) return false;
+    if (!audioOk) _retryAudio(room.id);
 
     // Setup Socket.io listeners
     _setupSocketListeners();
@@ -2286,9 +2379,7 @@ class VoiceRoomController extends ChangeNotifier {
         }
 
         final hostPresent = isHost ? true : (data['isHostInRoom'] == true);
-        final syncedGuards = data['guards'] is List
-            ? _parseGuards(data['guards'])
-            : _currentRoom!.guards;
+        if (data['guards'] is List) _useServerGuards(_parseGuards(data['guards']));
         if (data['audience'] is List) {
           _audienceMembers = (data['audience'] as List)
               .whereType<Map>()
@@ -2297,7 +2388,6 @@ class VoiceRoomController extends ChangeNotifier {
         }
         _currentRoom = _currentRoom!.copyWith(
           seats: syncedSeats,
-          guards: syncedGuards,
           isHostInRoom: hostPresent,
           audienceCount: data['audienceCount'] is int ? data['audienceCount'] : _currentRoom!.audienceCount,
         );
@@ -2699,6 +2789,7 @@ class VoiceRoomController extends ChangeNotifier {
         if (_mySeatIndex == seatIndex) {
           _isMuted = isMuted;
           ZegoVoiceService().setMuted(isMuted);
+          if (!ZegoVoiceService().isMicAllowed) _closeMicWithoutPermission();
         }
         soundLevelTick.value++;
         notifyListeners();
@@ -2756,6 +2847,8 @@ class VoiceRoomController extends ChangeNotifier {
       if (data is! Map || _currentRoom == null) return;
       final roomId = data['roomId'];
       if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
+      _takePendingGift(data['clientGiftId']); // sent: nothing left to undo
+      _refreshCoinsWhenSettled();
       final giftMap = data['gift'] is Map ? Map<String, dynamic>.from(data['gift']) : null;
       final senderMap = data['sender'] is Map ? Map<String, dynamic>.from(data['sender']) : null;
       final receiverMap = data['receiver'] is Map ? Map<String, dynamic>.from(data['receiver']) : null;
@@ -2786,9 +2879,7 @@ class VoiceRoomController extends ChangeNotifier {
         // Sync authoritative room guards list if included in broadcast
         bool guardsUpdated = false;
         if (data['guards'] is List) {
-          _currentRoom = _currentRoom!.copyWith(
-            guards: _parseGuards(data['guards']),
-          );
+          _useServerGuards(_parseGuards(data['guards']));
           guardsUpdated = true;
         }
 
@@ -2861,8 +2952,14 @@ class VoiceRoomController extends ChangeNotifier {
 
     socket.on('voice_room:gift_error', (data) {
       debugPrint('[VoiceRoomController] ⚠️ gift_error: $data');
-      clearCombo();
-      if (data is Map && data['code'] == 'NOT_IN_ROOM') _rejoinCurrentRoom();
+      if (data is! Map || _currentRoom == null) return;
+      final gift = _takePendingGift(data['clientGiftId']);
+      if (gift == null) return; // from a room already left, or given up waiting
+      _undoGift(gift);
+      _refreshCoinsWhenSettled();
+      final reason = data['message']?.toString().trim() ?? '';
+      _showNotice('Gift not sent. $reason'.trim());
+      if (data['code'] == 'NOT_IN_ROOM') _rejoinCurrentRoom();
     });
 
     socket.on('voice_room:guards_updated', (data) {
@@ -2870,9 +2967,7 @@ class VoiceRoomController extends ChangeNotifier {
       final roomId = data['roomId'];
       if (roomId != null && roomId.toString() != _currentRoom!.id.toString()) return;
       if (data['guards'] is List) {
-        _currentRoom = _currentRoom!.copyWith(
-          guards: _parseGuards(data['guards']),
-        );
+        _useServerGuards(_parseGuards(data['guards']));
         notifyListeners();
       }
     });
@@ -3024,16 +3119,20 @@ class VoiceRoomController extends ChangeNotifier {
     // Snappy 2.6s left gift banner duration (resets on every combo tap)
     _giftClearTimer = Timer(const Duration(milliseconds: 2600), () {
       if (_giftPlayToken == token) {
-        _activePlayingGift = null;
-        _activeGiftSender = null;
-        _activeGiftReceiver = null;
-        _activeGiftComboCount = 0;
+        _clearPlayingGift();
         notifyListeners();
       }
     });
   }
 
-  void _addOrUpdateGiftMessage(
+  void _clearPlayingGift() {
+    _activePlayingGift = null;
+    _activeGiftSender = null;
+    _activeGiftReceiver = null;
+    _activeGiftComboCount = 0;
+  }
+
+  String _addOrUpdateGiftMessage(
     VoiceRoomGift gift,
     VoiceRoomUser sender,
     VoiceRoomUser receiver,
@@ -3047,10 +3146,12 @@ class VoiceRoomController extends ChangeNotifier {
     final totalCharm = perGiftCharm * qty;
     final now = DateTime.now();
     final comboSuffix = combo > 1 ? ' ($combo combo)' : '';
+    // The play token also tells apart gifts sent to several people in the same millisecond
+    final id = 'gift-${now.millisecondsSinceEpoch}-$_giftPlayToken';
 
     _messages.add(
       VoiceRoomMessage(
-        id: 'gift-${now.millisecondsSinceEpoch}-$combo',
+        id: id,
         message: 'Send ${receiver.fullName} ${gift.name} x$qty$comboSuffix, ${gift.chatCaption}',
         sender: sender,
         createdAt: now,
@@ -3065,6 +3166,59 @@ class VoiceRoomController extends ChangeNotifier {
     );
     if (_messages.length > 100) {
       _messages.removeAt(0);
+    }
+    return id;
+  }
+
+  _PendingGift? _takePendingGift(dynamic clientGiftId) =>
+      _pendingGifts.remove(clientGiftId?.toString())?..timeout.cancel();
+
+  /// Takes back everything shown for a gift the server did not accept.
+  void _undoGift(_PendingGift gift) {
+    clearCombo();
+    _undoneGiftToken = gift.playToken;
+    if (_giftPlayToken == gift.playToken) {
+      _giftClearTimer?.cancel();
+      _clearPlayingGift();
+    }
+    if (gift.messageId != null) {
+      _messages.removeWhere((m) => m.id == gift.messageId);
+      _messagesVersion++;
+    }
+    _applyOptimisticGuard(gift.sender, -gift.guardPoints);
+    _coinsOutOfSync = true;
+    notifyListeners();
+  }
+
+  /// No answer (for example, the connection dropped right after sending): it may or may not have been
+  /// paid, so leave what is on screen and show the real coin balance.
+  void _onGiftUnanswered(String clientGiftId) {
+    if (_takePendingGift(clientGiftId) == null) return;
+    clearCombo();
+    _coinsOutOfSync = true;
+    _refreshCoinsWhenSettled();
+    _showNotice('We could not confirm your gift. Check your coins before sending it again.');
+  }
+
+  /// Gets the real balance once no gift is on its way, since the server may not have counted those yet.
+  void _refreshCoinsWhenSettled() {
+    if (!_coinsOutOfSync || _pendingGifts.isNotEmpty) return;
+    _coinsOutOfSync = false;
+    WalletService().fetchBalance().then((balance) {
+      if (_pendingGifts.isNotEmpty) {
+        _coinsOutOfSync = true; // another gift was sent meanwhile
+        return;
+      }
+      _comboRemainingCoins = balance.balanceCents / 100.0;
+      VoiceRoomGiftSheet.syncCachedCoins(_comboRemainingCoins);
+    }).catchError((_) {});
+  }
+
+  /// Shows the server's guard list, which replaces the points added ahead of its answer.
+  void _useServerGuards(List<VoiceRoomGuard> guards) {
+    _currentRoom = _currentRoom!.copyWith(guards: guards);
+    for (final gift in _pendingGifts.values) {
+      gift.guardPoints = 0;
     }
   }
 
@@ -3175,8 +3329,22 @@ class VoiceRoomController extends ChangeNotifier {
       }
     }
 
-    _isMuted = !_isMuted;
-    unawaited(_saveMicPreference(_isMuted));
+    if (_isMuted && !await ZegoVoiceService().requestMic()) {
+      _showNotice(_micNotAllowed);
+      return;
+    }
+    if (_currentRoom == null || (_mySeatIndex == null && !isHost)) return; // left while being asked
+
+    unawaited(_saveMicPreference(!_isMuted));
+    await _setOwnMute(!_isMuted);
+    if (!_isMuted && !ZegoVoiceService().isPublishing && _mySeatIndex != null) {
+      await _startMic(userId: _currentUser!.id.toString(), seatIndex: _mySeatIndex!);
+    }
+  }
+
+  /// Mutes or unmutes my own mic, here and on everyone's screen.
+  Future<void> _setOwnMute(bool muted) async {
+    _isMuted = muted;
     if (isHost) {
       _isHostMuted = _isMuted;
     } else if (_mySeatIndex != null && _currentRoom != null) {
@@ -3409,20 +3577,29 @@ class VoiceRoomController extends ChangeNotifier {
     }
   }
 
-  /// Send virtual gift
-  Future<void> sendGift(
+  /// Shows the gift at once and sends it. Returns false when it could not be sent at all;
+  /// a gift the server refuses is taken back when its answer arrives.
+  Future<bool> sendGift(
     VoiceRoomGift gift,
     VoiceRoomUser receiver, {
     double? knownBalanceCoins,
     int quantity = 1,
     bool isPrivate = false,
   }) async {
-    if (_currentRoom == null || _currentUser == null) return;
+    if (_currentRoom == null || _currentUser == null) return false;
 
     // Block gifting the room owner when they are currently out/away from the room
     if (receiver.id.toString() == _currentRoom!.host.id.toString() && !isHostInRoom) {
       clearCombo();
-      return;
+      _showNotice('Gift not sent. The room owner is out of the room.');
+      return false;
+    }
+
+    final socket = FeedService.getSocket();
+    if (socket == null || !socket.connected) {
+      clearCombo();
+      _showNotice('Gift not sent. You are offline, please try again.');
+      return false;
     }
 
     final qty = quantity.clamp(1, 999999);
@@ -3454,15 +3631,25 @@ class VoiceRoomController extends ChangeNotifier {
     _applyOptimisticGuard(sender, optimisticCharm);
 
     // Add gift bubble to public room chat unless sent privately
-    if (!isPrivate) {
-      _addOrUpdateGiftMessage(
-        gift,
-        sender,
-        receiver,
-        _activeGiftComboCount,
-        quantity: qty,
-      );
-    }
+    final messageId = isPrivate
+        ? null
+        : _addOrUpdateGiftMessage(
+            gift,
+            sender,
+            receiver,
+            _activeGiftComboCount,
+            quantity: qty,
+          );
+
+    final clientGiftId =
+        '${sender.id}-${DateTime.now().millisecondsSinceEpoch}-$_giftPlayToken';
+    _pendingGifts[clientGiftId] = _PendingGift(
+      sender: sender,
+      playToken: _giftPlayToken,
+      guardPoints: optimisticCharm,
+      messageId: messageId,
+      timeout: Timer(_giftAnswerTimeout, () => _onGiftUnanswered(clientGiftId)),
+    );
 
     // Activate / reset 5-second floating Combo button
     _comboGift = gift;
@@ -3479,26 +3666,25 @@ class VoiceRoomController extends ChangeNotifier {
     });
     notifyListeners();
 
-    final socket = FeedService.getSocket();
-    if (socket != null && socket.connected) {
-      socket.emit('voice_room:gift', {
-        'roomId': _currentRoom!.id,
-        'sender': sender.toJson(),
-        'receiver': receiver.toJson(),
-        'quantity': qty,
-        'isPrivate': isPrivate,
-        'gift': {
-          'id': gift.id,
-          'name': gift.name,
-          'coins': totalCost,
-          'icon': gift.icon,
-          'emoji': gift.emoji,
-          'imageUrl': gift.imageUrl,
-          'svgaUrl': gift.svgaUrl,
-          'desc': gift.desc,
-        },
-      });
-    }
+    socket.emit('voice_room:gift', {
+      'roomId': _currentRoom!.id,
+      'clientGiftId': clientGiftId,
+      'sender': sender.toJson(),
+      'receiver': receiver.toJson(),
+      'quantity': qty,
+      'isPrivate': isPrivate,
+      'gift': {
+        'id': gift.id,
+        'name': gift.name,
+        'coins': totalCost,
+        'icon': gift.icon,
+        'emoji': gift.emoji,
+        'imageUrl': gift.imageUrl,
+        'svgaUrl': gift.svgaUrl,
+        'desc': gift.desc,
+      },
+    });
+    return true;
   }
 
   /// Minimize to floating mini player
@@ -3577,8 +3763,9 @@ class VoiceRoomController extends ChangeNotifier {
     return list;
   }
 
+  /// Adds points to the guard list ahead of the server's answer, or takes them back (negative).
   void _applyOptimisticGuard(VoiceRoomUser sender, int charmGained) {
-    if (_currentRoom == null || charmGained <= 0) return;
+    if (_currentRoom == null || charmGained == 0) return;
     final current = List<VoiceRoomGuard>.from(_currentRoom!.guards);
     final idx = current.indexWhere((g) => g.user.id == sender.id);
     if (idx >= 0) {
@@ -3596,6 +3783,7 @@ class VoiceRoomController extends ChangeNotifier {
         ),
       );
     }
+    current.removeWhere((g) => g.guardPoints <= 0);
     current.sort((a, b) => b.guardPoints.compareTo(a.guardPoints));
     _currentRoom = _currentRoom!.copyWith(guards: current);
   }
@@ -3615,6 +3803,14 @@ class VoiceRoomController extends ChangeNotifier {
       _giftClearTimer = null;
       _activeGiftComboCount = 0;
       clearCombo();
+      for (final gift in _pendingGifts.values) {
+        gift.timeout.cancel();
+      }
+      _pendingGifts.clear();
+      _coinsOutOfSync = false;
+      _audioRetryTimer?.cancel();
+      _audioRetryTimer = null;
+      ZegoVoiceService().onAudioLost = null;
       final room = _currentRoom;
       final user = currentUser;
       // Clear all seats' soundLevel immediately so no empty seat keeps a stale speaking glow

@@ -37,7 +37,7 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
   void initState() {
     super.initState();
     VoiceRoomController.onOpenActiveRoom = _maximizeAndOpenRoom;
-    _lastForcedExitToken = VoiceRoomController().forcedExitToken;
+    _lastNoticeToken = VoiceRoomController().noticeToken;
     VoiceRoomController().addListener(_onControllerChange);
   }
 
@@ -52,7 +52,7 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
   }
 
   bool _leavingAccountMismatch = false;
-  int _lastForcedExitToken = 0;
+  int _lastNoticeToken = 0;
   int? _lastRoomId;
   String? _lastRoomTitle;
   String? _lastCoverUrl;
@@ -61,11 +61,11 @@ class _VoiceRoomMiniOverlayState extends State<VoiceRoomMiniOverlay> {
     if (!mounted) return;
     final controller = VoiceRoomController();
 
-    if (controller.forcedExitToken != _lastForcedExitToken) {
-      _lastForcedExitToken = controller.forcedExitToken;
+    if (controller.noticeToken != _lastNoticeToken) {
+      _lastNoticeToken = controller.noticeToken;
       final overlay = UpdateChecker.navigatorKey.currentState?.overlay;
       if (overlay != null) {
-        VoiceRoomChatToast.showOn(overlay, controller.forcedExitMessage);
+        VoiceRoomChatToast.showOn(overlay, controller.noticeMessage);
       }
     }
 

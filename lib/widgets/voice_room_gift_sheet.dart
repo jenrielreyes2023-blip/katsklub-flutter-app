@@ -269,16 +269,15 @@ class _VoiceRoomGiftSheetState extends State<VoiceRoomGiftSheet> {
     try {
       double remaining = _myCoins;
       for (final receiver in targets) {
-        await VoiceRoomController().sendGift(
+        final sent = await VoiceRoomController().sendGift(
           _selectedGift,
           receiver,
           knownBalanceCoins: remaining,
           quantity: _quantity,
           isPrivate: _isPrivate,
         );
-        remaining = (remaining - perTargetCost).clamp(0.0, double.infinity);
+        if (sent) remaining = (remaining - perTargetCost).clamp(0.0, double.infinity);
       }
-      _cachedCoins = remaining;
 
       if (mounted) {
         Navigator.of(context).pop();

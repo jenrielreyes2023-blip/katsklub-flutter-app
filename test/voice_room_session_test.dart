@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import 'package:katsklub_flutter/widgets/voice_room_mini_overlay.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
+import 'package:zego_express_engine/zego_express_engine.dart';
 
 /// Stands in for the server connection: records what the app sends and lets a
 /// test deliver server events.
@@ -110,6 +112,9 @@ void main() {
   final user = User(id: '20', username: 'me', fullName: 'Me', raw: const {});
   late _FakeSocket socket;
   late Map<String, dynamic> serverRoom;
+  late bool micAllowed;
+  late int loginError; // what the audio service answers; 0 is success
+  late int balanceChecks;
 
   // Answers for the few API calls a room makes; everything else is an empty 404.
   final api = MockClient((request) async {
@@ -123,6 +128,10 @@ void main() {
       socket.receive('voice_room:closed', {'roomId': 7, 'message': 'dissolved'});
       return http.Response('{"ok":true}', 200);
     }
+    if (path.endsWith('/api/wallet')) {
+      balanceChecks++;
+      return http.Response('{"balanceCents":10000}', 200);
+    }
     if (path.endsWith('/api/voice-rooms/7')) {
       return http.Response(jsonEncode({'ok': true, 'room': serverRoom}), 200);
     }
@@ -133,12 +142,15 @@ void main() {
       http.runWithClient(body, () => api);
 
   setUp(() {
-    SharedPreferences.setMockInitialValues({'auth_token': 'test'});
+    SharedPreferences.setMockInitialValues({'katsklub_auth_token': 'test'});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
       const MethodChannel('flutter.baseflow.com/permissions/methods'),
-      (_) async => <int, int>{7: 1},
+      (_) async => <int, int>{7: micAllowed ? 1 : 0},
     );
+    micAllowed = true;
+    loginError = 0;
+    balanceChecks = 0;
     _audio.clear();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -147,7 +159,8 @@ void main() {
       (call) async {
         _audio.add((method: call.method, args: call.arguments as Map? ?? {}));
         return switch (call.method) {
-          'loginRoom' || 'logoutRoom' => {'errorCode': 0, 'extendedData': '{}'},
+          'loginRoom' => {'errorCode': loginError, 'extendedData': '{}'},
+          'logoutRoom' => {'errorCode': 0, 'extendedData': '{}'},
           _ => null,
         };
       },
@@ -344,5 +357,218 @@ void main() {
     expect(controller.mySeatIndex, 2);
     expect(_audioCalls('loginRoom'), hasLength(1)); // audio was not interrupted
     await settle(tester);
+  });
+
+  const rose = VoiceRoomGift(
+      id: 'gift_test', name: 'Rose', coins: 10, icon: '', svgaUrl: '', desc: '');
+  final host = VoiceRoomUser(id: 10, username: 'host', fullName: 'Host', avatarUrl: '');
+  final other = VoiceRoomUser(id: 30, username: 'other', fullName: 'Other', avatarUrl: '');
+  List<String> giftBubbles() => [
+        for (final m in controller.messages)
+          if (m.isGiftMessage) m.giftReceiver!.fullName,
+      ];
+  Future<bool?> send(WidgetTester tester, VoiceRoomUser to) => tester.runAsync(
+      () => withApi(() => controller.sendGift(rose, to, knownBalanceCoins: 100)));
+  Future<void> answer(WidgetTester tester, String event, Map data) async {
+    await tester.runAsync(() => withApi(() async {
+          socket.receive(event, data);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }));
+    await tester.pump();
+  }
+
+  testWidgets('a refused gift is taken back and explained', (tester) async {
+    await openRoom(tester, _room());
+    expect(await send(tester, host), isTrue);
+    expect(giftBubbles(), ['Host']);
+    expect(controller.currentRoom!.guards.single.guardPoints, 2);
+    expect(controller.isComboActive, isTrue);
+
+    await answer(tester, 'voice_room:gift_error', {
+      'message': 'Insufficient Kats Coins',
+      'clientGiftId': socket.sentOf('voice_room:gift').single['clientGiftId'],
+    });
+    expect(giftBubbles(), isEmpty);
+    expect(controller.currentRoom!.guards, isEmpty);
+    expect(controller.isComboActive, isFalse);
+    expect(controller.activePlayingGift, isNull);
+    expect(balanceChecks, 1);
+    expect(find.text('Gift not sent. Insufficient Kats Coins'), findsOneWidget);
+    await finishToast(tester);
+  });
+
+  testWidgets('only the refused one of two gifts is taken back', (tester) async {
+    await openRoom(tester, _room());
+    await send(tester, host);
+    await send(tester, other);
+    final sent = socket.sentOf('voice_room:gift');
+    expect(sent[0]['clientGiftId'], isNot(sent[1]['clientGiftId']));
+
+    await answer(tester, 'voice_room:gift_error',
+        {'message': 'Failed to process gift', 'clientGiftId': sent[0]['clientGiftId']});
+    expect(giftBubbles(), ['Other']);
+    expect(controller.currentRoom!.guards.single.guardPoints, 2);
+    expect(controller.activePlayingGift, isNotNull); // the second one plays on
+    expect(balanceChecks, 0); // the server may not have counted the second one yet
+
+    await answer(tester, 'voice_room:gift_broadcast', {
+      'roomId': 7,
+      'clientGiftId': sent[1]['clientGiftId'],
+      'sender': _me,
+      'receiver': sent[1]['receiver'],
+      'gift': {'id': 'gift_test', 'name': 'Rose', 'coins': 10},
+      'quantity': 1,
+      'guards': [
+        {'userId': 20, 'guardPoints': 2, 'user': _me},
+      ],
+    });
+    expect(giftBubbles(), ['Other']);
+    expect(balanceChecks, 1);
+    await finishToast(tester);
+  });
+
+  testWidgets('a gift refused after the guard list arrived costs no points',
+      (tester) async {
+    await openRoom(tester, _room());
+    await send(tester, host);
+    await answer(tester, 'voice_room:guards_updated', {
+      'roomId': 7,
+      'guards': [
+        {'userId': 20, 'guardPoints': 50, 'user': _me},
+      ],
+    });
+    await answer(tester, 'voice_room:gift_error', {
+      'message': 'Failed to process gift',
+      'clientGiftId': socket.sentOf('voice_room:gift').single['clientGiftId'],
+    });
+    expect(controller.currentRoom!.guards.single.guardPoints, 50);
+    await finishToast(tester);
+  });
+
+  testWidgets('offline, a gift is not shown as sent', (tester) async {
+    await openRoom(tester, _room());
+    socket.connected = false;
+    expect(await send(tester, host), isFalse);
+    await tester.pump();
+    expect(giftBubbles(), isEmpty);
+    expect(controller.activePlayingGift, isNull);
+    expect(controller.currentRoom!.guards, isEmpty);
+    expect(find.textContaining('You are offline'), findsOneWidget);
+    socket.connected = true;
+    await finishToast(tester);
+  });
+
+  testWidgets('a gift without an answer asks to check the coins', (tester) async {
+    await openRoom(tester, _room());
+    unawaited(withApi(() => controller.sendGift(rose, host, knownBalanceCoins: 100)));
+    await tester.pump(const Duration(seconds: 14));
+    expect(find.textContaining('could not confirm'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.textContaining('could not confirm'), findsOneWidget);
+    expect(giftBubbles(), ['Host']); // it may well have been sent
+    await finishToast(tester);
+  });
+
+  testWidgets('without microphone access the seat shows muted', (tester) async {
+    micAllowed = false;
+    serverRoom = _room(seated: true);
+    await openRoom(tester, serverRoom);
+    expect(controller.isMuted, isTrue);
+    socket.receive('voice_room:sync_state', {'roomId': 7, 'isHostInRoom': true, 'seats': _seats(seated: true)});
+    expect(controller.currentRoom!.seats[2].isMuted, isTrue);
+    expect(socket.sentOf('voice_room:toggle_mute_seat').last['isMuted'], isTrue);
+    expect(find.textContaining('Microphone access is off'), findsOneWidget);
+    await finishToast(tester);
+
+    await tester.runAsync(controller.toggleMute);
+    await tester.pump();
+    expect(controller.isMuted, isTrue);
+    expect(find.textContaining('Microphone access is off'), findsOneWidget);
+    await finishToast(tester);
+
+    // The host opens the mic of someone whose phone does not allow it
+    socket.receive('voice_room:seat_mute_changed', {'roomId': 7, 'seatIndex': 2, 'isMuted': false});
+    await tester.pump();
+    expect(controller.isMuted, isTrue);
+    await finishToast(tester);
+
+    micAllowed = true; // allowed in the phone settings
+    _audio.clear();
+    await tester.runAsync(controller.toggleMute);
+    expect(controller.isMuted, isFalse);
+    expect([for (final c in _audioCalls('enableAudioCaptureDevice')) c['enable']], [false, true]);
+    expect(_audioCalls('muteMicrophone').last['mute'], isFalse);
+    expect(socket.sentOf('voice_room:toggle_mute_seat').last['isMuted'], isFalse);
+  });
+
+  testWidgets('room audio that does not connect is said and tried again',
+      (tester) async {
+    await openRoom(tester, _room()); // sets the app up; then enter again without audio
+    await tester.runAsync(controller.leaveRoom);
+    await tester.pump(const Duration(seconds: 1));
+    _audio.clear();
+    loginError = 1002055;
+    serverRoom = _room(seated: true);
+    unawaited(withApi(() => controller.enterRoom(VoiceRoom.fromJson(serverRoom), user)));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controller.currentRoom?.id, 7); // chat and gifts still work
+    expect(_audioCalls('loginRoom'), hasLength(1));
+    expect(_audioCalls('logoutRoom'), hasLength(1)); // so the next login starts clean
+    expect(find.textContaining('Trying again'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 3));
+    expect(_audioCalls('loginRoom'), hasLength(2));
+    expect(_audioCalls('startPublishingStream'), isEmpty);
+    loginError = 0;
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pump();
+    expect(_audioCalls('loginRoom'), hasLength(3));
+    expect(_audioCalls('startPublishingStream'), hasLength(1)); // and the mic is back
+    expect(find.text('Room audio is connected.'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 2));
+    expect(_audioCalls('loginRoom'), hasLength(3));
+    await tester.runAsync(controller.leaveRoom);
+    await finishToast(tester);
+  });
+
+  testWidgets('leaving stops the audio retries', (tester) async {
+    await openRoom(tester, _room());
+    await tester.runAsync(controller.leaveRoom);
+    await tester.pump(const Duration(seconds: 1));
+    _audio.clear();
+    loginError = 1002055;
+    unawaited(withApi(() => controller.enterRoom(VoiceRoom.fromJson(serverRoom), user)));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.runAsync(controller.leaveRoom);
+    await tester.pump(const Duration(minutes: 2));
+    expect(_audioCalls('loginRoom'), hasLength(1));
+    await finishToast(tester);
+  });
+
+  testWidgets('audio lost for good comes back, unless another device has it',
+      (tester) async {
+    serverRoom = _room(seated: true);
+    await openRoom(tester, serverRoom);
+    _audio.clear();
+    void audioState(ZegoRoomStateChangedReason reason) =>
+        ZegoExpressEngine.onRoomStateChanged!('code-7', reason, 1002053, {});
+
+    audioState(ZegoRoomStateChangedReason.ReconnectFailed);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('Trying again'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(_audioCalls('loginRoom'), hasLength(1));
+    expect(_audioCalls('startPublishingStream'), hasLength(1));
+    await finishToast(tester);
+
+    audioState(ZegoRoomStateChangedReason.KickOut);
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('moved to another device'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 2));
+    expect(_audioCalls('loginRoom'), hasLength(1));
   });
 }
