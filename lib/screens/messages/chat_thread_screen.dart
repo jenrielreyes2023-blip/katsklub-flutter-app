@@ -106,6 +106,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
   final Map<String, Timer> _typingExpireTimers = <String, Timer>{};
 
   StreamSubscription<DirectMessageEvent>? _dmMessageSub;
+  StreamSubscription<DirectMessageEvent>? _dmMessageSyncedSub;
   StreamSubscription<MessageThread>? _dmThreadSub;
   StreamSubscription<DirectTypingEvent>? _dmTypingSub;
   StreamSubscription<DirectMessageReadEvent>? _dmReadSub;
@@ -137,6 +138,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     MessageSoundService.ensureInitialized();
 
     _dmMessageSub = FeedService.dmMessageStream.listen(_onDmMessage);
+    _dmMessageSyncedSub =
+        FeedService.dmMessageSyncedStream.listen(_onDmMessageSynced);
     _dmThreadSub = FeedService.dmThreadUpdatedStream.listen(_onDmThreadUpdated);
     _dmTypingSub = FeedService.dmTypingStream.listen(_onDmTyping);
     _dmReadSub = FeedService.dmReadStream.listen(_onDmRead);
@@ -203,6 +206,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     }
     _typingExpireTimers.clear();
     _dmMessageSub?.cancel();
+    _dmMessageSyncedSub?.cancel();
     _dmThreadSub?.cancel();
     _dmTypingSub?.cancel();
     _dmReadSub?.cancel();
@@ -448,13 +452,100 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     }
   }
 
+  DirectMessage _mergeSyncedMessage(
+    DirectMessage current,
+    DirectMessage synced,
+  ) {
+    return synced.copyWith(
+      attachment: synced.attachment ?? current.attachment,
+      attachments: synced.attachments.isNotEmpty
+          ? synced.attachments
+          : current.attachments,
+      replyTo: synced.replyTo ?? current.replyTo,
+      myReaction: (synced.myReaction ?? '').isNotEmpty
+          ? synced.myReaction
+          : current.myReaction,
+      reactions:
+          synced.reactions.isNotEmpty ? synced.reactions : current.reactions,
+      reactionSummary: synced.reactionSummary.isNotEmpty
+          ? synced.reactionSummary
+          : current.reactionSummary,
+    );
+  }
+
+  int _findMatchingMessageIndex(
+    List<DirectMessage> list,
+    DirectMessage incoming,
+  ) {
+    final incomingExt = (incoming.externalMsgId ?? '').trim();
+    for (int i = list.length - 1; i >= 0; i--) {
+      final m = list[i];
+      if (incoming.id > 0 && m.id == incoming.id) return i;
+      if (incomingExt.isNotEmpty &&
+          (m.externalMsgId ?? '').trim() == incomingExt) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  void _onDmMessageSynced(DirectMessageEvent event) {
+    final t = _thread;
+    if (t == null || event.threadId != t.id || !mounted) return;
+    final incoming = event.message;
+    final incomingExt = (incoming.externalMsgId ?? '').trim();
+    if (incomingExt.isEmpty) return;
+
+    final idx = _findMatchingMessageIndex(_messages, incoming);
+    final updatesReplyTarget = _replyTarget != null &&
+        (_replyTarget!.externalMsgId ?? '').trim() == incomingExt;
+    final updatesEditTarget = _editingTarget != null &&
+        (_editingTarget!.externalMsgId ?? '').trim() == incomingExt;
+    if (idx < 0 && !updatesReplyTarget && !updatesEditTarget) return;
+
+    setState(() {
+      if (idx >= 0) {
+        final next = List<DirectMessage>.from(_messages);
+        next[idx] = _mergeSyncedMessage(next[idx], incoming);
+        _messages = next;
+        _cacheCurrentMessages(t.id, next);
+      }
+      if (updatesReplyTarget) {
+        _replyTarget = _mergeSyncedMessage(_replyTarget!, incoming);
+      }
+      if (updatesEditTarget) {
+        _editingTarget = _mergeSyncedMessage(_editingTarget!, incoming);
+      }
+    });
+  }
+
   void _onDmMessage(DirectMessageEvent event) {
     final t = _thread;
     if (t == null || event.threadId != t.id || !mounted) return;
 
-    if (TencentChatService.isDuplicateMessage(_messages, event.message)) {
-      if (event.thread != null) {
-        setState(() => _thread = event.thread);
+    final existingIdx = _findMatchingMessageIndex(_messages, event.message);
+    if (existingIdx >= 0) {
+      final existing = _messages[existingIdx];
+      final shouldUpgrade = (existing.id <= 0 && event.message.id > 0) ||
+          (existing.replyTo == null && event.message.replyTo != null);
+      if (shouldUpgrade || event.thread != null) {
+        setState(() {
+          if (shouldUpgrade) {
+            final next = List<DirectMessage>.from(_messages);
+            next[existingIdx] = _mergeSyncedMessage(existing, event.message);
+            _messages = next;
+            _cacheCurrentMessages(t.id, next);
+            final ext = (event.message.externalMsgId ?? '').trim();
+            if (ext.isNotEmpty &&
+                _replyTarget != null &&
+                (_replyTarget!.externalMsgId ?? '').trim() == ext) {
+              _replyTarget = _mergeSyncedMessage(_replyTarget!, event.message);
+            }
+          }
+          if (event.thread != null) {
+            _thread = event.thread;
+          }
+        });
       }
       return;
     }
@@ -1716,7 +1807,10 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
         setState(() {
           final next = List<DirectMessage>.from(_messages);
           for (final m in sentMessages) {
-            if (!TencentChatService.isDuplicateMessage(next, m)) {
+            final idx = _findMatchingMessageIndex(next, m);
+            if (idx >= 0) {
+              next[idx] = _mergeSyncedMessage(next[idx], m);
+            } else {
               next.add(m);
             }
           }

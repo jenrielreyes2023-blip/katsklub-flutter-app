@@ -436,4 +436,102 @@ void main() {
     expect(await service.unsendMessage(5, kept), isFalse);
     expect(UnsentMessages.isUnsent(kept), isFalse);
   });
+
+  testWidgets('synced DB record upgrades a live Tencent message with reply quote',
+      (tester) async {
+    await FeedService.resetRealtimeSync();
+    final api = _FakeMessagesApi();
+    await _pump(tester, api, const ChatThreadScreen(initialThreadId: 5));
+    await tester.pump(const Duration(milliseconds: 1300));
+    await _settle(tester);
+
+    // 1. Arrives via Tencent first with negative id and no replyTo
+    FeedService.emitExternalDirectMessage(
+      DirectMessageEvent(
+        threadId: 5,
+        message: DirectMessage(
+          id: -40001,
+          externalMsgId: 'tc-reply-1',
+          conversationId: 5,
+          body: 'live reply body',
+          createdAt: '2026-12-01T02:00:00.000Z',
+          sender: const User(id: '20', username: 'bob', fullName: 'Bob', raw: <String, dynamic>{}),
+          sentByMe: false,
+        ),
+      ),
+    );
+    await _settle(tester);
+    expect(find.text('live reply body'), findsOneWidget);
+    expect(find.text('quoted parent text'), findsNothing);
+
+    // 2. Socket.IO delivers the saved DB message with positive id + replyTo
+    final dbMessage = DirectMessage(
+      id: 9100,
+      externalMsgId: 'tc-reply-1',
+      conversationId: 5,
+      body: 'live reply body',
+      createdAt: '2026-12-01T02:00:00.000Z',
+      sender: const User(id: '20', username: 'bob', fullName: 'Bob', raw: <String, dynamic>{}),
+      sentByMe: false,
+      replyTo: const MessageReplyRef(
+        id: 75,
+        body: 'quoted parent text',
+        senderDisplayName: 'Bob',
+        sentByMe: false,
+      ),
+    );
+    http.runWithClient(
+      () => expect(FeedService.acceptSocketMessage(dbMessage, 5), isFalse),
+      () => api.client,
+    );
+    await _settle(tester);
+
+    // Upgraded in place: still one bubble, now showing the reply quote
+    expect(find.text('live reply body'), findsOneWidget);
+    expect(find.text('quoted parent text'), findsOneWidget);
+    await _close(tester);
+  });
+
+  test('mirrorTencentMessage sends replyToExternalMsgId when DB id is negative',
+      () async {
+    final payloads = <Map<String, dynamic>>[];
+    final client = MockClient((request) async {
+      payloads.add(jsonDecode(request.body) as Map<String, dynamic>);
+      return http.Response(
+        jsonEncode({
+          'ok': true,
+          'message': {
+            'id': '9200',
+            'externalMsgId': 'tc-out-1',
+            'threadId': '5',
+            'body': 'my reply',
+            'createdAt': '2026-12-01T02:01:00.000Z',
+            'sentByMe': true,
+            'sender': {'id': '10', 'username': 'ann', 'fullName': 'Ann'},
+            'replyTo': {
+              'id': 75,
+              'body': 'parent msg',
+              'senderDisplayName': 'Bob',
+              'sentByMe': false,
+            },
+          },
+        }),
+        200,
+      );
+    });
+    final service = FeedService(client: client);
+    final mirrored = await service.mirrorTencentMessage(
+      threadId: 5,
+      recipientUserId: '20',
+      tencentMsgId: 'tc-out-1',
+      body: 'my reply',
+      replyToMessageId: -40001,
+      replyToExternalMsgId: 'tc-parent-1',
+    );
+    expect(payloads, hasLength(1));
+    expect(payloads.first.containsKey('replyToMessageId'), isFalse);
+    expect(payloads.first['replyToExternalMsgId'], 'tc-parent-1');
+    expect(mirrored?.replyTo?.id, 75);
+    expect(mirrored?.replyTo?.body, 'parent msg');
+  });
 }

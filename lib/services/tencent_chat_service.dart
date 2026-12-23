@@ -1230,6 +1230,32 @@ class TencentChatService {
       );
     }
 
+    MessageReplyRef? parsedReplyTo;
+    final rawReply = cloudMeta?['replyTo'];
+    if (rawReply is Map) {
+      final replyMap = Map<String, dynamic>.from(
+        rawReply.map((k, v) => MapEntry(k.toString(), v)),
+      );
+      parsedReplyTo = MessageReplyRef.fromJson(replyMap);
+      if (parsedReplyTo == null) {
+        final replyBody = (replyMap['body'] ?? replyMap['text'] ?? '').toString();
+        final replySenderId = (replyMap['senderId'] ?? '').toString().trim();
+        final replySenderName =
+            (replyMap['senderDisplayName'] ?? '').toString().trim();
+        if (replyBody.isNotEmpty || replySenderName.isNotEmpty) {
+          final replySentByMe = myId.isNotEmpty && replySenderId == myId;
+          parsedReplyTo = MessageReplyRef(
+            id: int.tryParse('${replyMap['id'] ?? ''}') ?? 0,
+            body: replyBody,
+            senderDisplayName: replySenderName.isNotEmpty
+                ? replySenderName
+                : (replySentByMe ? 'You' : 'User'),
+            sentByMe: replySentByMe,
+          );
+        }
+      }
+    }
+
     final resolvedId =
         dbMsgId > 0 ? dbMsgId : _stableNegativeId(msgIdStr.isNotEmpty ? msgIdStr : '${senderId}_$timestampSec');
 
@@ -1244,6 +1270,7 @@ class TencentChatService {
       attachment: attachments.isEmpty ? null : attachments.first,
       attachments: List<DirectMessageAttachment>.unmodifiable(attachments),
       seenByOther: msg.isPeerRead == true,
+      replyTo: parsedReplyTo,
       metadata: extraMeta,
     );
   }

@@ -477,7 +477,12 @@ class _MessageComposerState extends State<MessageComposer> {
     final sentMessages = <DirectMessage>[];
     bool failed = false;
     String? customError;
-    final replyToId = widget.replyTarget?.id;
+    final replyTarget = widget.replyTarget;
+    final replyToId = replyTarget?.id;
+    final replyToExternalMsgId =
+        (replyTarget?.externalMsgId ?? '').trim().isNotEmpty
+            ? replyTarget!.externalMsgId!.trim()
+            : null;
 
     final peerUserId = (!thread.isGroup) ? (thread.otherUser.id ?? '').trim() : '';
     final isBot =
@@ -489,12 +494,30 @@ class _MessageComposerState extends State<MessageComposer> {
       bool handledByTencent = false;
 
       if (useTencentTransport) {
+        Map<String, dynamic>? replyPreview;
+        if (replyTarget != null) {
+          final rawReplyBody = replyTarget.body.trim();
+          final previewBody = rawReplyBody.length > 200
+              ? '${rawReplyBody.substring(0, 200)}...'
+              : rawReplyBody;
+          replyPreview = <String, dynamic>{
+            'id': replyTarget.id,
+            'body': previewBody,
+            'senderId': replyTarget.sender.id ?? '',
+            'senderDisplayName': replyTarget.sender.displayName.isNotEmpty
+                ? replyTarget.sender.displayName
+                : (replyTarget.sender.username ?? ''),
+          };
+        }
         final bridgeMeta = <String, dynamic>{
           'threadId': '${thread.id}',
           // Photos and their caption travel as separate Tencent messages; this
           // lets the backend recall all of them when the message is unsent.
           'batchId': '${DateTime.now().microsecondsSinceEpoch}',
           if (replyToId != null && replyToId > 0) 'replyToId': '$replyToId',
+          if (replyToExternalMsgId != null)
+            'replyToExternalMsgId': replyToExternalMsgId,
+          if (replyPreview != null) 'replyTo': replyPreview,
         };
 
         if (attachments.isEmpty) {
@@ -514,6 +537,7 @@ class _MessageComposerState extends State<MessageComposer> {
                 tencentMsgId: res.tencentMsgId!,
                 body: body,
                 replyToMessageId: replyToId,
+                replyToExternalMsgId: replyToExternalMsgId,
               );
               if (mirrored != null) finalMsg = mirrored;
             }
@@ -596,6 +620,7 @@ class _MessageComposerState extends State<MessageComposer> {
                 body: body,
                 attachments: uploadedAttachments,
                 replyToMessageId: replyToId,
+                replyToExternalMsgId: replyToExternalMsgId,
               );
               if (mirrored != null) finalMsg = mirrored;
             }
@@ -611,6 +636,7 @@ class _MessageComposerState extends State<MessageComposer> {
             thread.id,
             body,
             replyToMessageId: replyToId,
+            replyToExternalMsgId: replyToExternalMsgId,
           );
           if (message != null) {
             sentMessages.add(message);
@@ -627,6 +653,7 @@ class _MessageComposerState extends State<MessageComposer> {
             body,
             attachmentItems: attachmentItems,
             replyToMessageId: replyToId,
+            replyToExternalMsgId: replyToExternalMsgId,
           );
           if (message != null) {
             sentMessages.add(message);

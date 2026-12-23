@@ -869,6 +869,8 @@ class FeedService {
       StreamController<String>.broadcast();
   static final StreamController<DirectMessageEvent> _dmMessageController =
       StreamController<DirectMessageEvent>.broadcast();
+  static final StreamController<DirectMessageEvent> _dmMessageSyncedController =
+      StreamController<DirectMessageEvent>.broadcast();
   static final StreamController<MessageThread> _dmThreadUpdatedController =
       StreamController<MessageThread>.broadcast();
   static final StreamController<DirectTypingEvent> _dmTypingController =
@@ -923,7 +925,13 @@ class FeedService {
     // It is saved now, so a read from before this moment has to be sent again
     final wasRead = _unsavedDms.remove(externalId)?.wasRead ?? false;
     if (wasRead) unawaited(FeedService().markThreadRead(threadId));
-    return markExternalDmSeen(externalId);
+    final isNewExternal = markExternalDmSeen(externalId);
+    if (!isNewExternal && message.id > 0) {
+      _dmMessageSyncedController.add(
+        DirectMessageEvent(threadId: threadId, message: message),
+      );
+    }
+    return isNewExternal;
   }
 
   static bool markExternalDmSeen(String? externalMsgId) {
@@ -1061,6 +1069,8 @@ class FeedService {
   static Stream<String> get storyViewedStream => _storyViewedController.stream;
   static Stream<DirectMessageEvent> get dmMessageStream =>
       _dmMessageController.stream;
+  static Stream<DirectMessageEvent> get dmMessageSyncedStream =>
+      _dmMessageSyncedController.stream;
   static Stream<MessageThread> get dmThreadUpdatedStream =>
       _dmThreadUpdatedController.stream;
   static Stream<DirectTypingEvent> get dmTypingStream =>
@@ -1729,6 +1739,7 @@ class FeedService {
       _followingLoadInFlight = null;
       followingCacheVersionNotifier.value++;
       _seenDmMessageIds.clear();
+      _seenExternalDmMsgIds.clear();
       _seenNotificationIds.clear();
       await clearUserFeedCache();
     }
@@ -3277,6 +3288,7 @@ class FeedService {
     String? attachmentMime,
     List<Map<String, String>> attachmentItems = const <Map<String, String>>[],
     int? replyToMessageId,
+    String? replyToExternalMsgId,
     Map<String, dynamic>? metadata,
   }) async {
     final cleanBody = body.trim();
@@ -3316,6 +3328,10 @@ class FeedService {
     if (replyToMessageId != null && replyToMessageId > 0) {
       payload['replyToMessageId'] = replyToMessageId;
     }
+    final cleanReplyExt = (replyToExternalMsgId ?? '').trim();
+    if (cleanReplyExt.isNotEmpty) {
+      payload['replyToExternalMsgId'] = cleanReplyExt;
+    }
 
     final data = await _authenticatedPost(
       '/api/messages/threads/$threadId/messages',
@@ -3339,8 +3355,10 @@ class FeedService {
     required String body,
     List<Map<String, dynamic>> attachments = const <Map<String, dynamic>>[],
     int? replyToMessageId,
+    String? replyToExternalMsgId,
     Map<String, dynamic>? metadata,
   }) async {
+    final cleanReplyExt = (replyToExternalMsgId ?? '').trim();
     final payload = <String, dynamic>{
       'threadId': threadId,
       'recipientUserId': recipientUserId,
@@ -3349,6 +3367,7 @@ class FeedService {
       if (attachments.isNotEmpty) 'attachments': attachments,
       if (replyToMessageId != null && replyToMessageId > 0)
         'replyToMessageId': replyToMessageId,
+      if (cleanReplyExt.isNotEmpty) 'replyToExternalMsgId': cleanReplyExt,
       if (metadata != null && metadata.isNotEmpty) 'metadata': metadata,
     };
 
