@@ -1,6 +1,7 @@
 import 'dart:math' as math;
-import 'package:cached_network_image/cached_network_image.dart';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_svga/flutter_svga.dart';
@@ -482,16 +483,7 @@ class _AssetAchievementPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = height * aspectRatio;
     if (assetPath.startsWith('http://') || assetPath.startsWith('https://')) {
-      return CachedNetworkImage(
-        imageUrl: assetPath,
-        height: height,
-        width: width,
-        fit: BoxFit.contain,
-        memCacheHeight: 72,
-        filterQuality: FilterQuality.medium,
-        placeholder: (context, url) => SizedBox(height: height, width: width),
-        errorWidget: (context, url, error) => const SizedBox.shrink(),
-      );
+      return _TimedWebpPill(url: assetPath, height: height, width: width);
     }
     return Image.asset(
       assetPath,
@@ -500,6 +492,190 @@ class _AssetAchievementPill extends StatelessWidget {
       fit: BoxFit.contain,
       filterQuality: FilterQuality.medium,
       errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+    );
+  }
+}
+
+Future<Uint8List> _downloadPill(String url) async =>
+    (await DefaultCacheManager().getSingleFile(url)).readAsBytes();
+
+@visibleForTesting
+Future<Uint8List> Function(String url) loadAchievementPill = _downloadPill;
+
+/// Plays an animated WebP pill at the speed its file asks for.
+///
+/// Flutter's own image player decodes every frame again on each loop, in one
+/// queue with the avatar frame and other animations, and never skips a late
+/// one. On a busy profile the shimmer stuttered in slow motion. This one
+/// decodes the frames once, in a small size, and follows a clock.
+class _TimedWebpPill extends StatefulWidget {
+  const _TimedWebpPill({
+    required this.url,
+    required this.height,
+    required this.width,
+  });
+
+  final String url;
+  final double height;
+  final double width;
+
+  @override
+  State<_TimedWebpPill> createState() => _TimedWebpPillState();
+}
+
+class _TimedWebpPillState extends State<_TimedWebpPill>
+    with SingleTickerProviderStateMixin, _BadgeMotionGate {
+  final Key _visibilityKey = UniqueKey();
+  late final Ticker _ticker = createTicker(_onTick);
+
+  /// Decoded frames and the time each one ends, filled while already playing.
+  final List<ui.Image> _frames = <ui.Image>[];
+  final List<int> _endsAt = <int>[];
+  final ValueNotifier<int> _shown = ValueNotifier<int>(-1);
+  bool _complete = false;
+  bool _isVisible = true;
+  int _generation = 0;
+  int _startedAt = 0;
+  int _now = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TimedWebpPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _load();
+  }
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    _clear();
+    syncMotion();
+    ui.Codec? codec;
+    try {
+      final bytes = await loadAchievementPill(widget.url);
+      codec = await ui.instantiateImageCodec(bytes);
+      for (var i = 0; i < codec.frameCount; i++) {
+        final frame = await codec.getNextFrame();
+        final image = mounted && generation == _generation
+            ? await _fit(frame.image)
+            : frame.image;
+        if (!mounted || generation != _generation) {
+          image.dispose();
+          return;
+        }
+        _frames.add(image);
+        final length = math.max(1, frame.duration.inMicroseconds);
+        _endsAt.add((_endsAt.isEmpty ? 0 : _endsAt.last) + length);
+        if (i == 0) {
+          _shown.value = 0;
+          syncMotion();
+        }
+      }
+      _complete = true;
+    } catch (e) {
+      debugPrint('Error loading badge: $e');
+    } finally {
+      codec?.dispose();
+    }
+  }
+
+  /// Shrinks a frame to at most 2 pixels per point: 46 frames then take about
+  /// 3 MB of memory instead of 12.
+  Future<ui.Image> _fit(ui.Image image) async {
+    final scale = math.min(2.0, MediaQuery.devicePixelRatioOf(context));
+    final pixels = (widget.height * scale).ceil();
+    if (image.height <= pixels) return image;
+    final width = (image.width * pixels / image.height).round();
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      Rect.fromLTWH(0, 0, width.toDouble(), pixels.toDouble()),
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(width, pixels);
+    } finally {
+      picture.dispose();
+      image.dispose();
+    }
+  }
+
+  void _clear() {
+    _shown.value = -1;
+    for (final frame in _frames) {
+      frame.dispose();
+    }
+    _frames.clear();
+    _endsAt.clear();
+    _complete = false;
+    _startedAt = _now = 0;
+    if (_ticker.isActive) _ticker.stop();
+  }
+
+  @override
+  void syncMotion() {
+    final run = _isVisible && motionAllowed && _frames.isNotEmpty;
+    if (run && !_ticker.isActive) {
+      _startedAt = _now;
+      _ticker.start();
+    } else if (!run && _ticker.isActive) {
+      _ticker.stop();
+    }
+  }
+
+  void _onTick(Duration elapsed) {
+    _now = _startedAt + elapsed.inMicroseconds;
+    if (_complete && _frames.length < 2) {
+      _ticker.stop();
+      return;
+    }
+    // Until every frame is in, hold the newest one instead of looping early.
+    final time =
+        _complete ? _now % _endsAt.last : math.min(_now, _endsAt.last - 1);
+    var frame = math.max(0, _shown.value);
+    if (frame > 0 && time < _endsAt[frame - 1]) frame = 0;
+    while (time >= _endsAt[frame]) {
+      frame++;
+    }
+    _shown.value = frame;
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _clear();
+    _ticker.dispose();
+    _shown.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return VisibilityDetector(
+      key: _visibilityKey,
+      onVisibilityChanged: (info) {
+        if (!mounted) return;
+        _isVisible = info.visibleFraction > 0;
+        syncMotion();
+      },
+      child: SizedBox(
+        height: widget.height,
+        width: widget.width,
+        child: ValueListenableBuilder<int>(
+          valueListenable: _shown,
+          builder: (_, frame, __) => RawImage(
+            image: frame < 0 ? null : _frames[frame],
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+          ),
+        ),
+      ),
     );
   }
 }
