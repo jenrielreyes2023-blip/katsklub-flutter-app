@@ -300,6 +300,9 @@ class MessageBubble extends StatelessWidget {
               reply: message.replyTo!,
               sentByMe: bubbleUsesColoredStyle,
               theme: effectiveBubbleTheme,
+              textColor: isCyberpunkCustom || useCustomAsset
+                  ? customAssetTextColor
+                  : bubbleTextColor,
             ),
           ),
         if (attachments.isNotEmpty)
@@ -720,8 +723,12 @@ class _LinkifiedTextState extends State<LinkifiedText> {
     var currentIndex = 0;
     final text = ensureEmojiPresentation(widget.text);
 
-    final isDark = brightness == Brightness.dark;
-    final linkColor = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+    // Follow the text, not the app theme: a skin keeps its colour in dark mode.
+    final textColor = widget.style.color;
+    final onPale = textColor == null
+        ? brightness == Brightness.light
+        : _isDarkInk(textColor);
+    final linkColor = onPale ? const Color(0xFF2563EB) : const Color(0xFF60A5FA);
 
     for (final match in _urlPattern.allMatches(text)) {
       if (match.start > currentIndex) {
@@ -1415,38 +1422,50 @@ class _TypingRowState extends State<TypingRow>
   }
 }
 
+bool _isDarkInk(Color color) => color.computeLuminance() < 0.3;
+
 class _QuotedReplyChip extends StatelessWidget {
   const _QuotedReplyChip({
     required this.reply,
     required this.sentByMe,
     required this.theme,
+    required this.textColor,
   });
 
   final MessageReplyRef reply;
   final bool sentByMe;
   final ConversationTheme theme;
 
+  /// Colour of the message text in the same bubble. Dark on pale skins.
+  final Color textColor;
+
   @override
   Widget build(BuildContext context) {
     final onOwn = sentByMe;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    // Pale bubbles carry dark text, so white would vanish on them.
+    final onPale = onOwn && _isDarkInk(textColor);
+    final ink = onPale ? textColor : Colors.white;
+
     final bg = onOwn
-        ? Colors.black.withValues(alpha: 0.16)
+        ? (onPale
+            ? ink.withValues(alpha: 0.09)
+            : Colors.black.withValues(alpha: 0.16))
         : (isDark
             ? Colors.white.withValues(alpha: 0.09)
             : Colors.black.withValues(alpha: 0.05));
 
     final accentBar = onOwn
-        ? Colors.white.withValues(alpha: 0.90)
+        ? ink.withValues(alpha: 0.90)
         : theme.accent;
 
     final nameColor = onOwn
-        ? Colors.white.withValues(alpha: 0.95)
+        ? ink.withValues(alpha: 0.95)
         : theme.accent;
 
     final previewColor = onOwn
-        ? Colors.white.withValues(alpha: 0.82)
+        ? ink.withValues(alpha: 0.82)
         : (isDark ? const Color(0xFFD1D5DB) : const Color(0xFF4B5563));
 
     final senderLabel = reply.sentByMe
