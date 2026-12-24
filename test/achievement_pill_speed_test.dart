@@ -90,11 +90,10 @@ void main() {
     });
   }
 
-  testWidgets('frames are kept small in memory', (tester) async {
+  testWidgets('frames are kept as the file has them', (tester) async {
     await open(tester);
     final image = tester.widget<RawImage>(find.byType(RawImage)).image!;
-    // 40 high at no more than 2 pixels per point; the file is 400x160.
-    expect((image.width, image.height), (200, 80));
+    expect((image.width, image.height), (400, 160));
     await tester.pumpWidget(const SizedBox());
   });
 

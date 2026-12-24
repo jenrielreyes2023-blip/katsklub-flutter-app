@@ -507,7 +507,10 @@ Future<Uint8List> Function(String url) loadAchievementPill = _downloadPill;
 /// Flutter's own image player decodes every frame again on each loop, in one
 /// queue with the avatar frame and other animations, and never skips a late
 /// one. On a busy profile the shimmer stuttered in slow motion. This one
-/// decodes the frames once, in a small size, and follows a clock.
+/// decodes the frames once and follows a clock.
+///
+/// Memory is width x height x 4 x frames, so keep the files near the size they
+/// are shown at: 220x88 with 46 frames takes 3.4 MB.
 class _TimedWebpPill extends StatefulWidget {
   const _TimedWebpPill({
     required this.url,
@@ -560,14 +563,13 @@ class _TimedWebpPillState extends State<_TimedWebpPill>
       codec = await ui.instantiateImageCodec(bytes);
       for (var i = 0; i < codec.frameCount; i++) {
         final frame = await codec.getNextFrame();
-        final image = mounted && generation == _generation
-            ? await _fit(frame.image)
-            : frame.image;
         if (!mounted || generation != _generation) {
-          image.dispose();
+          frame.image.dispose();
           return;
         }
-        _frames.add(image);
+        // Kept as decoded. Redrawing each one smaller here gave broken frames
+        // on real phones, so the files themselves are made small instead.
+        _frames.add(frame.image);
         final length = math.max(1, frame.duration.inMicroseconds);
         _endsAt.add((_endsAt.isEmpty ? 0 : _endsAt.last) + length);
         if (i == 0) {
@@ -580,29 +582,6 @@ class _TimedWebpPillState extends State<_TimedWebpPill>
       debugPrint('Error loading badge: $e');
     } finally {
       codec?.dispose();
-    }
-  }
-
-  /// Shrinks a frame to at most 2 pixels per point: 46 frames then take about
-  /// 3 MB of memory instead of 12.
-  Future<ui.Image> _fit(ui.Image image) async {
-    final scale = math.min(2.0, MediaQuery.devicePixelRatioOf(context));
-    final pixels = (widget.height * scale).ceil();
-    if (image.height <= pixels) return image;
-    final width = (image.width * pixels / image.height).round();
-    final recorder = ui.PictureRecorder();
-    Canvas(recorder).drawImageRect(
-      image,
-      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-      Rect.fromLTWH(0, 0, width.toDouble(), pixels.toDouble()),
-      Paint()..filterQuality = FilterQuality.medium,
-    );
-    final picture = recorder.endRecording();
-    try {
-      return await picture.toImage(width, pixels);
-    } finally {
-      picture.dispose();
-      image.dispose();
     }
   }
 
@@ -1465,7 +1444,7 @@ enum _ProfileAchievementTheme {
       iconSvg: '',
       iconWidth: 0,
       iconHeight: 0,
-      assetPillPath: 'https://media.katsklub.co.uk/badges/samurai.webp',
+      assetPillPath: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/samurai-v2-small.webp',
     ),
   ),
   strikerBadge(
@@ -1480,7 +1459,7 @@ enum _ProfileAchievementTheme {
       iconWidth: 0,
       iconHeight: 0,
       assetPillPath:
-          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker-v36-fast.webp',
+          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/striker-v37-small.webp',
       pillHeight: 40,
       assetAspectRatio: 400.0 / 160.0,
     ),
@@ -1497,7 +1476,7 @@ enum _ProfileAchievementTheme {
       iconWidth: 0,
       iconHeight: 0,
       assetPillPath:
-          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/content-v12-fast.webp',
+          'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/content-v13-small.webp',
       pillHeight: 40,
       assetAspectRatio: 400.0 / 160.0,
     ),
