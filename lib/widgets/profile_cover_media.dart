@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -8,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import '../config/api_config.dart';
+import '../services/profile_media_cache.dart';
 import '../utils/animated_image_utils.dart';
 
 /// Unified profile cover renderer supporting:
@@ -173,7 +175,7 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
     _syncPlayback();
   }
 
-  Future<void> _initPlayer() async {
+  Future<void> _initPlayer({bool useSaved = true}) async {
     final gen = ++_initGeneration;
     final old = _controller;
     _controller = null;
@@ -187,6 +189,12 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
       old.dispose();
     }
 
+    final networkUrl = widget.networkUrl ?? '';
+    final saved = networkUrl.isEmpty || !useSaved
+        ? null
+        : await ProfileMediaCache.savedVideo(networkUrl);
+    if (!mounted || gen != _initGeneration) return;
+
     final VideoPlayerController ctrl;
     final options = VideoPlayerOptions(mixWithOthers: true);
     if (widget.localFilePath != null && widget.localFilePath!.isNotEmpty) {
@@ -194,9 +202,11 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
         File(widget.localFilePath!),
         videoPlayerOptions: options,
       );
-    } else if (widget.networkUrl != null && widget.networkUrl!.isNotEmpty) {
+    } else if (saved != null) {
+      ctrl = VideoPlayerController.file(saved, videoPlayerOptions: options);
+    } else if (networkUrl.isNotEmpty) {
       ctrl = VideoPlayerController.networkUrl(
-        Uri.parse(widget.networkUrl!),
+        Uri.parse(networkUrl),
         videoPlayerOptions: options,
       );
     } else {
@@ -216,8 +226,19 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
         _isInitialized = true;
       });
       _syncPlayback();
+      if (networkUrl.isNotEmpty && saved == null) {
+        unawaited(ProfileMediaCache.saveVideo(networkUrl));
+      }
     } catch (_) {
       ctrl.dispose();
+      if (saved != null) {
+        // The saved copy does not play: drop it and stream instead.
+        await ProfileMediaCache.forget(networkUrl);
+        if (mounted && gen == _initGeneration) {
+          unawaited(_initPlayer(useSaved: false));
+        }
+        return;
+      }
       if (mounted && gen == _initGeneration) {
         setState(() {
           _hasError = true;

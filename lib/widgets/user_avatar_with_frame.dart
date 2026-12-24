@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:lottie/lottie.dart';
 import 'package:flutter_svga/flutter_svga.dart';
 import '../config/api_config.dart';
+import '../services/profile_media_cache.dart';
 import '../utils/motion_prefs.dart';
 import '../utils/svga_movie_cache.dart';
 import 'scroll_aware_animated_banner.dart';
@@ -46,7 +46,7 @@ Uint8List? _getOrDecodeDataAvatar(String dataUrl) {
 Future<Uint8List?> _loadLegacyFrameBytes(String fileName) async {
   final url = ApiConfig.legacyFrameUrl(fileName);
   try {
-    final file = await DefaultCacheManager().getSingleFile(url);
+    final file = await ProfileMediaCache.file(url);
     final bytes = await file.readAsBytes();
     if (bytes.isNotEmpty) return bytes;
   } catch (_) {}
@@ -355,6 +355,7 @@ class UserAvatarWithFrame extends StatelessWidget {
                           : isRemote && isAnimatedImageFrame
                               ? ScrollAwareAnimatedBanner(
                                   imageUrl: effectiveFrame,
+                                  cacheManager: ProfileMediaCache.store,
                                   memCacheWidth:
                                       (frameSize * 2.0).round().clamp(80, 180),
                                   memCacheHeight:
@@ -366,7 +367,7 @@ class UserAvatarWithFrame extends StatelessWidget {
                                   image: ResizeImage.resizeIfNeeded(
                                     (frameSize * 2.5).round().clamp(100, 320),
                                     (frameSize * 2.5).round().clamp(100, 320),
-                                    CachedNetworkImageProvider(effectiveFrame),
+                                    ProfileMediaCache.image(effectiveFrame),
                                   ),
                                   width: frameSize,
                                   height: frameSize,
@@ -718,7 +719,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
               : null);
       if (remoteUrl != null) {
         try {
-          final file = await DefaultCacheManager().getSingleFile(remoteUrl);
+          final file = await ProfileMediaCache.file(remoteUrl);
           bytes = await file.readAsBytes();
         } catch (_) {
           try {
@@ -751,7 +752,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
             'SVGA decode error for $targetPath: $decodeErr. Attempting fresh recovery...');
         if (isRemote) {
           try {
-            await DefaultCacheManager().removeFile(targetPath);
+            await ProfileMediaCache.store.removeFile(targetPath);
           } catch (_) {}
           final fileName = targetPath.split('/').last;
           final legacyBytes = await _loadLegacyFrameBytes(fileName);

@@ -19,6 +19,7 @@ import '../config/postcard_nameplates_data.dart';
 import '../services/auth_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/feed_service.dart';
+import '../services/profile_media_cache.dart';
 import 'expandable_post_text.dart';
 import 'media_post_load_registry.dart';
 import 'post_image_grid.dart';
@@ -1543,6 +1544,7 @@ class _PostCardState extends State<PostCard> {
                     child: ScrollAwareAnimatedBanner(
                       imageUrl: animatedPostcardUrl,
                       memCacheHeight: (36.h * 2).round().clamp(60, 120),
+                      cacheManager: ProfileMediaCache.store,
                     ),
                   ),
                 ),

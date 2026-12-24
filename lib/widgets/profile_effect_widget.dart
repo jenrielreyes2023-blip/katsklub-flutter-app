@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
+import '../services/profile_media_cache.dart';
 import '../utils/motion_prefs.dart';
 
 /// Configuration definition for a profile effect.
@@ -4978,7 +4978,7 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
         config.introUrl != config.loopUrl &&
         !_introDone) {
       unawaited(
-        DefaultCacheManager()
+        ProfileMediaCache.store
             .getSingleFile(config.introUrl)
             .then((_) {}, onError: (_) {}),
       );
@@ -4988,9 +4988,9 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
   void _warmProviders() {
     final config = _config;
     if (config == null) return;
-    _loopProvider ??= CachedNetworkImageProvider(config.loopUrl);
+    _loopProvider ??= ProfileMediaCache.image(config.loopUrl);
     if (config.introDuration > Duration.zero && config.introUrl != config.loopUrl && !_introDone) {
-      _introProvider ??= CachedNetworkImageProvider(config.introUrl);
+      _introProvider ??= ProfileMediaCache.image(config.introUrl);
     }
   }
 
@@ -5004,12 +5004,12 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
     }
 
     final config = _config!;
-    _loopProvider = CachedNetworkImageProvider(config.loopUrl);
+    _loopProvider = ProfileMediaCache.image(config.loopUrl);
 
     if (!widget.skipIntro &&
         config.introDuration > Duration.zero &&
         config.introUrl != config.loopUrl) {
-      final provider = CachedNetworkImageProvider(config.introUrl);
+      final provider = ProfileMediaCache.image(config.introUrl);
       // Evict any completed/stale MultiFrameImageStreamCompleter from Flutter's imageCache
       // so the intro animation ALWAYS plays fresh from frame 0 instead of showing the last frame.
       PaintingBinding.instance.imageCache.evict(provider);
@@ -5096,7 +5096,7 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
           // animated WebP decoders don't run simultaneously during the entire intro playback.
           if (!hasIntro)
             Image(
-              image: _loopProvider ?? CachedNetworkImageProvider(config.loopUrl),
+              image: _loopProvider ?? ProfileMediaCache.image(config.loopUrl),
               width: double.infinity,
               height: effectiveHeight,
               fit: BoxFit.fitWidth,
@@ -5111,7 +5111,7 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
               duration: const Duration(milliseconds: 350),
               curve: Curves.easeInOut,
               child: Image(
-                image: _loopProvider ?? CachedNetworkImageProvider(config.loopUrl),
+                image: _loopProvider ?? ProfileMediaCache.image(config.loopUrl),
                 width: double.infinity,
                 height: effectiveHeight,
                 fit: BoxFit.fitWidth,

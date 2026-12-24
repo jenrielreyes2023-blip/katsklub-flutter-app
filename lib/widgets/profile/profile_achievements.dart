@@ -5,10 +5,10 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_svga/flutter_svga.dart';
-import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:http/http.dart' as http;
 import 'package:visibility_detector/visibility_detector.dart';
+import '../../services/profile_media_cache.dart';
 import '../../utils/motion_prefs.dart';
 import '../../utils/svga_movie_cache.dart';
 
@@ -497,7 +497,7 @@ class _AssetAchievementPill extends StatelessWidget {
 }
 
 Future<Uint8List> _downloadPill(String url) async =>
-    (await DefaultCacheManager().getSingleFile(url)).readAsBytes();
+    (await ProfileMediaCache.file(url)).readAsBytes();
 
 @visibleForTesting
 Future<Uint8List> Function(String url) loadAchievementPill = _downloadPill;
@@ -777,7 +777,7 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
     try {
       Uint8List? bytes;
       try {
-        final file = await DefaultCacheManager().getSingleFile(cdnUrl);
+        final file = await ProfileMediaCache.file(cdnUrl);
         bytes = await file.readAsBytes();
       } catch (_) {
         try {

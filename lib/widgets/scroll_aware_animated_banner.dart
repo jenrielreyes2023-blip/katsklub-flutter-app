@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../utils/motion_prefs.dart';
 
@@ -25,6 +26,7 @@ class ScrollAwareAnimatedBanner extends StatefulWidget {
     this.fit = BoxFit.contain,
     this.alignment = Alignment.topRight,
     this.filterQuality = FilterQuality.low,
+    this.cacheManager,
     super.key,
   });
 
@@ -35,6 +37,9 @@ class ScrollAwareAnimatedBanner extends StatefulWidget {
   final BoxFit fit;
   final Alignment alignment;
   final FilterQuality filterQuality;
+
+  /// Where the file is saved; the app's default store when null.
+  final BaseCacheManager? cacheManager;
 
   @override
   State<ScrollAwareAnimatedBanner> createState() =>
@@ -200,7 +205,10 @@ class _ScrollAwareAnimatedBannerState extends State<ScrollAwareAnimatedBanner> {
   ImageProvider<Object> get _provider => ResizeImage.resizeIfNeeded(
         widget.memCacheWidth,
         widget.memCacheHeight,
-        CachedNetworkImageProvider(widget.imageUrl),
+        CachedNetworkImageProvider(
+          widget.imageUrl,
+          cacheManager: widget.cacheManager,
+        ),
       );
 
   /// Whether the image can be shown without a download, so fast flings do not
