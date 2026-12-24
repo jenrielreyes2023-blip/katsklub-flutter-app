@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -191,6 +192,8 @@ class DynamicBubbleSkinStore {
   DynamicBubbleSkinStore._();
 
   static const String _cacheKey = 'dynamic_bubble_skins_cache_v1';
+  static const String _recentKey = 'dynamic_bubble_skins_recent_v1';
+  static const int _maxRecent = 12;
   static const Set<String> _builtInKeys = <String>{
     '',
     'classic',
@@ -215,6 +218,20 @@ class DynamicBubbleSkinStore {
       <String, DynamicBubbleSkin>{};
   static final Map<String, CachedNetworkImageProvider> _providerCache =
       <String, CachedNetworkImageProvider>{};
+
+  /// Skin files live in their own store. The default one keeps only 200 files
+  /// for the whole app, so feed photos used to push equipped skins out of it.
+  static BaseCacheManager imageStore = CacheManager(
+    Config(
+      'katsklub_bubble_skins',
+      stalePeriod: const Duration(days: 180),
+      maxNrOfCacheObjects: 400,
+    ),
+  );
+
+  /// Skins seen in this user's chats, newest first. Loaded at the next start.
+  static List<String>? _recentKeys;
+  static final Set<String> _warmedUrls = <String>{};
   static bool _initialized = false;
   static Future<void>? _inflightRefresh;
   static DateTime? _lastFetchedAt;
@@ -228,7 +245,7 @@ class DynamicBubbleSkinStore {
   static CachedNetworkImageProvider providerFor(String url) {
     return _providerCache.putIfAbsent(
       url,
-      () => CachedNetworkImageProvider(url),
+      () => CachedNetworkImageProvider(url, cacheManager: imageStore),
     );
   }
 
@@ -266,8 +283,76 @@ class DynamicBubbleSkinStore {
           );
         }
       }
+      _recentKeys ??= prefs.getStringList(_recentKey) ?? const <String>[];
+      _warmRecent();
     } catch (_) {}
     unawaited(refresh());
+  }
+
+  /// Saves every image of the skin [key] on the phone, loads them now, and
+  /// remembers the skin so the next app start has it ready before a chat opens.
+  static Future<void> keepReady(String? key) async {
+    final normalized = (key ?? '').trim().toLowerCase();
+    if (normalized.isEmpty || _builtInKeys.contains(normalized)) return;
+    await ensureKeyLoaded(normalized);
+    final skin = _byKey[normalized];
+    if (skin == null) return;
+    _warm(skin);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final recent =
+          _recentKeys ?? prefs.getStringList(_recentKey) ?? const <String>[];
+      if (recent.isNotEmpty && recent.first == normalized) return;
+      _recentKeys = <String>[
+        normalized,
+        ...recent.where((k) => k != normalized),
+      ].take(_maxRecent).toList(growable: false);
+      await prefs.setStringList(_recentKey, _recentKeys!);
+    } catch (_) {}
+  }
+
+  static void _warmRecent() {
+    for (final key in _recentKeys ?? const <String>[]) {
+      final skin = _byKey[key];
+      if (skin != null) _warm(skin);
+    }
+  }
+
+  static void _warm(DynamicBubbleSkin skin) {
+    for (final url in <String>[
+      skin.bubbleImageUrl,
+      skin.topLeftUrl,
+      skin.topRightUrl,
+      skin.bottomLeftUrl,
+      skin.bottomRightUrl,
+    ]) {
+      if (url.isEmpty || !_warmedUrls.add(url)) continue;
+      final stream = providerFor(url).resolve(ImageConfiguration.empty);
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener(
+        (image, _) {
+          image.dispose();
+          stream.removeListener(listener);
+        },
+        onError: (_, __) {
+          // Offline or a failed download: try again on the next use.
+          _warmedUrls.remove(url);
+          stream.removeListener(listener);
+        },
+      );
+      stream.addListener(listener);
+    }
+  }
+
+  @visibleForTesting
+  static void resetForTest() {
+    _byKey.clear();
+    _providerCache.clear();
+    _warmedUrls.clear();
+    _recentKeys = null;
+    _initialized = false;
+    _lastFetchedAt = null;
+    skinsNotifier.value = const <DynamicBubbleSkin>[];
   }
 
   static void _applySkinsList(List<DynamicBubbleSkin> list) {
@@ -334,6 +419,7 @@ class DynamicBubbleSkinStore {
             }
           }
           _applySkinsList(parsed);
+          _warmRecent();
 
           final rawOwned = data['ownedKeys'];
           if (rawOwned is List) {

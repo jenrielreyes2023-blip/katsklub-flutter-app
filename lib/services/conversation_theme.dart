@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -520,6 +522,7 @@ class ConversationThemeStore {
     final normalized = themeId.trim().toLowerCase();
     _activeBubbleThemeId = normalized;
     activeBubbleTheme.value = normalized;
+    unawaited(DynamicBubbleSkinStore.keepReady(normalized));
     try {
       final prefs = await SharedPreferences.getInstance();
       if (normalized.isEmpty) {

@@ -308,18 +308,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
     for (final skinKey in event.userThemes.values) {
       if (skinKey.isEmpty) continue;
       unawaited(
-        DynamicBubbleSkinStore.ensureKeyLoaded(skinKey).then((_) {
-          if (!mounted) return;
-          final skin = DynamicBubbleSkinStore.byKey(skinKey);
-          if (skin != null && skin.isImageSkin) {
-            unawaited(
-              precacheImage(
-                DynamicBubbleSkinStore.providerFor(skin.bubbleImageUrl),
-                context,
-              ).catchError((_) {}),
-            );
-          }
-          setState(() {});
+        DynamicBubbleSkinStore.keepReady(skinKey).then((_) {
+          if (mounted) setState(() {});
         }),
       );
     }
@@ -776,20 +766,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen>
           m.sender.bubbleTheme!.trim().toLowerCase(),
     };
     for (final k in keys) {
-      unawaited(
-        DynamicBubbleSkinStore.ensureKeyLoaded(k).then((_) {
-          if (!mounted) return;
-          final skin = DynamicBubbleSkinStore.byKey(k);
-          if (skin != null && skin.isImageSkin) {
-            unawaited(
-              precacheImage(
-                DynamicBubbleSkinStore.providerFor(skin.bubbleImageUrl),
-                context,
-              ).catchError((_) {}),
-            );
-          }
-        }),
-      );
+      unawaited(DynamicBubbleSkinStore.keepReady(k));
     }
   }
 
