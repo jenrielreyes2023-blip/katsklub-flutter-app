@@ -52,6 +52,7 @@ class TikTokVideo {
     final uri = Uri.parse(base);
     return uri.replace(queryParameters: {
       ...uri.queryParameters,
+      'embed_from': 'oembed',
       'controls': '0',
       'progress_bar': '0',
       'play_button': '0',

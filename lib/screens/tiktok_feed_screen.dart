@@ -570,6 +570,14 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
     final controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
+      // TikTok sometimes serves a mobile WebView the "Watch this video on
+      // TikTok / Watch now" app-install interstitial instead of the player.
+      // A desktop Chrome UA keeps the official embed player in web mode.
+      ..setUserAgent(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) '
+        'Chrome/131.0.0.0 Safari/537.36',
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageStarted: (_) {
