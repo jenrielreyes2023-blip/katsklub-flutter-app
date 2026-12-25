@@ -26,7 +26,6 @@ import 'image_viewer_screen.dart';
 import 'post_detail_screen.dart';
 import 'reels_viewer_screen.dart';
 import 'repost_post_screen.dart';
-import 'tiktok_feed_screen.dart';
 import 'user_profile_screen.dart';
 import 'vertical_gallery_screen.dart';
 
@@ -525,15 +524,6 @@ class _FeedScreenState extends State<FeedScreen>
                         onSearchChanged: _handlePeopleSearchChanged,
                         onChanged: (tab) {
                           HapticFeedback.lightImpact();
-                          if (tab == 'tiktok') {
-                            normalVideoPlaybackSession.pause();
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const TikTokFeedScreen(),
-                              ),
-                            );
-                            return;
-                          }
                           if (tab != 'posts' &&
                               !normalVideoPlaybackSession.viewerOpen) {
                             normalVideoPlaybackSession.pause();
@@ -2134,11 +2124,6 @@ class _FeedTabs extends StatelessWidget {
             label: 'Explore',
             isActive: activeTab == 'explore',
             onTap: () => onChanged('explore'),
-          ),
-          _FeedTabButton(
-            label: 'TikTok',
-            isActive: false,
-            onTap: () => onChanged('tiktok'),
           ),
         ],
       ),
