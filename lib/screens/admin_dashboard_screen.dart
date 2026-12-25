@@ -8,6 +8,7 @@ import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import 'shop_screen.dart';
 import '../services/promotions_service.dart';
+import '../services/tiktok_service.dart';
 import '../services/voice_room_controller.dart';
 import '../services/zego_voice_service.dart';
 import '../widgets/admin_remote_theme_tab.dart';
@@ -125,6 +126,7 @@ class _AdminDashboardState extends State<_AdminDashboard>
   Map<String, dynamic>? _r2Status;
   Map<String, dynamic>? _awsStatus;
   Map<String, dynamic>? _zegoStatus;
+  TikTokAdminStatus? _tiktokStatus;
 
   // Loading States
   bool _isLoadingUsers = false;
@@ -135,6 +137,7 @@ class _AdminDashboardState extends State<_AdminDashboard>
   bool _isLoadingR2 = false;
   bool _isLoadingAWS = false;
   bool _isLoadingZego = false;
+  bool _isLoadingTikTok = false;
   bool _isShopStateLoading = true;
   List<Promotion> _promotionsList = [];
   bool _isLoadingPromotions = false;
@@ -146,6 +149,9 @@ class _AdminDashboardState extends State<_AdminDashboard>
   bool _isResettingPostcards = false;
   bool _isSavingZego = false;
   bool _isTestingZego = false;
+  bool _isSavingTikTok = false;
+  bool _isTestingTikTok = false;
+  bool _isRefreshingTikTok = false;
 
   // Search Queries
   String _userSearchQuery = '';
@@ -158,6 +164,7 @@ class _AdminDashboardState extends State<_AdminDashboard>
   final TextEditingController _zegoAppSignController = TextEditingController();
   final TextEditingController _zegoTokenAppIdController = TextEditingController();
   final TextEditingController _zegoSecretController = TextEditingController();
+  final TextEditingController _monidKeyController = TextEditingController();
 
   // Flag Tab Inner Segment
   int _flagSegmentIndex = 0; // 0 = Posts, 1 = Stories
@@ -202,6 +209,7 @@ class _AdminDashboardState extends State<_AdminDashboard>
     _fetchR2Status();
     _fetchAWSStatus();
     _fetchZegoConfig();
+    _fetchTikTokConfig();
     _loadAdminShopSettings();
     _fetchAdminFrames();
     _fetchAdminEffects();
@@ -220,6 +228,7 @@ class _AdminDashboardState extends State<_AdminDashboard>
     _zegoAppSignController.dispose();
     _zegoTokenAppIdController.dispose();
     _zegoSecretController.dispose();
+    _monidKeyController.dispose();
     super.dispose();
   }
 
@@ -788,6 +797,201 @@ class _AdminDashboardState extends State<_AdminDashboard>
               icon: const Icon(Icons.history, size: 16),
               label: Text('Restore previous key (AppID ${_zegoStatus!['previous']['appId']})'),
             ),
+        ],
+      ),
+    ]);
+  }
+
+
+  bool get _isTikTokBusy =>
+      _isSavingTikTok || _isTestingTikTok || _isRefreshingTikTok;
+
+  Future<void> _fetchTikTokConfig() async {
+    if (mounted) setState(() => _isLoadingTikTok = true);
+    try {
+      final token = await _getToken();
+      if (token == null) return;
+      final status = await TikTokService().adminStatus(token: token);
+      if (mounted) setState(() => _tiktokStatus = status);
+    } catch (_) {
+      // The card shows not configured if the status cannot be read.
+    } finally {
+      if (mounted) setState(() => _isLoadingTikTok = false);
+    }
+  }
+
+  Future<void> _saveMonidKey() async {
+    final apiKey = _monidKeyController.text.trim();
+    if (apiKey.length < 10 || apiKey.contains(RegExp(r'\s'))) {
+      _showErrorSnackBar('Paste the full Monid API key.');
+      return;
+    }
+    setState(() => _isSavingTikTok = true);
+    try {
+      final token = await _getToken();
+      if (token == null) return;
+      final status = await TikTokService().saveAdminKey(apiKey, token: token);
+      if (!mounted) return;
+      setState(() {
+        _tiktokStatus = status;
+        _monidKeyController.clear();
+      });
+      _showSuccessSnackBar('Monid API key saved on the server.');
+    } catch (e) {
+      _showErrorSnackBar(e.toString());
+    } finally {
+      if (mounted) setState(() => _isSavingTikTok = false);
+    }
+  }
+
+  Future<void> _testMonidKey() async {
+    setState(() => _isTestingTikTok = true);
+    try {
+      final token = await _getToken();
+      if (token == null) return;
+      final status = await TikTokService().testAdminKey(token: token);
+      if (!mounted) return;
+      setState(() {
+        _tiktokStatus = TikTokAdminStatus(
+          configured: true,
+          source: _tiktokStatus?.source ?? status.source,
+          totalVideos: _tiktokStatus?.totalVideos ?? status.totalVideos,
+          lastFetchedAt: _tiktokStatus?.lastFetchedAt ?? status.lastFetchedAt,
+          message: status.message,
+          balance: status.balance,
+          currency: status.currency,
+        );
+      });
+      final balance = status.balance;
+      _showSuccessSnackBar(
+        balance == null
+            ? 'Monid key works.'
+            : 'Monid key works. Balance: ${status.currency} ${balance.toStringAsFixed(2)}',
+      );
+    } catch (e) {
+      _showErrorSnackBar(e.toString());
+    } finally {
+      if (mounted) setState(() => _isTestingTikTok = false);
+    }
+  }
+
+  Future<void> _refreshTikTokCache() async {
+    setState(() => _isRefreshingTikTok = true);
+    try {
+      final token = await _getToken();
+      if (token == null) return;
+      final status = await TikTokService().refreshAdmin(token: token);
+      if (!mounted) return;
+      setState(() => _tiktokStatus = status);
+      _showSuccessSnackBar('TikTok cache refreshed.');
+    } catch (e) {
+      _showErrorSnackBar(e.toString());
+    } finally {
+      if (mounted) setState(() => _isRefreshingTikTok = false);
+    }
+  }
+
+  Widget _buildTikTokCard() {
+    final status = _tiktokStatus;
+    final configured = status?.configured == true;
+    final lastFetched = status?.lastFetchedAt?.toLocal();
+    return _buildZegoCard([
+      _buildStatusRow(
+        label: 'Monid API key',
+        isActive: configured,
+        activeText: 'Configured',
+        inactiveText: 'Not configured',
+      ),
+      if (_isLoadingTikTok) ...[
+        const SizedBox(height: 12),
+        const LinearProgressIndicator(),
+      ],
+      const Divider(height: 24),
+      _buildConfigTextRow('Cached videos', '${status?.totalVideos ?? 0}'),
+      _buildConfigTextRow(
+        'Last fetched',
+        lastFetched == null ? 'Never' : lastFetched.toString().split('.').first,
+      ),
+      if (status?.balance != null)
+        _buildConfigTextRow(
+          'Monid balance',
+          '${status!.currency} ${status.balance!.toStringAsFixed(2)}',
+        ),
+      _buildZegoFold(
+        title: 'Monid API key',
+        subtitle: configured ? 'Configured on server' : 'Paste key to enable live refresh',
+        children: [
+        const SizedBox(height: 8),
+        const Text(
+          'The key stays on the server. It is never shown in the app.',
+          style: TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _monidKeyController,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(
+            labelText: 'Monid API key',
+            hintText: 'Paste key to save or replace',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _isTikTokBusy ? null : _saveMonidKey,
+                icon: _isSavingTikTok
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.save_outlined, size: 16),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF111827),
+                ),
+                label: const Text('Save key', style: TextStyle(color: Colors.white)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _isTikTokBusy || !configured ? null : _testMonidKey,
+                icon: _isTestingTikTok
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.flourescent_outlined, size: 16),
+                label: const Text('Test key'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _isTikTokBusy || !configured ? null : _refreshTikTokCache,
+            icon: _isRefreshingTikTok
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('Refresh TikTok cache'),
+          ),
+        ),
         ],
       ),
     ]);
@@ -3024,6 +3228,17 @@ class _AdminDashboardState extends State<_AdminDashboard>
           _buildZegoProjectCard(),
           const SizedBox(height: 12),
           _buildOldZegoCard(),
+          const SizedBox(height: 24),
+
+          // Section: TikTok feed via Monid
+          _buildServiceHeaderCard(
+            title: 'TikTok Feed (Monid)',
+            subtitle: 'Free TikTok search cache for Discover',
+            icon: Icons.music_video_outlined,
+            color: const Color(0xFF111827),
+          ),
+          const SizedBox(height: 8),
+          _buildTikTokCard(),
           const SizedBox(height: 24),
 
           // Section A: Rclone Config
