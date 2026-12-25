@@ -53,6 +53,7 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
   DateTime? _lastShieldToastAt;
   final Map<String, int> _reloadTokens = {};
   final Set<String> _markedSeenIds = {};
+  final Set<String> _unavailableIds = {};
 
   bool get _isSearchMode => widget.searchQuery?.trim().isNotEmpty == true;
 
@@ -207,6 +208,36 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
     }
   }
 
+  void _handleUnavailable(TikTokVideo video) {
+    if (!_unavailableIds.add(video.id)) return;
+    unawaited(_service.markUnavailable(video.id).catchError((_) {}));
+    unawaited(_service.markSeen(video.id).catchError((_) => 0));
+    final index = _videos.indexWhere((v) => v.id == video.id);
+    if (index < 0) return;
+    setState(() {
+      _videos = [..._videos]..removeAt(index);
+      if (_videos.isEmpty) {
+        _currentIndex = 0;
+      } else if (_currentIndex >= _videos.length) {
+        _currentIndex = _videos.length - 1;
+      }
+    });
+    if (_videos.isEmpty) {
+      if (_hasMore) {
+        _loadMore();
+      } else {
+        _loadInitial();
+      }
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_pageController.hasClients) return;
+      _pageController.jumpToPage(_currentIndex);
+      _markActiveSeen();
+      if (_currentIndex >= _videos.length - 4) _loadMore();
+    });
+  }
+
   void _showShieldToast() {
     final now = DateTime.now();
     if (_lastShieldToastAt != null &&
@@ -344,6 +375,7 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
           video: video,
           isActive: index == _currentIndex,
           onShieldTap: _showShieldToast,
+          onUnavailable: _handleUnavailable,
         );
       },
     );
@@ -516,12 +548,14 @@ class _TikTokVideoPage extends StatefulWidget {
     required this.video,
     required this.isActive,
     required this.onShieldTap,
+    required this.onUnavailable,
     super.key,
   });
 
   final TikTokVideo video;
   final bool isActive;
   final VoidCallback onShieldTap;
+  final ValueChanged<TikTokVideo> onUnavailable;
 
   @override
   State<_TikTokVideoPage> createState() => _TikTokVideoPageState();
@@ -532,6 +566,8 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
   bool _isLoading = true;
   String? _error;
   final List<Timer> _unMuteTimers = [];
+  final List<Timer> _interstitialTimers = [];
+  bool _reportedUnavailable = false;
 
   @override
   void initState() {
@@ -552,12 +588,14 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
   @override
   void dispose() {
     _cancelUnMuteTimers();
+    _cancelInterstitialTimers();
     _controller?.loadRequest(Uri.parse('about:blank'));
     super.dispose();
   }
 
   void _destroyController() {
     _cancelUnMuteTimers();
+    _cancelInterstitialTimers();
     final controller = _controller;
     _controller = null;
     _isLoading = true;
@@ -591,6 +629,7 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
           onPageFinished: (_) {
             if (mounted) setState(() => _isLoading = false);
             _scheduleUnMute();
+            _scheduleInterstitialCheck();
           },
           onWebResourceError: (error) {
             if (error.isForMainFrame == true && mounted) {
@@ -637,6 +676,43 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
     ]) {
       _unMuteTimers.add(Timer(delay, _sendUnMute));
     }
+  }
+
+  void _scheduleInterstitialCheck() {
+    _cancelInterstitialTimers();
+    for (final delay in const [
+      Duration(milliseconds: 700),
+      Duration(milliseconds: 1800),
+      Duration(milliseconds: 3500),
+    ]) {
+      _interstitialTimers.add(Timer(delay, _checkInterstitial));
+    }
+  }
+
+  void _cancelInterstitialTimers() {
+    for (final timer in _interstitialTimers) {
+      timer.cancel();
+    }
+    _interstitialTimers.clear();
+  }
+
+  Future<void> _checkInterstitial() async {
+    final controller = _controller;
+    if (controller == null || !widget.isActive || _reportedUnavailable) {
+      return;
+    }
+    try {
+      final result = await controller.runJavaScriptReturningResult(
+        "(() => { const t = (document.body && document.body.innerText) || ''; "
+        "return t.includes('Watch this video on TikTok') || "
+        "t.includes('Experience faster loading and higher quality'); })()",
+      );
+      final detected = result == true || result.toString() == 'true';
+      if (!detected || !mounted || !widget.isActive) return;
+      _reportedUnavailable = true;
+      _cancelInterstitialTimers();
+      widget.onUnavailable(widget.video);
+    } catch (_) {}
   }
 
   void _cancelUnMuteTimers() {

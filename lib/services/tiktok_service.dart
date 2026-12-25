@@ -246,6 +246,14 @@ class TikTokService {
     return TikTokVideo._readInt(data['seenCount']);
   }
 
+  Future<void> markUnavailable(String videoId) async {
+    await _request(
+      '/api/tiktok/unavailable',
+      method: 'POST',
+      body: {'videoId': videoId},
+    );
+  }
+
   Future<int> resetSeen() async {
     final data = await _request('/api/tiktok/seen', method: 'DELETE');
     return TikTokVideo._readInt(data['reset']);
