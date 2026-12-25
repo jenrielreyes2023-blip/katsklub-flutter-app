@@ -604,7 +604,7 @@ class _HomeScreenState extends State<HomeScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
     final headerBgColor = remoteTheme.headerBackground(isDark);
-    final headerBgImageUrl = remoteTheme.headerBgImageUrl;
+    final headerBgImageUrl = remoteTheme.headerBackgroundImage(isDark);
     final statusBarHeight = MediaQuery.paddingOf(context).top;
     final totalHeaderHeight = statusBarHeight + _homeHeaderHeight.h;
     final storiesRowHeight = 54.w + 4.h + 18.sp + 12.h + 6.h;
@@ -770,9 +770,12 @@ class _HomeScreenState extends State<HomeScreen>
                                       begin: Alignment.topCenter,
                                       end: Alignment.bottomCenter,
                                       colors: [
-                                        Colors.black.withValues(alpha: 0.14),
-                                        Colors.black.withValues(alpha: 0.34),
+                                        Colors.black.withValues(alpha: 0.12),
+                                        Colors.black.withValues(alpha: 0.28),
+                                        // Ends clear so no line shows above the stories
+                                        Colors.black.withValues(alpha: 0.0),
                                       ],
+                                      stops: const [0.0, 0.6, 1.0],
                                     ),
                                   ),
                                 ),

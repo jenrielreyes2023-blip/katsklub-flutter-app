@@ -13,6 +13,7 @@ class RemoteThemeConfig {
     required this.headerBgLight,
     required this.headerBgDark,
     this.headerBgImageUrl,
+    this.headerBgImageDarkUrl,
     required this.navSelectedColor,
     required this.ambientEffect,
     required this.icons,
@@ -31,6 +32,9 @@ class RemoteThemeConfig {
   final Color headerBgLight;
   final Color headerBgDark;
   final String? headerBgImageUrl;
+
+  /// Version of [headerBgImageUrl] that blends into the dark surface.
+  final String? headerBgImageDarkUrl;
   final Color navSelectedColor;
   final String ambientEffect; // 'none' | 'snow' | 'hearts' | 'confetti'
   final Map<String, String> icons;
@@ -57,6 +61,10 @@ class RemoteThemeConfig {
   bool get isDefault => themeKey == 'default';
 
   Color headerBackground(bool isDark) => isDark ? headerBgDark : headerBgLight;
+
+  String? headerBackgroundImage(bool isDark) => isDark
+      ? headerBgImageDarkUrl ?? headerBgImageUrl
+      : headerBgImageUrl;
 
   String? iconUrl(String key) {
     final url = icons[key]?.trim();
@@ -102,11 +110,10 @@ class RemoteThemeConfig {
         ? rawIconSize.toDouble().clamp(18.0, 34.0)
         : (double.tryParse('${rawIconSize ?? ''}')?.clamp(18.0, 34.0) ?? 28.0);
 
-    final rawHeaderBgImage = json['headerBgImageUrl']?.toString().trim();
-    final parsedHeaderBgImage =
-        (rawHeaderBgImage != null && rawHeaderBgImage.startsWith('http'))
-            ? rawHeaderBgImage
-            : null;
+    String? parseImageUrl(dynamic raw) {
+      final url = raw?.toString().trim();
+      return url != null && url.startsWith('http') ? url : null;
+    }
 
     return RemoteThemeConfig(
       themeKey: (json['themeKey'] ?? 'default').toString().trim().isNotEmpty
@@ -124,7 +131,8 @@ class RemoteThemeConfig {
       headerBgLight:
           _parseHex(json['headerBgLight'], defaultTheme.headerBgLight),
       headerBgDark: _parseHex(json['headerBgDark'], defaultTheme.headerBgDark),
-      headerBgImageUrl: parsedHeaderBgImage,
+      headerBgImageUrl: parseImageUrl(json['headerBgImageUrl']),
+      headerBgImageDarkUrl: parseImageUrl(json['headerBgImageDarkUrl']),
       navSelectedColor:
           _parseHex(json['navSelectedColor'], defaultTheme.navSelectedColor),
       ambientEffect: validEffects.contains(effect) ? effect : 'none',
@@ -147,6 +155,8 @@ class RemoteThemeConfig {
       'headerBgLight': _colorToHex(headerBgLight),
       'headerBgDark': _colorToHex(headerBgDark),
       if (headerBgImageUrl != null) 'headerBgImageUrl': headerBgImageUrl,
+      if (headerBgImageDarkUrl != null)
+        'headerBgImageDarkUrl': headerBgImageDarkUrl,
       'navSelectedColor': _colorToHex(navSelectedColor),
       'ambientEffect': ambientEffect,
       'icons': icons,
