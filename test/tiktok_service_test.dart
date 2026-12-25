@@ -41,10 +41,12 @@ void main() {
       'hasMore': true,
       'source': 'cache',
       'totalCached': 59,
+      'allSeen': true,
     });
     expect(page.videos, hasLength(1));
     expect(page.nextCursor, 'abc');
     expect(page.totalCached, 59);
+    expect(page.allSeen, isTrue);
 
     final status = TikTokAdminStatus.fromJson({
       'configured': true,

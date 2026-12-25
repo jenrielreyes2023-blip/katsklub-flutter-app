@@ -48,8 +48,11 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
   bool _isLoading = false;
   bool _isLoadingMore = false;
   String? _error;
+  bool _allSeen = false;
+  bool _isResettingSeen = false;
   DateTime? _lastShieldToastAt;
   final Map<String, int> _reloadTokens = {};
+  final Set<String> _markedSeenIds = {};
 
   bool get _isSearchMode => widget.searchQuery?.trim().isNotEmpty == true;
 
@@ -65,8 +68,11 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
     _pageController = PageController(initialPage: _currentIndex);
     if (_videos.isEmpty) {
       _loadInitial();
-    } else if (_hasMore && _currentIndex >= _videos.length - 4) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _markActiveSeen();
+        if (_hasMore && _currentIndex >= _videos.length - 4) _loadMore();
+      });
     }
   }
 
@@ -92,9 +98,11 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
         _currentIndex = 0;
         _nextCursor = page.nextCursor;
         _hasMore = page.hasMore;
+        _allSeen = page.allSeen;
         _isLoading = false;
       });
       if (_pageController.hasClients) _pageController.jumpToPage(0);
+      _markActiveSeen();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -149,13 +157,54 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
       _currentIndex = 0;
       _nextCursor = null;
       _hasMore = false;
+      _allSeen = false;
+      _error = null;
     });
     _loadInitial();
   }
 
   void _onPageChanged(int index) {
     setState(() => _currentIndex = index);
+    _markActiveSeen();
     if (index >= _videos.length - 4) _loadMore();
+  }
+
+  void _markActiveSeen() {
+    if (_videos.isEmpty) return;
+    final video = _videos[_currentIndex.clamp(0, _videos.length - 1).toInt()];
+    if (!_markedSeenIds.add(video.id)) return;
+    unawaited(
+      _service.markSeen(video.id).catchError((_) {
+        _markedSeenIds.remove(video.id);
+        return 0;
+      }),
+    );
+  }
+
+  Future<void> _resetSeenAndReload() async {
+    if (_isResettingSeen || _isLoading) return;
+    setState(() => _isResettingSeen = true);
+    try {
+      await _service.resetSeen();
+      if (!mounted) return;
+      _markedSeenIds.clear();
+      setState(() {
+        _videos = [];
+        _currentIndex = 0;
+        _nextCursor = null;
+        _hasMore = false;
+        _allSeen = false;
+        _error = null;
+        _isResettingSeen = false;
+      });
+      await _loadInitial();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isResettingSeen = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
   void _showShieldToast() {
@@ -246,16 +295,32 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
                   color: Colors.white70, size: 48),
               const SizedBox(height: 14),
               Text(
-                _error ?? 'No TikTok videos yet.',
+                _error ??
+                    (_allSeen
+                        ? 'Napanood mo na lahat ng videos dito. Reset mo seen list para mapanood ulit sila.'
+                        : 'No TikTok videos yet.'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white, fontSize: 15),
               ),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _loadInitial,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('Try again'),
-              ),
+              if (_allSeen)
+                FilledButton.icon(
+                  onPressed: _isResettingSeen ? null : _resetSeenAndReload,
+                  icon: _isResettingSeen
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.restart_alt_rounded),
+                  label: const Text('Reset seen videos'),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: _loadInitial,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Try again'),
+                ),
               TextButton(
                 onPressed: () => Navigator.of(context).pop(),
                 child: const Text('Back'),
@@ -320,6 +385,14 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
                 ),
               ),
               const SizedBox(width: 8),
+              if (!_isSearchMode) ...[
+                _OverlayIconButton(
+                  icon: Icons.restart_alt_rounded,
+                  tooltip: 'Reset seen videos',
+                  onPressed: _isResettingSeen ? () {} : _resetSeenAndReload,
+                ),
+                const SizedBox(width: 8),
+              ],
               _OverlayIconButton(
                 icon: Icons.search_rounded,
                 tooltip: 'Search TikTok',

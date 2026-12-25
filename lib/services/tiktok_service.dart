@@ -112,6 +112,7 @@ class TikTokPage {
     required this.hasMore,
     required this.source,
     required this.totalCached,
+    this.allSeen = false,
   });
 
   final List<TikTokVideo> videos;
@@ -119,6 +120,7 @@ class TikTokPage {
   final bool hasMore;
   final String source;
   final int totalCached;
+  final bool allSeen;
 
   factory TikTokPage.fromJson(Map<String, dynamic> json) {
     final rawVideos = json['videos'];
@@ -142,6 +144,7 @@ class TikTokPage {
       totalCached: TikTokVideo._readInt(
         json['totalCached'] ?? json['totalVideos'],
       ),
+      allSeen: json['allSeen'] == true,
     );
   }
 }
@@ -232,6 +235,20 @@ class TikTokService {
     return TikTokPage.fromJson(data);
   }
 
+  Future<int> markSeen(String videoId) async {
+    final data = await _request(
+      '/api/tiktok/seen',
+      method: 'POST',
+      body: {'videoId': videoId},
+    );
+    return TikTokVideo._readInt(data['seenCount']);
+  }
+
+  Future<int> resetSeen() async {
+    final data = await _request('/api/tiktok/seen', method: 'DELETE');
+    return TikTokVideo._readInt(data['reset']);
+  }
+
   Future<TikTokAdminStatus> adminStatus({String? token}) async {
     final data = await _request('/api/admin/tiktok/config', token: token);
     return TikTokAdminStatus.fromJson(data);
@@ -292,7 +309,15 @@ class TikTokService {
     late final http.Response response;
     try {
       final client = _client;
-      if (method == 'POST') {
+      if (method == 'DELETE') {
+        response = client == null
+            ? await http.delete(uri, headers: headers).timeout(
+                  const Duration(seconds: 45),
+                )
+            : await client.delete(uri, headers: headers).timeout(
+                  const Duration(seconds: 45),
+                );
+      } else if (method == 'POST') {
         response = client == null
             ? await http
                 .post(uri, headers: headers, body: jsonEncode(body ?? const {}))
