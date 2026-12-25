@@ -706,17 +706,21 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                             ),
                             splashRadius: 18,
                             tooltip: hasCover ? 'Edit Cover' : 'Add Cover',
-                            icon: Icon(
-                              Icons.photo_camera_outlined,
-                              color: hasCover
-                                  ? Color.lerp(
-                                        Colors.white,
-                                        remoteTheme.accentColor,
-                                        collapseT,
-                                      ) ??
-                                      remoteTheme.accentColor
-                                  : remoteTheme.accentColor,
-                              size: 20,
+                            icon: RemoteThemedIcon(
+                              remoteUrl: remoteTheme.iconUrl('camera'),
+                              size: remoteTheme.headerIconSize,
+                              fallback: Icon(
+                                Icons.photo_camera_outlined,
+                                color: hasCover
+                                    ? Color.lerp(
+                                          Colors.white,
+                                          remoteTheme.accentColor,
+                                          collapseT,
+                                        ) ??
+                                        remoteTheme.accentColor
+                                    : remoteTheme.accentColor,
+                                size: 20,
+                              ),
                             ),
                           ),
                         if (isOwnProfile)

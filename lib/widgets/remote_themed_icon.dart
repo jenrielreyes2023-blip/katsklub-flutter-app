@@ -5,23 +5,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../utils/motion_prefs.dart';
+
 /// Displays a remote themed icon (WebP/PNG) with disk+RAM caching and
 /// automatic seamless fallback to the bundled local asset when offline or unset.
 class RemoteThemedIcon extends StatelessWidget {
   const RemoteThemedIcon({
-    required this.fallbackAsset,
+    this.fallbackAsset,
+    this.fallback,
     this.remoteUrl,
     this.size = 22,
     super.key,
-  });
+  }) : assert(fallbackAsset != null || fallback != null);
 
-  final String fallbackAsset;
+  final String? fallbackAsset;
+
+  /// Shown instead of [fallbackAsset] when there is no bundled image.
+  final Widget? fallback;
   final String? remoteUrl;
   final double size;
 
   Widget _buildFallback() {
+    if (fallback != null) return fallback!;
     return Image.asset(
-      fallbackAsset,
+      fallbackAsset!,
       width: size,
       height: size,
       cacheWidth: 64,
@@ -42,8 +49,8 @@ class RemoteThemedIcon extends StatelessWidget {
       imageUrl: url,
       width: size,
       height: size,
-      memCacheWidth: 64,
-      memCacheHeight: 64,
+      memCacheWidth: 128,
+      memCacheHeight: 128,
       maxWidthDiskCache: 128,
       maxHeightDiskCache: 128,
       fit: BoxFit.contain,
@@ -63,6 +70,7 @@ class RemoteThemedSvgIcon extends StatefulWidget {
     required this.fallbackSvg,
     required this.color,
     this.remoteUrl,
+    this.activeBackdropUrl,
     this.size = 26,
     this.isSelected = true,
     super.key,
@@ -71,6 +79,9 @@ class RemoteThemedSvgIcon extends StatefulWidget {
   final String fallbackSvg;
   final Color color;
   final String? remoteUrl;
+
+  /// Decoration behind the icon while its tab is active.
+  final String? activeBackdropUrl;
   final double size;
   final bool isSelected;
 
@@ -156,10 +167,10 @@ class _RemoteThemedSvgIconState extends State<RemoteThemedSvgIcon> {
     if (url != null && url.isNotEmpty && RemoteThemedSvgIcon._isRasterUrl(url)) {
       final img = CachedNetworkImage(
         imageUrl: url,
-        width: widget.size + 2,
-        height: widget.size + 2,
-        memCacheWidth: 72,
-        memCacheHeight: 72,
+        width: widget.size + 6,
+        height: widget.size + 6,
+        memCacheWidth: 128,
+        memCacheHeight: 128,
         maxWidthDiskCache: 128,
         maxHeightDiskCache: 128,
         fit: BoxFit.contain,
@@ -170,17 +181,109 @@ class _RemoteThemedSvgIconState extends State<RemoteThemedSvgIcon> {
         errorWidget: (_, __, ___) => _buildSvg(),
       );
 
+      final backdropUrl = widget.activeBackdropUrl?.trim() ?? '';
+      if (backdropUrl.isNotEmpty) {
+        return ThemedActiveTab(
+          backdropUrl: backdropUrl,
+          isSelected: widget.isSelected,
+          size: widget.size + 6,
+          child: img,
+        );
+      }
+
       return AnimatedScale(
         scale: widget.isSelected ? 1.12 : 0.94,
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOutCubic,
-        child: widget.isSelected
-            ? img
-            : Opacity(opacity: 0.62, child: img),
+        child: img,
       );
     }
 
     return _buildSvg();
+  }
+}
+
+/// Bottom bar icon with a themed decoration that pops up behind it while its
+/// tab is active, and an optional [frameUrl] drawn over it (profile picture).
+class ThemedActiveTab extends StatelessWidget {
+  const ThemedActiveTab({
+    required this.backdropUrl,
+    required this.isSelected,
+    required this.child,
+    this.frameUrl,
+    this.size = 32,
+    super.key,
+  });
+
+  final String backdropUrl;
+  final String? frameUrl;
+  final bool isSelected;
+  final double size;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final frame = frameUrl?.trim() ?? '';
+    final hasFrame = frame.isNotEmpty;
+    final duration = shouldReduceMotion(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260);
+
+    Widget decoration(String url, double extent) {
+      final inset = (size - extent) / 2;
+      return Positioned(
+        left: inset,
+        top: inset,
+        width: extent,
+        height: extent,
+        child: IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: isSelected ? 1 : 0,
+            duration: duration,
+            child: AnimatedScale(
+              scale: isSelected ? 1 : 0.4,
+              duration: duration,
+              curve: Curves.easeOutBack,
+              child: CachedNetworkImage(
+                imageUrl: url,
+                memCacheWidth: 128,
+                memCacheHeight: 128,
+                maxWidthDiskCache: 128,
+                maxHeightDiskCache: 128,
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.medium,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                placeholder: (_, __) => const SizedBox.shrink(),
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // The gap keeps the decoration off the tab label
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: SizedBox.square(
+        dimension: size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            decoration(backdropUrl, size + (hasFrame ? 18 : 14)),
+            AnimatedScale(
+              scale: isSelected ? (hasFrame ? 0.88 : 1.0) : (hasFrame ? 1.0 : 0.94),
+              duration: duration,
+              curve: Curves.easeOutBack,
+              child: child,
+            ),
+            if (hasFrame) decoration(frame, size + 12),
+          ],
+        ),
+      ),
+    );
   }
 }
 

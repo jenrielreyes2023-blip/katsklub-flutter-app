@@ -799,6 +799,7 @@ class _HomeNavIcon extends StatelessWidget {
       child: RemoteThemedSvgIcon(
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_home'),
+        activeBackdropUrl: remoteTheme.iconUrl('nav_active_bg'),
         size: 26,
         isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
@@ -824,6 +825,7 @@ class _FeedNavIcon extends StatelessWidget {
       child: RemoteThemedSvgIcon(
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_discover'),
+        activeBackdropUrl: remoteTheme.iconUrl('nav_active_bg'),
         size: 26,
         isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
@@ -848,15 +850,15 @@ class _MessagesNavIcon extends StatelessWidget {
     final icon = RemoteThemedSvgIcon(
       fallbackSvg: _svg,
       remoteUrl: remoteTheme.iconUrl('nav_messages'),
+      activeBackdropUrl: remoteTheme.iconUrl('nav_active_bg'),
       size: 26,
       isSelected: isSelected,
       color: iconTheme.color ?? const Color(0xFF6B7280),
     );
 
     return RepaintBoundary(
-      child: SizedBox(
-        width: 30,
-        height: 28,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
         child: Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.center,
@@ -921,6 +923,7 @@ class _PostNavIcon extends StatelessWidget {
       child: RemoteThemedSvgIcon(
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_post'),
+        activeBackdropUrl: remoteTheme.iconUrl('nav_active_bg'),
         size: 26,
         isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
@@ -1008,6 +1011,15 @@ class _ProfileNavIcon extends StatelessWidget {
         ),
       ),
     );
-    return avatar;
+    final backdropUrl = remoteTheme.iconUrl('nav_active_bg');
+    if (backdropUrl == null) return avatar;
+    return RepaintBoundary(
+      child: ThemedActiveTab(
+        backdropUrl: backdropUrl,
+        frameUrl: remoteTheme.iconUrl('nav_me_frame'),
+        isSelected: isSelected,
+        child: avatar,
+      ),
+    );
   }
 }
