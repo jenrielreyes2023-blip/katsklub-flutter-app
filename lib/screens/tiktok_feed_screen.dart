@@ -442,7 +442,7 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
     return Positioned(
       left: 14,
       right: 96,
-      bottom: 118,
+      bottom: 28,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -652,7 +652,16 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
       children: [
         _Thumbnail(video: widget.video),
         if (widget.isActive && controller != null)
-          WebViewWidget(controller: controller),
+          // Crop TikTok's author header above the visible screen. The
+          // taller player viewport keeps the video and social rail anchored
+          // to the bottom without showing the avatar/name header.
+          Positioned(
+            top: -84,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: WebViewWidget(controller: controller),
+          ),
         if (widget.isActive && _isLoading)
           const Center(
             child: CircularProgressIndicator(color: Colors.white),
@@ -686,16 +695,17 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
           Positioned(
             top: MediaQuery.sizeOf(context).height * 0.28,
             right: 0,
-            bottom: 112,
+            bottom: 24,
             width: 82,
             child: _ClickShield(onTap: widget.onShieldTap),
           ),
-          // Bottom music/description link shield, leaving progress/volume free.
+          // Bottom player-label/link shield. Our caption and actions sit
+          // above this in the parent stack and remain tappable.
           Positioned(
             left: 0,
             right: 92,
-            bottom: 54,
-            height: 58,
+            bottom: 0,
+            height: 64,
             child: _ClickShield(onTap: widget.onShieldTap),
           ),
         ],

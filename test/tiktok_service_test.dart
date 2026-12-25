@@ -23,6 +23,10 @@ void main() {
     expect(video.playerUri.queryParameters['fullscreen_button'], '0');
     expect(video.playerUri.queryParameters['force_muted'], '0');
     expect(video.playerUri.queryParameters['description'], '0');
+    expect(video.playerUri.queryParameters['controls'], '0');
+    expect(video.playerUri.queryParameters['progress_bar'], '0');
+    expect(video.playerUri.queryParameters['timestamp'], '0');
+    expect(video.playerUri.queryParameters['music_info'], '0');
   });
 
   test('parses page cursor and admin status without a key', () {
