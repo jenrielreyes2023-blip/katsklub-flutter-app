@@ -1386,11 +1386,10 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
                                   SizedBox(height: 6.h),
                                   if (post.hasPostBackground)
                                     Padding(
-                                      padding: EdgeInsets.fromLTRB(12, 4.h, 12, 2.h),
+                                      padding: EdgeInsets.only(top: 4.h, bottom: 2.h),
                                       child: PostBackgroundCard(
                                         preset: findPostBackgroundPreset(post.postBackground)!,
                                         text: post.cleanText,
-                                        borderRadius: BorderRadius.circular(16),
                                       ),
                                     )
                                   else

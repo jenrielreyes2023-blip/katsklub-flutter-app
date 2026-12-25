@@ -970,9 +970,13 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
                               child: Container(
                                 width: 2.w,
                                 decoration: BoxDecoration(
-                                  color: isDark
-                                      ? const Color(0xFF2D2E30)
-                                      : const Color(0xFFE5E7EB),
+                                  // The full-width background would cut this line
+                                  color: _canShowPostBackground &&
+                                          _postBackground != null
+                                      ? Colors.transparent
+                                      : isDark
+                                          ? const Color(0xFF2D2E30)
+                                          : const Color(0xFFE5E7EB),
                                   borderRadius: BorderRadius.circular(1.r),
                                 ),
                               ),
@@ -1233,8 +1237,10 @@ class _CreatePostComposerState extends State<CreatePostComposer> {
                                         _canShowPostBackground &&
                                         findPostBackgroundPreset(_postBackground) != null)
                                     ? Padding(
-                                        padding: EdgeInsets.only(top: 4.h, bottom: 4.h),
+                                        // Starts below the avatar, which it would otherwise cover
+                                        padding: EdgeInsets.only(top: 14.h, bottom: 4.h),
                                         child: PostBackgroundComposerCanvas(
+                                          sideInset: 16.w,
                                           preset: findPostBackgroundPreset(_postBackground)!,
                                           controller: _controller,
                                           focusNode: _bodyFocusNode,

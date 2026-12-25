@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/services.dart';
 
 import '../utils/motion_prefs.dart';
@@ -48,11 +49,10 @@ class PostBackgroundPreset {
   final List<String> accentEmojis;
   final Color patternColor;
 
-  BoxDecoration toDecoration({BorderRadiusGeometry? borderRadius}) {
+  BoxDecoration toDecoration() {
     return BoxDecoration(
       color: gradient == null ? solidColor : null,
       gradient: gradient,
-      borderRadius: borderRadius,
     );
   }
 }
@@ -243,11 +243,16 @@ double computePostBackgroundFontSize(String text, {bool compact = false}) {
     return 15.0;
   }
 
-  if (effectiveLength <= 35) return 28.0;
-  if (effectiveLength <= 65) return 24.0;
-  if (effectiveLength <= 95) return 21.0;
-  return 18.5;
+  if (effectiveLength <= 35) return 32.0;
+  if (effectiveLength <= 65) return 27.0;
+  if (effectiveLength <= 95) return 23.5;
+  return 20.5;
 }
+
+/// Height of a full-bleed background post: it grows with the screen width so
+/// the block keeps the same shape on every phone.
+double postBackgroundMinHeight(BuildContext context) =>
+    (MediaQuery.sizeOf(context).width * 0.8).clamp(260.0, 420.0);
 
 /// Renders the shared Facebook-style colored background card for feed, profile,
 /// post detail, and compact repost previews. Static (no animation), respecting reduceMotion.
@@ -255,16 +260,14 @@ class PostBackgroundCard extends StatelessWidget {
   const PostBackgroundCard({
     required this.preset,
     required this.text,
-    this.minHeight,
-    this.borderRadius,
     this.compact = false,
     super.key,
   });
 
   final PostBackgroundPreset preset;
   final String text;
-  final double? minHeight;
-  final BorderRadius? borderRadius;
+
+  /// Smaller version for the repost preview.
   final bool compact;
 
   @override
@@ -272,15 +275,16 @@ class PostBackgroundCard extends StatelessWidget {
     // Explicitly observe reduceMotion preference; card rendering stays static with no animation.
     shouldReduceMotion(context);
 
-    final resolvedMinHeight = minHeight ?? (compact ? 156.0 : 252.0);
-    final resolvedRadius = borderRadius ?? BorderRadius.zero;
+    final minHeight = compact ? 168.0 : postBackgroundMinHeight(context);
     final fontSize = computePostBackgroundFontSize(text, compact: compact);
     final isLightText = preset.textColor.computeLuminance() > 0.5;
 
-    final cardContent = Container(
+    // Square edges on purpose: the background runs to both sides of its parent
+    return Container(
       width: double.infinity,
-      constraints: BoxConstraints(minHeight: resolvedMinHeight),
-      decoration: preset.toDecoration(borderRadius: resolvedRadius),
+      clipBehavior: Clip.hardEdge,
+      constraints: BoxConstraints(minHeight: minHeight),
+      decoration: preset.toDecoration(),
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -293,8 +297,8 @@ class PostBackgroundCard extends StatelessWidget {
             ),
           Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: compact ? 18 : 26,
-              vertical: compact ? 22 : 30,
+              horizontal: compact ? 20 : 30,
+              vertical: compact ? 26 : 44,
             ),
             child: Text(
               text.trim(),
@@ -321,14 +325,6 @@ class PostBackgroundCard extends StatelessWidget {
         ],
       ),
     );
-
-    if (resolvedRadius == BorderRadius.zero) {
-      return ClipRect(child: cardContent);
-    }
-    return ClipRRect(
-      borderRadius: resolvedRadius,
-      child: cardContent,
-    );
   }
 }
 
@@ -342,7 +338,7 @@ class PostBackgroundComposerCanvas extends StatelessWidget {
     this.enabled = true,
     this.hintText = 'Share your thoughts...',
     this.inputFormatters,
-    this.minHeight = 220.0,
+    this.sideInset = 16.0,
     super.key,
   });
 
@@ -352,7 +348,10 @@ class PostBackgroundComposerCanvas extends StatelessWidget {
   final bool enabled;
   final String hintText;
   final List<TextInputFormatter>? inputFormatters;
-  final double minHeight;
+
+  /// Space between the parent's right edge and the screen edge. The canvas
+  /// ignores the parent's width and covers the full screen width.
+  final double sideInset;
 
   @override
   Widget build(BuildContext context) {
@@ -360,19 +359,20 @@ class PostBackgroundComposerCanvas extends StatelessWidget {
 
     final fontSize = computePostBackgroundFontSize(controller.text);
     final isLightText = preset.textColor.computeLuminance() > 0.5;
-    final borderRadius = BorderRadius.circular(16);
+    final screenWidth = MediaQuery.sizeOf(context).width;
 
-    return GestureDetector(
+    final canvas = GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         focusNode?.requestFocus();
       },
-      child: ClipRRect(
-        borderRadius: borderRadius,
+      child: ClipRect(
         child: Container(
           width: double.infinity,
-          constraints: BoxConstraints(minHeight: minHeight),
-          decoration: preset.toDecoration(borderRadius: borderRadius),
+          constraints: BoxConstraints(
+            minHeight: postBackgroundMinHeight(context),
+          ),
+          decoration: preset.toDecoration(),
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -385,8 +385,8 @@ class PostBackgroundComposerCanvas extends StatelessWidget {
                 ),
               Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 24,
+                  horizontal: 30,
+                  vertical: 44,
                 ),
                 child: TextField(
                   controller: controller,
@@ -420,7 +420,7 @@ class PostBackgroundComposerCanvas extends StatelessWidget {
                     hintText: hintText,
                     hintStyle: TextStyle(
                       fontFamily: 'SF Pro Rounded',
-                      fontSize: 22,
+                      fontSize: 26,
                       fontWeight: FontWeight.w700,
                       color: preset.hintColor,
                     ),
@@ -434,6 +434,17 @@ class PostBackgroundComposerCanvas extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+
+    return Transform.translate(
+      offset: Offset(sideInset, 0),
+      child: OverflowBox(
+        minWidth: screenWidth,
+        maxWidth: screenWidth,
+        alignment: Alignment.centerRight,
+        fit: OverflowBoxFit.deferToChild,
+        child: canvas,
       ),
     );
   }
@@ -567,8 +578,8 @@ class _PostBackgroundIllustrationLayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final emojiSize = compact ? 18.0 : 24.0;
-    final secondarySize = compact ? 15.0 : 20.0;
+    final emojiSize = compact ? 20.0 : 32.0;
+    final secondarySize = compact ? 16.0 : 26.0;
     final emojis = preset.accentEmojis;
 
     return IgnorePointer(
@@ -584,8 +595,8 @@ class _PostBackgroundIllustrationLayer extends StatelessWidget {
             ),
             if (emojis.isNotEmpty)
               Positioned(
-                top: compact ? 10 : 14,
-                left: compact ? 12 : 16,
+                top: compact ? 12 : 20,
+                left: compact ? 14 : 20,
                 child: Opacity(
                   opacity: 0.78,
                   child: Text(
@@ -596,8 +607,8 @@ class _PostBackgroundIllustrationLayer extends StatelessWidget {
               ),
             if (emojis.length > 1)
               Positioned(
-                top: compact ? 12 : 16,
-                right: compact ? 14 : 18,
+                top: compact ? 14 : 24,
+                right: compact ? 16 : 24,
                 child: Opacity(
                   opacity: 0.72,
                   child: Text(
@@ -608,8 +619,8 @@ class _PostBackgroundIllustrationLayer extends StatelessWidget {
               ),
             if (emojis.length > 2)
               Positioned(
-                bottom: compact ? 10 : 14,
-                right: compact ? 12 : 16,
+                bottom: compact ? 12 : 20,
+                right: compact ? 14 : 20,
                 child: Opacity(
                   opacity: 0.78,
                   child: Text(
@@ -620,8 +631,8 @@ class _PostBackgroundIllustrationLayer extends StatelessWidget {
               ),
             if (emojis.isNotEmpty)
               Positioned(
-                bottom: compact ? 12 : 16,
-                left: compact ? 14 : 20,
+                bottom: compact ? 14 : 24,
+                left: compact ? 16 : 26,
                 child: Opacity(
                   opacity: 0.55,
                   child: Text(

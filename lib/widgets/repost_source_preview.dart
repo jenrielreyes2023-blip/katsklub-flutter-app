@@ -298,12 +298,11 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
             if (post.text.trim().isNotEmpty)
               if (post.hasPostBackground)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                  padding: const EdgeInsets.only(top: 12),
                   child: PostBackgroundCard(
                     preset: findPostBackgroundPreset(post.postBackground)!,
                     text: post.cleanText,
                     compact: true,
-                    borderRadius: BorderRadius.circular(14),
                   ),
                 )
               else
@@ -337,7 +336,7 @@ class _RepostSourcePreviewState extends State<RepostSourcePreview> {
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                 child: _SourceMediaPreview(post: post),
               )
-            else
+            else if (!post.hasPostBackground)
               const SizedBox(height: 14),
           ],
         ),

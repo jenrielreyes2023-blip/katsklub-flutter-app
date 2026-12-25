@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:katsklub_flutter/config/post_backgrounds.dart';
 import 'package:katsklub_flutter/models/post.dart';
+import 'package:katsklub_flutter/providers/theme_provider.dart';
 import 'package:katsklub_flutter/screens/edit_post_screen.dart';
+import 'package:katsklub_flutter/widgets/post_card.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('PostBackgroundPreset catalog', () {
@@ -243,6 +248,53 @@ void main() {
       );
 
       expect(find.byType(PostBackgroundSwatchRow), findsNothing);
+    });
+
+    testWidgets('the background touches both screen edges in feed and editor',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final post = Post.fromJson(<String, dynamic>{
+        'id': '44',
+        'authorFullName': 'Test User',
+        'authorUsername': 'testuser',
+        'text': 'Edge to edge',
+        'visibility': 'public',
+        'post_background': 'grad_sunset',
+      });
+      Future<void> show(Widget home) => tester.pumpWidget(
+            ChangeNotifierProvider<ThemeProvider>(
+              create: (_) => ThemeProvider(),
+              child: ScreenUtilInit(
+                designSize: const Size(360, 690),
+                builder: (_, __) => MaterialApp(home: home),
+              ),
+            ),
+          );
+
+      await show(Scaffold(body: ListView(children: [PostCard(post: post)])));
+      await tester.pump(const Duration(milliseconds: 200));
+      final feed = tester.getRect(find.byType(PostBackgroundCard));
+      expect(feed.left, 0);
+      expect(feed.right, 360);
+
+      await show(EditPostScreen(post: post));
+      await tester.pump(const Duration(milliseconds: 500));
+      final canvas = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(PostBackgroundComposerCanvas),
+              matching: find.byType(ClipRect),
+            )
+            .first,
+      );
+      expect(canvas.left, 0);
+      expect(canvas.right, 360);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
     });
   });
 }
