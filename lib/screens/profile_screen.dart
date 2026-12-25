@@ -578,14 +578,21 @@ class _ProfileScreenState extends State<ProfileScreen>
     final textScale =
         MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.35);
     final double avatarSize = 76.0.r;
-    final double overlap = 26.h;
+    // The same with or without a cover, so adding, removing or loading one
+    // never moves the avatar and everything below it.
+    final double rawCoverHeight = topPadding + 114.h;
+    final double coverHeight =
+        math.max(rawCoverHeight, pinnedBarHeight + 24.0);
+    // Half of the avatar sits on the cover. The photo fades out about 22.h above
+    // the bottom of the cover area, so that is where its edge is seen. On short
+    // screens the avatar stays just clear of the top bar instead.
+    final double overlap = math.min(
+      avatarSize / 2 + 22.h,
+      coverHeight - pinnedBarHeight - 6.0,
+    );
     final double belowCover =
         math.max(avatarSize - overlap + 6.0, (58.h * textScale) + 2.0);
     const double bottomPad = 4.0;
-    final double rawCoverHeight = topPadding +
-        (hasCover ? 114.h : (isOwnProfile ? 84.h : 74.h));
-    final double coverHeight =
-        math.max(rawCoverHeight, pinnedBarHeight + 24.0);
     final double fadeEnd = math.max(
       16.0,
       (coverHeight + belowCover + bottomPad) - pinnedBarHeight - 10.0,
@@ -629,6 +636,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                     SliverPersistentHeader(
                       pinned: true,
                       delegate: _reuseHeroDelegate(ProfileHeroSliverDelegate(
+                        theme: Theme.of(context),
                         user: _profileUser,
                         stories: _stories,
                         isOwnProfile: isOwnProfile,

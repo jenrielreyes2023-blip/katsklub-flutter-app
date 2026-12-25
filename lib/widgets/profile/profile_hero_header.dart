@@ -38,6 +38,7 @@ class TopInsetClipper extends CustomClipper<Rect> {
 
 class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   ProfileHeroSliverDelegate({
+    required this.theme,
     required this.user,
     required this.stories,
     required this.isOwnProfile,
@@ -76,6 +77,9 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
     height: 24,
   );
 
+  /// Compared in [shouldRebuild]: when the profile rebuilds for a theme change,
+  /// the header would otherwise keep its old colors until the next scroll.
+  final ThemeData theme;
   final User user;
   final List<Story> stories;
   final bool isOwnProfile;
@@ -850,7 +854,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(ProfileHeroSliverDelegate oldDelegate) {
-    return oldDelegate.user != user ||
+    return oldDelegate.theme != theme ||
+        oldDelegate.user != user ||
         oldDelegate.stories != stories ||
         oldDelegate.isOwnProfile != isOwnProfile ||
         oldDelegate.canGoBack != canGoBack ||

@@ -1,0 +1,126 @@
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:katsklub_flutter/models/user.dart';
+import 'package:katsklub_flutter/providers/theme_provider.dart';
+import 'package:katsklub_flutter/screens/profile_screen.dart';
+import 'package:katsklub_flutter/services/auth_service.dart';
+import 'package:katsklub_flutter/widgets/user_avatar_with_frame.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:visibility_detector/visibility_detector.dart';
+
+const _me = {'id': '1', 'username': 'alice', 'fullName': 'Alice'};
+const _other = {'id': '2', 'username': 'bella', 'fullName': 'Bella'};
+const _cover = {'coverUrl': 'https://example.test/cover.jpg'};
+
+void main() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({'katsklub_auth_token': 'token'});
+    VisibilityDetectorController.instance.updateInterval = Duration.zero;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => '/tmp',
+    );
+    await AuthService().saveCurrentUser(User.fromJson(_me));
+  });
+
+  Future<void> pumpProfile(
+    WidgetTester tester,
+    Map<String, dynamic> fields,
+    int refreshToken, {
+    Brightness brightness = Brightness.light,
+  }) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ThemeProvider>(
+        create: (_) => ThemeProvider(),
+        child: ScreenUtilInit(
+          designSize: const Size(360, 690),
+          child: MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: RepaintBoundary(
+              child: ProfileScreen(
+                user: User.fromJson(fields),
+                refreshToken: refreshToken,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  for (final (name, user) in [('own', _me), ('another', _other)]) {
+    testWidgets('a cover does not move the avatar on $name profile',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 28);
+      addTearDown(tester.view.reset);
+      final client = MockClient((_) async => http.Response('{}', 404));
+      await http.runWithClient(() async {
+        Rect avatar() =>
+            tester.getRect(find.byType(UserAvatarWithFrame).first);
+        double belowHeader() =>
+            tester.getTopLeft(find.byType(CustomScrollView).first).dy +
+            tester
+                .renderObject<RenderSliver>(
+                  find.byType(SliverPersistentHeader).first,
+                )
+                .geometry!
+                .scrollExtent;
+
+        await pumpProfile(tester, user, 0);
+        final avatarBefore = avatar();
+        final belowBefore = belowHeader();
+
+        await pumpProfile(tester, {...user, ..._cover}, 1);
+        expect(avatar(), avatarBefore);
+        expect(belowHeader(), belowBefore);
+
+        await pumpProfile(tester, user, 2);
+        expect(avatar(), avatarBefore);
+
+        // Half on the cover, and clear of the icons in the top bar.
+        const coverBottom = 28 + 114 * 780 / 690;
+        const photoEdge = coverBottom - 22 * 780 / 690;
+        expect(avatar().center.dy, moreOrLessEquals(photoEdge, epsilon: 1));
+        expect(avatar().top, greaterThanOrEqualTo(28 + 52 + 6));
+        // Let the image cache's cleanup timer run out.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 11));
+      }, () => client);
+    });
+  }
+
+  testWidgets('an open profile follows a switch to dark mode', (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = MockClient((_) async => http.Response('{}', 404));
+    await http.runWithClient(() async {
+      Color? color(String text) =>
+          tester.widget<Text>(find.text(text).first).style?.color;
+
+      await pumpProfile(tester, _me, 0);
+      final followersBefore = color('0');
+      await pumpProfile(tester, _me, 0, brightness: Brightness.dark);
+
+      final dark = Theme.of(tester.element(find.byType(ProfileScreen)));
+      expect(dark.brightness, Brightness.dark);
+      expect(followersBefore, isNot(dark.colorScheme.onSurface));
+      expect(color('0'), dark.colorScheme.onSurface);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 11));
+    }, () => client);
+  });
+}

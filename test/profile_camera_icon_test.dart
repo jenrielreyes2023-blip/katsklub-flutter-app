@@ -18,6 +18,7 @@ void main() {
     final themes = ThemeProvider();
     addTearDown(themes.dispose);
     final delegate = ProfileHeroSliverDelegate(
+      theme: ThemeData(),
       user: User.fromJson(const {'id': 1, 'username': 'kat', 'fullName': 'Kat'}),
       stories: const [],
       isOwnProfile: true,
