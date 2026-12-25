@@ -334,6 +334,7 @@ class _TikTokFeedScreenState extends State<TikTokFeedScreen> {
     return PageView.builder(
       controller: _pageController,
       scrollDirection: Axis.vertical,
+      allowImplicitScrolling: false,
       itemCount: _videos.length,
       onPageChanged: _onPageChanged,
       itemBuilder: (context, index) {
@@ -607,6 +608,9 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
     final platform = controller.platform;
     if (platform is AndroidWebViewController) {
       platform.setMediaPlaybackRequiresUserGesture(false);
+      platform.setVerticalScrollBarEnabled(false);
+      platform.setHorizontalScrollBarEnabled(false);
+      platform.setOverScrollMode(WebViewOverScrollMode.never);
     }
 
     _controller = controller;
@@ -650,7 +654,12 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        _Thumbnail(video: widget.video),
+        // Do not keep a full-screen thumbnail composited behind the playing
+        // WebView. It is only needed while inactive, loading, or on error.
+        if (!widget.isActive || _isLoading || _error != null)
+          _Thumbnail(video: widget.video)
+        else
+          const ColoredBox(color: Colors.black),
         if (widget.isActive && controller != null)
           // Crop TikTok's author header above the visible screen. The
           // taller player viewport keeps the video and social rail anchored
@@ -660,7 +669,9 @@ class _TikTokVideoPageState extends State<_TikTokVideoPage> {
             left: 0,
             right: 0,
             bottom: 0,
-            child: WebViewWidget(controller: controller),
+            child: RepaintBoundary(
+              child: WebViewWidget(controller: controller),
+            ),
           ),
         if (widget.isActive && _isLoading)
           const Center(

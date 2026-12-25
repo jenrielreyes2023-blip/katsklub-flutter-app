@@ -62,6 +62,7 @@ class TikTokVideo {
       'autoplay': '1',
       'music_info': '0',
       'description': '0',
+      'closed_caption': '0',
       'rel': '0',
       'force_muted': '0',
     });
