@@ -43,11 +43,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'edit_profile_screen.dart';
 import 'cover_photo_editor_screen.dart';
 import 'user_relations_screen.dart';
+import 'visitors_screen.dart';
 import 'package:image_picker/image_picker.dart';
 import '../utils/animated_image_utils.dart';
 import '../widgets/profile/profile_hero_header.dart';
 import '../widgets/profile/profile_sections.dart';
 import '../widgets/profile/profile_sheets.dart';
+import '../widgets/profile/profile_visitors_preview.dart';
 export '../widgets/profile/profile_sheets.dart' show showProfileAboutSheet;
 
 class ProfileScreen extends StatefulWidget {
@@ -171,6 +173,9 @@ class _ProfileScreenState extends State<ProfileScreen>
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<bool> _headerEffectActiveNotifier = ValueNotifier<bool>(true);
   final ValueNotifier<bool> _isTopBarCollapsedNotifier = ValueNotifier<bool>(false);
+  late final ValueNotifier<VisitorsPreview> _visitorsNotifier =
+      ValueNotifier(VisitorsPreview.fromUser(widget.user));
+  int _visitorsRequest = 0;
   final ValueNotifier<double> _effectScrollOffsetNotifier = ValueNotifier<double>(0.0);
   double _lastTopBarFadeThreshold = 40.0;
   late final MediaPostSnapCoordinator _mediaSnapCoordinator;
@@ -340,6 +345,8 @@ class _ProfileScreenState extends State<ProfileScreen>
       _profilePostCount =
           widget.user.postCount > 0 ? widget.user.postCount : null;
       if (userChanged) {
+        _visitorsRequest++;
+        _visitorsNotifier.value = VisitorsPreview.fromUser(widget.user);
         _hasLoadedInitialContent = false;
         _postsLoadGeneration++;
         _profilePosts = [];
@@ -380,6 +387,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     _headerEffectActiveNotifier.dispose();
     _isTopBarCollapsedNotifier.dispose();
     _effectScrollOffsetNotifier.dispose();
+    _visitorsNotifier.dispose();
     _postDeletedSubscription?.cancel();
     _postHiddenSubscription?.cancel();
     _postCreatedSubscription?.cancel();
@@ -686,6 +694,12 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   'featured_photos_${_profileUser.username}'),
                               user: _profileUser,
                               isOwnProfile: isOwnProfile,
+                              visitorsPreview: isOwnProfile
+                                  ? ProfileVisitorsPreview(
+                                      preview: _visitorsNotifier,
+                                      onTap: _openVisitors,
+                                    )
+                                  : null,
                               onUpdated: (updatedUser) {
                                 if (!mounted) return;
                                 setState(() {
@@ -1075,43 +1089,82 @@ class _ProfileScreenState extends State<ProfileScreen>
   Future<void> _reloadUserProfile() async {
     final username = _profileUser.username?.trim().toLowerCase() ?? '';
     if (username.isEmpty) return;
+    final visitorsLoad =
+        isOwnProfile ? _loadVisitorsPreview(username) : Future.value();
+    var profileLoaded = false;
     try {
       final user = await _feedService.loadUserProfile(username);
-      if (user != null && mounted) {
-        User resolvedUser = user;
-        if (isOwnProfile) {
-          try {
-            final visitors = await _feedService.loadProfileVisitors();
-            final visitorInfos = visitors
-                .where((v) => (v.username ?? '').isNotEmpty)
-                .map((v) => ProfileVisitorInfo(
-                      username: v.username!,
-                      avatarUrl: v.avatarUrl ?? '',
-                      visitedAt: v.raw['visitedAt']?.toString(),
-                    ))
-                .toList();
-            final newCount =
-                await _feedService.computeNewVisitorsCount(username, visitors);
-            resolvedUser = user.copyWith(
-              recentVisitors: visitorInfos.isNotEmpty
-                  ? visitorInfos
-                  : _profileUser.recentVisitors,
-              newVisitorsCount: newCount,
-            );
-          } catch (_) {}
-        }
-        final currentSaved = await AuthService().getSavedUser();
-        if (currentSaved != null &&
-            currentSaved.username?.trim().toLowerCase() ==
-                resolvedUser.username?.trim().toLowerCase()) {
-          await AuthService().saveCurrentUser(resolvedUser);
-        }
-        if (!mounted) return;
+      if (user != null && mounted && _isShowingUser(username)) {
         setState(() {
-          _profileUser = resolvedUser;
+          _profileUser = _withVisitors(user);
         });
+        profileLoaded = true;
       }
     } catch (_) {}
+    await visitorsLoad;
+    await _saveOwnProfile(username, withProfile: profileLoaded);
+  }
+
+  bool _isShowingUser(String username) =>
+      _profileUser.username?.trim().toLowerCase() == username;
+
+  User _withVisitors(User user) => isOwnProfile
+      ? user.copyWith(
+          recentVisitors: _visitorsNotifier.value.visitors,
+          newVisitorsCount: _visitorsNotifier.value.newCount,
+        )
+      : user;
+
+  /// Updates only the visitors row; the rest of the profile is not rebuilt.
+  Future<void> _loadVisitorsPreview(String username) async {
+    final request = ++_visitorsRequest;
+    final preview = await _feedService.loadVisitorsPreview(username);
+    if (preview == null ||
+        !mounted ||
+        request != _visitorsRequest ||
+        !_isShowingUser(username)) {
+      return;
+    }
+    _visitorsNotifier.value = preview;
+  }
+
+  /// Keeps the saved copy current, so the next start opens with it. Without a
+  /// freshly loaded profile only the visitors in it are updated.
+  Future<void> _saveOwnProfile(
+    String username, {
+    required bool withProfile,
+  }) async {
+    if (!mounted || !_isShowingUser(username)) return;
+    try {
+      final saved = await AuthService().getSavedUser();
+      if (saved == null || saved.username?.trim().toLowerCase() != username) {
+        return;
+      }
+      if (!mounted || !_isShowingUser(username)) return;
+      await AuthService()
+          .saveCurrentUser(_withVisitors(withProfile ? _profileUser : saved));
+    } catch (_) {}
+  }
+
+  Future<void> _openVisitors() async {
+    final username = _profileUser.username?.trim().toLowerCase() ?? '';
+    if (username.isEmpty) return;
+    // Opening the list clears the badge; a count still loading is outdated.
+    _visitorsRequest++;
+    _visitorsNotifier.value =
+        VisitorsPreview(visitors: _visitorsNotifier.value.visitors);
+    unawaited(_feedService.markVisitorsAsChecked(username));
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => VisitorsScreen(currentUser: _profileUser),
+      ),
+    );
+    if (!mounted) return;
+    await _feedService.markVisitorsAsChecked(username);
+    await _loadVisitorsPreview(username);
+    await _saveOwnProfile(username, withProfile: false);
   }
 
   Future<void> _loadActiveVoiceRoom() async {

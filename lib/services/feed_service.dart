@@ -2454,6 +2454,32 @@ class FeedService {
     return const [];
   }
 
+  /// The latest visitors and the number of new ones for the owner's profile.
+  /// Null when it could not be loaded, so the caller keeps what it has.
+  Future<VisitorsPreview?> loadVisitorsPreview(String username) async {
+    try {
+      // Without a last check the server counts the past 24 hours.
+      final since = await getLastCheckedVisitorsTime(username);
+      final query = since == null
+          ? ''
+          : '?since=${Uri.encodeQueryComponent(since.toUtc().toIso8601String())}';
+      final data = await _authenticatedGet('/api/me/visitors/preview$query')
+          .timeout(const Duration(seconds: 10));
+      final list = data['visitors'];
+      if (data['ok'] != true || list is! List) return null;
+      return VisitorsPreview(
+        visitors: list
+            .whereType<Map<String, dynamic>>()
+            .map(ProfileVisitorInfo.fromJson)
+            .where((visitor) => visitor.username.isNotEmpty)
+            .toList(),
+        newCount: (data['newCount'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<DateTime?> getLastCheckedVisitorsTime(String username) async {
     final clean = username.trim().toLowerCase();
     if (clean.isEmpty) return null;
@@ -2478,31 +2504,6 @@ class FeedService {
         target.toUtc().toIso8601String(),
       );
     } catch (_) {}
-  }
-
-  Future<int> computeNewVisitorsCount(String username, List<User> visitors) async {
-    if (visitors.isEmpty) return 0;
-    final lastChecked = await getLastCheckedVisitorsTime(username);
-    if (lastChecked == null) {
-      final now = DateTime.now();
-      return visitors.where((v) {
-        final visitedAtStr = v.raw['visitedAt']?.toString() ?? v.createdAt;
-        if (visitedAtStr == null || visitedAtStr.isEmpty) return false;
-        final dt = DateTime.tryParse(visitedAtStr)?.toLocal();
-        return dt != null && now.difference(dt).inHours < 24;
-      }).length;
-    }
-    int newCount = 0;
-    for (final v in visitors) {
-      final visitedAtStr = v.raw['visitedAt']?.toString() ?? v.createdAt;
-      if (visitedAtStr != null && visitedAtStr.isNotEmpty) {
-        final dt = DateTime.tryParse(visitedAtStr)?.toLocal();
-        if (dt != null && dt.isAfter(lastChecked)) {
-          newCount++;
-        }
-      }
-    }
-    return newCount;
   }
 
   Future<User> updateCurrentUserPostcardTheme(String postcardTheme) async {

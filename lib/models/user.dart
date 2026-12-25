@@ -569,6 +569,19 @@ class FeaturedPhoto {
   }
 }
 
+/// What the owner's profile shows about its visitors: the latest faces and how
+/// many of the recent visitors are new since the list was last opened.
+class VisitorsPreview {
+  const VisitorsPreview({this.visitors = const [], this.newCount = 0});
+
+  VisitorsPreview.fromUser(User user)
+      : visitors = user.recentVisitors,
+        newCount = user.newVisitorsCount;
+
+  final List<ProfileVisitorInfo> visitors;
+  final int newCount;
+}
+
 class ProfileVisitorInfo {
   final String username;
   final String avatarUrl;

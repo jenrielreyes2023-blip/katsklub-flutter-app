@@ -9,8 +9,6 @@ import 'package:image_picker/image_picker.dart';
 import '../config/api_config.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
-import '../services/feed_service.dart';
-import '../screens/visitors_screen.dart';
 import 'loading_skeletons.dart';
 
 final Map<String, Uint8List> _decodedFeaturedDataImageCache = <String, Uint8List>{};
@@ -234,10 +232,14 @@ class FeaturedPhotosSection extends StatefulWidget {
   final bool isOwnProfile;
   final ValueChanged<User>? onUpdated;
 
+  /// Shown beside the "Add" button on the owner's profile.
+  final Widget? visitorsPreview;
+
   const FeaturedPhotosSection({
     required this.user,
     required this.isOwnProfile,
     this.onUpdated,
+    this.visitorsPreview,
     super.key,
   });
 
@@ -316,23 +318,6 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
     );
   }
 
-  Widget _buildDefaultAvatar(String username) {
-    final initial = username.isNotEmpty ? username[0].toUpperCase() : 'K';
-    return Container(
-      color: const Color(0xFFFFEADC),
-      child: Center(
-        child: Text(
-          initial,
-          style: const TextStyle(
-            color: Color(0xFFFF5E3A),
-            fontSize: 10,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildEmptyPlaceholder(BuildContext context, bool isDark) {
     final cardColor = isDark ? const Color(0xFF242526) : const Color(0xFFF3F4F6);
     final textColor = isDark ? Colors.white70 : Colors.black54;
@@ -382,158 +367,6 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildVisitorsHeaderItem(bool isDark) {
-    final visitors = widget.user.recentVisitors;
-    if (visitors.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final displayVisitors = visitors.take(3).toList();
-
-    return GestureDetector(
-      onTap: () async {
-        final username = widget.user.username;
-        if (username != null && username.isNotEmpty) {
-          await FeedService().markVisitorsAsChecked(username);
-        }
-        if (!mounted) return;
-        widget.onUpdated?.call(widget.user.copyWith(
-          newVisitorsCount: 0,
-        ));
-
-        await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => VisitorsScreen(currentUser: widget.user),
-          ),
-        );
-
-        if (username != null && username.isNotEmpty && mounted) {
-          await FeedService().markVisitorsAsChecked(username);
-          final updatedUser = await FeedService().loadUserProfile(username);
-          if (updatedUser != null && mounted) {
-            try {
-              final refreshedVisitors = await FeedService().loadProfileVisitors();
-              if (!mounted) return;
-              final visitorInfos = refreshedVisitors
-                  .where((v) => (v.username ?? '').isNotEmpty)
-                  .map((v) => ProfileVisitorInfo(
-                        username: v.username!,
-                        avatarUrl: v.avatarUrl ?? '',
-                        visitedAt: v.raw['visitedAt']?.toString(),
-                      ))
-                  .toList();
-              final nextVisitors = visitorInfos.isNotEmpty
-                  ? visitorInfos
-                  : widget.user.recentVisitors;
-              widget.onUpdated?.call(updatedUser.copyWith(
-                recentVisitors: nextVisitors,
-                newVisitorsCount: 0,
-              ));
-            } catch (_) {
-              if (!mounted) return;
-              widget.onUpdated?.call(updatedUser.copyWith(
-                recentVisitors: widget.user.recentVisitors,
-                newVisitorsCount: 0,
-              ));
-            }
-          }
-        }
-      },
-      behavior: HitTestBehavior.opaque,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          SizedBox(
-            width: 14.0 * (displayVisitors.length - 1) + 24.0,
-            height: 24,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: List.generate(displayVisitors.length, (index) {
-                final visitor = displayVisitors[index];
-                return Positioned(
-                  left: index * 14.0,
-                  top: 0,
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isDark ? const Color(0xFF18191A) : Colors.white,
-                        width: 1.5,
-                      ),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: visitor.avatarUrl.isNotEmpty
-                          ? CachedNetworkImage(
-                              imageUrl: ApiConfig.assetUrl(visitor.avatarUrl),
-                              fit: BoxFit.cover,
-                              memCacheWidth: 60,
-                              placeholder: (context, url) {
-                                final isDark = Theme.of(context).brightness == Brightness.dark;
-                                return ColoredBox(
-                                  color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE6EBF2),
-                                );
-                              },
-                              errorWidget: (context, url, error) => _buildDefaultAvatar(visitor.username),
-                            )
-                          : _buildDefaultAvatar(visitor.username),
-                    ),
-                  ),
-                );
-              }),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Text(
-                'Visitors',
-                style: TextStyle(fontFamily: 'SF Pro Rounded',
-                  fontSize: 12.5.sp,
-                  color: isDark ? const Color(0xFF9CA3AF) : const Color(0xFF65676B),
-                  fontWeight: FontWeight.w700,
-                  ),
-              ),
-              if (widget.user.newVisitorsCount > 0)
-                Positioned(
-                  right: -16,
-                  top: -6,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFF5E3A),
-                      borderRadius: BorderRadius.circular(8),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFFF5E3A).withValues(alpha: 0.4),
-                          blurRadius: 4,
-                          spreadRadius: 0.5,
-                        )
-                      ],
-                    ),
-                    child: Text(
-                      '+${widget.user.newVisitorsCount}',
-                      style: TextStyle(
-                        fontFamily: 'SF Pro Rounded',
-                        color: Colors.white,
-                        fontSize: 8.5.sp,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -596,10 +429,7 @@ class _FeaturedPhotosSectionState extends State<FeaturedPhotosSection> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (widget.isOwnProfile && widget.user.recentVisitors.isNotEmpty) ...[
-                      _buildVisitorsHeaderItem(isDark),
-                      const SizedBox(width: 12),
-                    ],
+                    if (widget.visitorsPreview != null) widget.visitorsPreview!,
                     if (widget.isOwnProfile)
                       GestureDetector(
                         onTap: _showAddOptions,
