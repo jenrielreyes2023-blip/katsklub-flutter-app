@@ -4,22 +4,22 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
+import 'uno_models.dart';
 import 'uno_resource_manager.dart';
 
-/// Leak-free UNO Studio SFX & Acoustic Lounge BGM controller.
-/// Mirrors JackarooSfx's proven Android SoundPool + MediaPlayer architecture:
-/// - Explicitly disables `positionUpdater = null` on EVERY `AudioPlayer` so
-///   `FramePositionUpdater` never leaks vsync callbacks on Android.
-/// - Rapid card SFX (`card_play_1/2`, `card_draw`, `card_deal`, `card_select`)
-///   run on fixed low-latency SoundPool voices with round-robin pitch variation.
-/// - Special action cues (`action_skip`, `action_reverse`, `action_draw_stack`,
-///   `wild_choose`, `uno_shout`, `catch_penalty`, `turn_bell`, `victory`, `defeat`)
-///   share a 2-voice MediaPlayer pool.
+/// Leak-free UNO Studio SFX, Lively Male Announcer Voice, & Lounge BGM controller.
+/// - Disables `positionUpdater = null` on EVERY `AudioPlayer` to avoid Android
+///   `FramePositionUpdater` vsync leaks.
+/// - Rapid card SFX run on fixed low-latency SoundPool voices.
+/// - Special action SFX share a 2-voice MediaPlayer pool.
+/// - Lively male announcer (`vo_*`) runs on a dedicated voice bus with sequential
+///   queuing (e.g. "Draw four!" -> "Green!") and automatic BGM ducking.
 /// - `AndroidAudioFocus.none` + `mixWithOthers` keeps Voice Room audio crisp.
 class UnoSfx {
   UnoSfx({
     this.muted = false,
     this.bgmEnabled = true,
+    this.voiceEnabled = true,
     this.isInVoiceRoom = false,
   }) {
     _initPlayers();
@@ -27,6 +27,7 @@ class UnoSfx {
 
   bool muted;
   bool bgmEnabled;
+  bool voiceEnabled;
   final bool isInVoiceRoom;
 
   final Map<String, String?> _verifiedPaths = {};
@@ -46,6 +47,13 @@ class UnoSfx {
   final List<String?> _fxLastKeys = [];
   int _fxCursor = 0;
 
+  // Dedicated male announcer channel with clean queue + BGM ducking
+  AudioPlayer? _voicePlayer;
+  final List<({String key, int holdMs})> _voiceQueue = [];
+  bool _drainingVoice = false;
+  int _voiceEpoch = 0;
+  bool _bgmDucked = false;
+
   AudioPlayer? _bgmPlayer;
   bool _bgmPlaying = false;
   bool _disposed = false;
@@ -53,6 +61,9 @@ class UnoSfx {
   late final Uint8List _fallbackCardSnap;
   late final AudioContext _audioCtx;
   late final Future<void> _playersConfigured;
+
+  static const double _bgmNormalVolume = 0.24;
+  static const double _bgmDuckedVolume = 0.08;
 
   AudioPlayer _createSilentPlayer() {
     return AudioPlayer()..positionUpdater = null;
@@ -96,6 +107,7 @@ class UnoSfx {
       _fxLastKeys.add(null);
     }
 
+    _voicePlayer = _createSilentPlayer();
     _bgmPlayer = _createSilentPlayer();
     _playersConfigured = _configureAllPlayers(lowLatencyVoices);
   }
@@ -119,6 +131,8 @@ class UnoSfx {
         cfg(p, PlayerMode.lowLatency, ReleaseMode.stop),
       for (final p in _fxPool)
         cfg(p, PlayerMode.mediaPlayer, ReleaseMode.stop),
+      if (_voicePlayer != null)
+        cfg(_voicePlayer!, PlayerMode.mediaPlayer, ReleaseMode.stop),
       if (_bgmPlayer != null)
         cfg(_bgmPlayer!, PlayerMode.mediaPlayer, ReleaseMode.loop),
     ]);
@@ -144,7 +158,6 @@ class UnoSfx {
       } catch (_) {}
     }
 
-    // Wave 1: Primary voice per unique audio file
     await Future.wait([
       if (_playVoices.isNotEmpty) bind(_playVoices[0], 'card_play_1', 0.84),
       if (_playVoices.length > 1) bind(_playVoices[1], 'card_play_2', 0.84),
@@ -155,7 +168,6 @@ class UnoSfx {
 
     if (_disposed) return;
 
-    // Wave 2: Secondary voices reusing loaded SoundPool soundIds
     await Future.wait([
       for (int i = 1; i < _dealVoices.length; i++)
         bind(_dealVoices[i], 'card_deal', 0.56),
@@ -171,6 +183,7 @@ class UnoSfx {
     if (muted || !bgmEnabled || isInVoiceRoom) {
       if (_bgmPlaying) {
         _bgmPlaying = false;
+        _bgmDucked = false;
         await bgm.stop().catchError((_) {});
       }
       return;
@@ -180,11 +193,21 @@ class UnoSfx {
     final path = _resolvePath('table_bgm');
     if (path != null) {
       try {
-        await bgm.setVolume(0.24);
+        await bgm.setVolume(_bgmDucked ? _bgmDuckedVolume : _bgmNormalVolume);
         await bgm.play(DeviceFileSource(path));
         if (!_disposed) _bgmPlaying = true;
       } catch (_) {}
     }
+  }
+
+  Future<void> _setBgmDucked(bool ducked) async {
+    if (_bgmDucked == ducked) return;
+    _bgmDucked = ducked;
+    final bgm = _bgmPlayer;
+    if (bgm == null || _disposed || !_bgmPlaying) return;
+    try {
+      await bgm.setVolume(ducked ? _bgmDuckedVolume : _bgmNormalVolume);
+    } catch (_) {}
   }
 
   void _triggerFixedVoice(AudioPlayer? player, String fallbackKey, double vol) {
@@ -212,6 +235,8 @@ class UnoSfx {
     }());
   }
 
+  // ---------- Card & Action SFX ----------
+
   void playCardSelect() {
     HapticFeedback.selectionClick();
     _triggerFixedVoice(_selectVoice, 'card_select', 0.68);
@@ -238,12 +263,13 @@ class UnoSfx {
     _triggerFixedVoice(p, 'card_deal', volume);
   }
 
-  void playCardDealBurst() {
+  void playCardDealBurst({int count = 6}) {
     if (muted) return;
-    for (int i = 0; i < 6; i++) {
+    final n = count.clamp(1, 8);
+    for (int i = 0; i < n; i++) {
       Future.delayed(Duration(milliseconds: i * 58), () {
         if (!_disposed && !muted) {
-          playCardDeal(volume: 0.48 + i * 0.04);
+          playCardDeal(volume: (0.48 + i * 0.04).clamp(0.0, 0.85));
         }
       });
     }
@@ -252,40 +278,40 @@ class UnoSfx {
   void playSkip() {
     HapticFeedback.mediumImpact();
     if (muted) return;
-    _playFxKey('action_skip', volume: 0.86);
+    _playFxKey('action_skip', volume: 0.80);
   }
 
   void playReverse() {
     HapticFeedback.mediumImpact();
     if (muted) return;
-    _playFxKey('action_reverse', volume: 0.84);
+    _playFxKey('action_reverse', volume: 0.78);
   }
 
   void playDrawStack() {
     HapticFeedback.heavyImpact();
     if (muted) return;
-    _playFxKey('action_draw_stack', volume: 0.90);
+    _playFxKey('action_draw_stack', volume: 0.84);
   }
 
   void playWildChoose() {
     HapticFeedback.mediumImpact();
     if (muted) return;
-    _playFxKey('wild_choose', volume: 0.84);
+    _playFxKey('wild_choose', volume: 0.78);
   }
 
   void playUnoShout() {
     HapticFeedback.heavyImpact();
     if (muted) return;
-    _playFxKey('uno_shout', volume: 0.92);
+    _playFxKey('uno_shout', volume: 0.82);
   }
 
   void playCatchPenalty() {
     HapticFeedback.heavyImpact();
     if (muted) return;
-    _playFxKey('catch_penalty', volume: 0.90);
+    _playFxKey('catch_penalty', volume: 0.82);
   }
 
-  void playTurnBell({double volume = 0.66}) {
+  void playTurnBell({double volume = 0.64}) {
     HapticFeedback.lightImpact();
     if (muted) return;
     _playFxKey('turn_bell', volume: volume);
@@ -294,13 +320,127 @@ class UnoSfx {
   void playVictory() {
     HapticFeedback.heavyImpact();
     if (muted) return;
-    _playFxKey('victory', volume: 0.92);
+    _playFxKey('victory', volume: 0.84);
   }
 
   void playDefeat() {
     HapticFeedback.mediumImpact();
     if (muted) return;
-    _playFxKey('defeat', volume: 0.82);
+    _playFxKey('defeat', volume: 0.80);
+  }
+
+  // ---------- Lively Male Announcer Voice Calls ----------
+
+  String? _colorVoiceKey(UnoColor color) {
+    switch (color) {
+      case UnoColor.red:
+        return 'vo_red';
+      case UnoColor.blue:
+        return 'vo_blue';
+      case UnoColor.green:
+        return 'vo_green';
+      case UnoColor.yellow:
+        return 'vo_yellow';
+      case UnoColor.wild:
+        return null;
+    }
+  }
+
+  String _drawStackVoiceKey(int count) {
+    if (count >= 8) return 'vo_draw_eight';
+    if (count >= 6) return 'vo_draw_six';
+    if (count >= 4) return 'vo_draw_four';
+    return 'vo_draw_two';
+  }
+
+  void announceSkip() {
+    _enqueueVoiceSequence([(key: 'vo_skip', holdMs: 560)]);
+  }
+
+  void announceReverse() {
+    _enqueueVoiceSequence([(key: 'vo_reverse', holdMs: 680)]);
+  }
+
+  void announceDrawStack(int pendingCount) {
+    _enqueueVoiceSequence([(key: _drawStackVoiceKey(pendingCount), holdMs: 740)]);
+  }
+
+  void announceWildColor(UnoColor chosenColor) {
+    final ck = _colorVoiceKey(chosenColor);
+    _enqueueVoiceSequence([
+      (key: 'vo_wild', holdMs: 560),
+      if (ck != null) (key: ck, holdMs: 540),
+    ]);
+  }
+
+  void announceWildDrawFour(int pendingCount, UnoColor chosenColor) {
+    final ck = _colorVoiceKey(chosenColor);
+    _enqueueVoiceSequence([
+      (key: _drawStackVoiceKey(pendingCount < 4 ? 4 : pendingCount), holdMs: 740),
+      if (ck != null) (key: ck, holdMs: 540),
+    ]);
+  }
+
+  void announceUno() {
+    _enqueueVoiceSequence([(key: 'vo_uno', holdMs: 640)]);
+  }
+
+  void announceCaught() {
+    _enqueueVoiceSequence([(key: 'vo_caught', holdMs: 1150)]);
+  }
+
+  void announceWinner() {
+    _enqueueVoiceSequence([(key: 'vo_winner', holdMs: 720)]);
+  }
+
+  void _enqueueVoiceSequence(List<({String key, int holdMs})> clips) {
+    if (_disposed || muted || !voiceEnabled || clips.isEmpty) return;
+    // Latest dramatic call preempts any stale queued clip so announcer stays snappy
+    _voiceEpoch++;
+    _voiceQueue
+      ..clear()
+      ..addAll(clips);
+    if (!_drainingVoice) {
+      unawaited(_drainVoiceQueue());
+    }
+  }
+
+  Future<void> _drainVoiceQueue() async {
+    final vp = _voicePlayer;
+    if (vp == null || _disposed) return;
+    _drainingVoice = true;
+    await _playersConfigured;
+    if (_disposed) {
+      _drainingVoice = false;
+      return;
+    }
+
+    await _setBgmDucked(true);
+    try {
+      while (_voiceQueue.isNotEmpty && !_disposed && !muted && voiceEnabled) {
+        final item = _voiceQueue.removeAt(0);
+        final myEpoch = _voiceEpoch;
+        final path = _resolvePath(item.key);
+        if (path == null) continue;
+
+        try {
+          await vp.stop();
+          if (_disposed || muted || !voiceEnabled || _voiceEpoch != myEpoch) {
+            continue;
+          }
+          await vp.play(DeviceFileSource(path), volume: 0.96);
+          await Future.delayed(Duration(milliseconds: item.holdMs));
+        } catch (_) {}
+      }
+    } finally {
+      _drainingVoice = false;
+      if (!_disposed) {
+        await Future.delayed(const Duration(milliseconds: 220));
+        if (!_drainingVoice && !_disposed) {
+          await _setBgmDucked(false);
+        }
+      }
+    }
   }
 
   String? _resolvePath(String key) {
@@ -356,8 +496,11 @@ class UnoSfx {
   void dispose() {
     _disposed = true;
     _bgmPlaying = false;
+    _voiceQueue.clear();
     _boundVoices.clear();
     _busyVoices.clear();
+    _voicePlayer?.dispose();
+    _voicePlayer = null;
     _bgmPlayer?.dispose();
     _bgmPlayer = null;
     for (final p in _playVoices) {

@@ -12,6 +12,7 @@ import '../games/uno/uno_models.dart';
 import '../games/uno/uno_multiplayer_models.dart';
 import '../games/uno/uno_resource_manager.dart';
 import '../games/uno/uno_sfx.dart';
+import '../games/uno/uno_special_fx_overlay.dart';
 import '../models/user.dart';
 import '../services/feed_service.dart';
 
@@ -64,6 +65,7 @@ class _UnoGameScreenState extends State<UnoGameScreen>
   bool _smartAi = true;
   bool _sfxMuted = false;
   bool _bgmEnabled = true;
+  bool _voiceEnabled = true;
   bool _reduceMotion = false;
   int _totalWins = 0;
 
@@ -81,10 +83,15 @@ class _UnoGameScreenState extends State<UnoGameScreen>
 
   // Animations & game feel
   late final AnimationController _cardFlightController;
+  late final AnimationController _drawFlightController;
+  late final AnimationController _specialFxController;
   late final AnimationController _shakeController;
   late final AnimationController _pulseController;
   double _shakeTrauma = 0.0;
   ({UnoCard card, int playedBy, double angle, Offset jitter})? _flyingCard;
+  ({int targetSeat, int count})? _flyingDrawBatch;
+  UnoSpecialFxEvent? _specialFxEvent;
+  int _specialFxSeq = 0;
   final List<({UnoCard card, double angle, Offset jitter, int seq})> _pileVisuals = [];
   int _pileSeq = 0;
 
@@ -167,6 +174,7 @@ class _UnoGameScreenState extends State<UnoGameScreen>
     _sfx = UnoSfx(
       muted: _sfxMuted,
       bgmEnabled: _bgmEnabled,
+      voiceEnabled: _voiceEnabled,
       isInVoiceRoom: widget.voiceRoomTitle != null,
     );
 
@@ -187,6 +195,14 @@ class _UnoGameScreenState extends State<UnoGameScreen>
     _cardFlightController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 240),
+    );
+    _drawFlightController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 540),
+    );
+    _specialFxController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1150),
     );
     _shakeController = AnimationController(
       vsync: this,
@@ -470,21 +486,40 @@ class _UnoGameScreenState extends State<UnoGameScreen>
     } else if (actionType == 'draw_penalty') {
       final cnt = (act['drawnCount'] as num?)?.toInt() ?? 2;
       _sfx.playCatchPenalty();
+      _sfx.playCardDealBurst(count: cnt);
+      unawaited(_triggerDrawCardsFlight(seat, cnt));
       _triggerShake(0.45);
       _showBanner('${_seatName(seat)} drew +$cnt cards!', const Color(0xFFEF4444));
     } else if (actionType == 'draw_playable' || actionType == 'draw_pass') {
       _sfx.playCardDraw();
+      unawaited(_triggerDrawCardsFlight(seat, 1));
       if (seat != _mySeat) {
         _showBanner('${_seatName(seat)} drew a card', const Color(0xFF94A3B8));
       }
     } else if (actionType == 'call_uno') {
       _sfx.playUnoShout();
-      _triggerShake(0.42);
+      _sfx.announceUno();
+      _triggerShake(0.46);
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.unoShout,
+        color: UnoColor.wild,
+        label: 'UNO!!',
+        sublabel: '${_seatName(seat)} has 1 card left!',
+      );
       _showBanner('${_seatName(seat)} shouted UNO!!', const Color(0xFFFACC15));
     } else if (actionType == 'catch_uno') {
       final target = (act['targetSeat'] as num?)?.toInt() ?? 0;
       _sfx.playCatchPenalty();
+      _sfx.announceCaught();
+      _sfx.playCardDealBurst(count: 2);
+      unawaited(_triggerDrawCardsFlight(target, 2));
       _triggerShake(0.55);
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.caught,
+        color: UnoColor.red,
+        label: 'CAUGHT! +2',
+        sublabel: '${_seatName(target)} forgot UNO!',
+      );
       _showBanner(
         'CAUGHT! ${_seatName(target)} forgot UNO (+2)!',
         const Color(0xFFFF5E3A),
@@ -520,7 +555,48 @@ class _UnoGameScreenState extends State<UnoGameScreen>
     _showBanner(msg, const Color(0xFFEF4444));
   }
 
-  // ---------- Game Feel Feedback & Audio ----------
+  // ---------- Game Feel Feedback, Special Visual FX & Male Announcer ----------
+
+  void _triggerSpecialFx({
+    required UnoSpecialFxType type,
+    required UnoColor color,
+    required String label,
+    String? sublabel,
+    int stackCount = 0,
+  }) {
+    if (_reduceMotion || !mounted) return;
+    _specialFxSeq++;
+    setState(() {
+      _specialFxEvent = UnoSpecialFxEvent(
+        id: _specialFxSeq,
+        type: type,
+        color: color,
+        label: label,
+        sublabel: sublabel,
+        clockwise: _direction == 1,
+        stackCount: stackCount,
+      );
+    });
+    _specialFxController.forward(from: 0.0);
+  }
+
+  Future<void> _triggerDrawCardsFlight(int targetSeat, int count) async {
+    if (_reduceMotion || !mounted || count <= 0) return;
+    final visibleCount = count.clamp(1, 6);
+    _drawFlightController.duration =
+        Duration(milliseconds: 340 + visibleCount * 55);
+    setState(() {
+      _flyingDrawBatch = (targetSeat: targetSeat, count: visibleCount);
+    });
+    try {
+      await _drawFlightController.forward(from: 0.0);
+    } on TickerCanceled {
+      return;
+    }
+    if (mounted) {
+      setState(() => _flyingDrawBatch = null);
+    }
+  }
 
   void _feedbackForPlayedCard(
     UnoCard card,
@@ -530,38 +606,82 @@ class _UnoGameScreenState extends State<UnoGameScreen>
   }) {
     _sfx.playCardPlay();
     final who = bySeat == _mySeat ? 'You' : _seatName(bySeat);
+    final effectiveColor =
+        (chosenColor != null && chosenColor != UnoColor.wild)
+            ? chosenColor
+            : _activeColor;
 
     if (card.type == UnoCardType.skip) {
       _sfx.playSkip();
-      _triggerShake(0.28);
+      _sfx.announceSkip();
+      _triggerShake(0.32);
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.skip,
+        color: card.color,
+        label: 'SKIP!',
+        sublabel: '$who skipped next turn',
+      );
       _showBanner('SKIP! Turn skipped!', unoLightColor(card.color));
     } else if (card.type == UnoCardType.reverse) {
       _sfx.playReverse();
-      _triggerShake(0.26);
+      _sfx.announceReverse();
+      _triggerShake(0.30);
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.reverse,
+        color: card.color,
+        label: 'REVERSE!',
+        sublabel: _maxPlayers == 2 ? '$who plays again!' : 'Direction flipped!',
+      );
       _showBanner(
         _maxPlayers == 2 ? 'REVERSE! $who plays again!' : 'DIRECTION REVERSED!',
         unoLightColor(card.color),
       );
     } else if (card.type == UnoCardType.drawTwo) {
+      final stack = pendingStack > 0 ? pendingStack : 2;
       _sfx.playDrawStack();
-      _triggerShake(0.48);
+      _sfx.announceDrawStack(stack);
+      _triggerShake(0.50);
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.drawStack,
+        color: card.color,
+        label: stack > 2 ? 'DRAW +$stack!' : 'DRAW +2!',
+        sublabel: stack > 2 ? 'Stacked penalty!' : 'Draw 2 or stack +2!',
+        stackCount: stack,
+      );
       _showBanner(
-        pendingStack > 2 ? 'STACKED +$pendingStack!' : '+2 DRAW!',
+        stack > 2 ? 'STACKED +$stack!' : '+2 DRAW!',
         const Color(0xFFFF7043),
       );
     } else if (card.type == UnoCardType.wildDrawFour) {
+      final stack = pendingStack > 0 ? pendingStack : 4;
       _sfx.playDrawStack();
       _sfx.playWildChoose();
-      _triggerShake(0.65);
-      final colName = unoColorLabel(chosenColor ?? _activeColor).toUpperCase();
+      _sfx.announceWildDrawFour(stack, effectiveColor);
+      _triggerShake(0.68);
+      final colName = unoColorLabel(effectiveColor).toUpperCase();
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.drawStack,
+        color: effectiveColor,
+        label: 'DRAW +$stack!',
+        sublabel: 'Color changed to $colName!',
+        stackCount: stack,
+      );
       _showBanner(
-        'WILD +$pendingStack • $colName!',
-        unoLightColor(chosenColor ?? _activeColor),
+        'WILD +$stack • $colName!',
+        unoLightColor(effectiveColor),
       );
     } else if (card.type == UnoCardType.wild) {
       _sfx.playWildChoose();
-      final colName = unoColorLabel(chosenColor ?? _activeColor).toUpperCase();
-      _showBanner('WILD COLOR: $colName!', unoLightColor(chosenColor ?? _activeColor));
+      _sfx.announceWildColor(effectiveColor);
+      _triggerShake(0.24);
+      final colName = unoColorLabel(effectiveColor).toUpperCase();
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.wildColor,
+        color: effectiveColor,
+        label: '$colName!',
+        sublabel: '$who switched color to $colName',
+      );
+      _showBanner('WILD COLOR: $colName!', unoLightColor(effectiveColor));
     }
   }
 
@@ -654,13 +774,17 @@ class _UnoGameScreenState extends State<UnoGameScreen>
 
     if (res.action == 'draw_penalty') {
       _sfx.playCatchPenalty();
+      _sfx.playCardDealBurst(count: res.drawnCount);
+      unawaited(_triggerDrawCardsFlight(0, res.drawnCount));
       _triggerShake(0.45);
       _showBanner('You drew +${res.drawnCount} penalty cards!', const Color(0xFFEF4444));
     } else if (res.action == 'draw_playable') {
       _sfx.playCardDraw();
+      unawaited(_triggerDrawCardsFlight(0, 1));
       _showBanner('Playable card drawn! Tap it or Keep & Pass.', const Color(0xFF34D399));
     } else {
       _sfx.playCardDraw();
+      unawaited(_triggerDrawCardsFlight(0, 1));
     }
     setState(() {});
 
@@ -704,7 +828,14 @@ class _UnoGameScreenState extends State<UnoGameScreen>
     if (res.ok) {
       _soloBotCatchTimer?.cancel();
       _sfx.playUnoShout();
-      _triggerShake(0.40);
+      _sfx.announceUno();
+      _triggerShake(0.46);
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.unoShout,
+        color: UnoColor.wild,
+        label: 'UNO!!',
+        sublabel: '1 card left!',
+      );
       _showBanner('You shouted UNO!!', const Color(0xFFFACC15));
       setState(() {});
     }
@@ -726,10 +857,20 @@ class _UnoGameScreenState extends State<UnoGameScreen>
 
     final res = _engine.catchUno(0);
     if (res.ok) {
+      final target = res.targetSeat ?? 1;
       _sfx.playCatchPenalty();
+      _sfx.announceCaught();
+      _sfx.playCardDealBurst(count: 2);
+      unawaited(_triggerDrawCardsFlight(target, 2));
       _triggerShake(0.55);
+      _triggerSpecialFx(
+        type: UnoSpecialFxType.caught,
+        color: UnoColor.red,
+        label: 'CAUGHT! +2',
+        sublabel: '${_seatName(target)} forgot UNO!',
+      );
       _showBanner(
-        'CAUGHT! ${_seatName(res.targetSeat ?? 1)} forgot UNO (+2)!',
+        'CAUGHT! ${_seatName(target)} forgot UNO (+2)!',
         const Color(0xFFFF5E3A),
       );
       setState(() {});
@@ -767,7 +908,16 @@ class _UnoGameScreenState extends State<UnoGameScreen>
       final res = _engine.catchUno(1);
       if (res.ok) {
         _sfx.playCatchPenalty();
+        _sfx.announceCaught();
+        _sfx.playCardDealBurst(count: 2);
+        unawaited(_triggerDrawCardsFlight(0, 2));
         _triggerShake(0.55);
+        _triggerSpecialFx(
+          type: UnoSpecialFxType.caught,
+          color: UnoColor.red,
+          label: 'CAUGHT! +2',
+          sublabel: 'You forgot to call UNO!',
+        );
         _showBanner('CAUGHT! You forgot UNO (+2)!', const Color(0xFFFF5E3A));
         setState(() {});
       }
@@ -791,6 +941,13 @@ class _UnoGameScreenState extends State<UnoGameScreen>
           final u = _engine.callUno(seat);
           if (u.ok) {
             _sfx.playUnoShout();
+            _sfx.announceUno();
+            _triggerSpecialFx(
+              type: UnoSpecialFxType.unoShout,
+              color: UnoColor.wild,
+              label: 'UNO!!',
+              sublabel: '${_seatName(seat)} has 1 card left!',
+            );
             _showBanner('${_seatName(seat)} shouted UNO!!', const Color(0xFFFACC15));
           }
         }
@@ -819,6 +976,8 @@ class _UnoGameScreenState extends State<UnoGameScreen>
         if (res.ok) {
           if (res.action == 'draw_penalty') {
             _sfx.playCatchPenalty();
+            _sfx.playCardDealBurst(count: res.drawnCount);
+            unawaited(_triggerDrawCardsFlight(seat, res.drawnCount));
             _triggerShake(0.42);
             _showBanner(
               '${_seatName(seat)} drew +${res.drawnCount} cards!',
@@ -826,6 +985,7 @@ class _UnoGameScreenState extends State<UnoGameScreen>
             );
           } else {
             _sfx.playCardDraw();
+            unawaited(_triggerDrawCardsFlight(seat, 1));
           }
         }
         setState(() {});
@@ -870,6 +1030,7 @@ class _UnoGameScreenState extends State<UnoGameScreen>
   void _handleMatchFinished(bool didIWin) {
     if (didIWin) {
       _sfx.playVictory();
+      _sfx.announceWinner();
       _triggerShake(0.65);
       _incrementWins();
     } else {
@@ -1262,6 +1423,20 @@ class _UnoGameScreenState extends State<UnoGameScreen>
                   setSheetState(() {});
                 },
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeThumbColor: const Color(0xFFF5B237),
+                title: const Text('Announcer Voice',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                value: _voiceEnabled,
+                onChanged: (v) {
+                  setState(() {
+                    _voiceEnabled = v;
+                    _sfx.voiceEnabled = v;
+                  });
+                  setSheetState(() {});
+                },
+              ),
               if (widget.voiceRoomTitle == null)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1340,6 +1515,8 @@ class _UnoGameScreenState extends State<UnoGameScreen>
     _soloBotCatchTimer?.cancel();
     _bannerTimer?.cancel();
     _cardFlightController.dispose();
+    _drawFlightController.dispose();
+    _specialFxController.dispose();
     _shakeController.dispose();
     _pulseController.dispose();
     _sfx.dispose();
@@ -2177,6 +2354,78 @@ class _UnoGameScreenState extends State<UnoGameScreen>
                     ),
                   );
                 },
+              ),
+
+            // Flying drawn-cards animation layer (shoots cards from Draw Pile to target seat!)
+            if (_flyingDrawBatch != null)
+              AnimatedBuilder(
+                animation: _drawFlightController,
+                builder: (_, __) {
+                  final batch = _flyingDrawBatch!;
+                  final toMe = batch.targetSeat == _mySeat;
+                  final origin = Offset(-cardW * 0.67, 0);
+                  Offset dest;
+                  if (toMe) {
+                    dest = Offset(0, centerH * 0.48);
+                  } else if (_maxPlayers == 4) {
+                    final rel = (batch.targetSeat - _mySeat + 4) % 4;
+                    if (rel == 1) {
+                      dest = Offset(-cardW * 1.35, -centerH * 0.42);
+                    } else if (rel == 3) {
+                      dest = Offset(cardW * 1.35, -centerH * 0.42);
+                    } else {
+                      dest = Offset(0, -centerH * 0.46);
+                    }
+                  } else {
+                    dest = Offset(0, -centerH * 0.46);
+                  }
+
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      for (int i = 0; i < batch.count; i++)
+                        Builder(
+                          builder: (_) {
+                            final startAt = i * 0.10;
+                            final localT = ((_drawFlightController.value - startAt) /
+                                    (1.0 - startAt).clamp(0.25, 1.0))
+                                .clamp(0.0, 1.0);
+                            if (localT <= 0.0) return const SizedBox.shrink();
+                            final curved = Curves.easeOutCubic.transform(localT);
+                            final spread = Offset((i - (batch.count - 1) / 2) * 12.0, 0);
+                            final pos = Offset.lerp(origin, dest + spread, curved)!;
+                            final alpha = localT > 0.85
+                                ? (1.0 - (localT - 0.85) / 0.15).clamp(0.0, 1.0)
+                                : 1.0;
+                            return Opacity(
+                              opacity: alpha,
+                              child: Transform.translate(
+                                offset: pos,
+                                child: Transform.rotate(
+                                  angle: (i.isEven ? 1 : -1) * 0.25 * curved,
+                                  child: UnoCardWidget(
+                                    card: null,
+                                    faceDown: true,
+                                    width: cardW * 0.68,
+                                    height: cardH * 0.68,
+                                    localCardBackFile: _localCardBackFile,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  );
+                },
+              ),
+
+            // Dramatic special card visual burst overlay (Skip, Reverse, +2/+4, Wild Color, UNO!, Caught!)
+            if (_specialFxEvent != null)
+              UnoSpecialFxOverlay(
+                key: ValueKey(_specialFxEvent!.id),
+                event: _specialFxEvent!,
+                animation: _specialFxController,
               ),
 
             // Dramatic floating action callout banner

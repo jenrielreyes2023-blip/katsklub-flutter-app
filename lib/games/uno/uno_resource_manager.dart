@@ -256,6 +256,7 @@ class UnoResourceManager {
       return 'Downloading Table Art...';
     }
     if (e.key == 'table_bgm') return 'Downloading Lounge Music...';
+    if (e.key.startsWith('vo_')) return 'Downloading Announcer Voices...';
     if (e.key.startsWith('card_')) return 'Downloading Card SFX...';
     return 'Downloading Game Audio...';
   }
