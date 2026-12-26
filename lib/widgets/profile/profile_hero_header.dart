@@ -915,6 +915,7 @@ class ProfileAvatar extends StatelessWidget {
       radius: 38.0.r,
       framePath: activeFrame,
       preserveLayoutFootprint: true,
+      animateWhileScrolling: true,
     );
 
     final surfaceColor = Theme.of(context).colorScheme.surface;

@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:visibility_detector/visibility_detector.dart';
 import '../../services/profile_media_cache.dart';
 import '../../utils/motion_prefs.dart';
+import '../../utils/svga_decoder.dart';
 import '../../utils/svga_movie_cache.dart';
 
 class _ProfileAchievementDefinition {
@@ -775,7 +776,7 @@ class _SvgaAchievementPillState extends State<_SvgaAchievementPill>
       }
       if (bytes == null || bytes.isEmpty) return null;
 
-      final movie = await SVGAParser.shared.decodeFromBuffer(bytes);
+      final movie = await decodeSvga(bytes);
       SvgaMovieCache.put(cdnUrl, movie);
       return movie;
     } catch (e) {

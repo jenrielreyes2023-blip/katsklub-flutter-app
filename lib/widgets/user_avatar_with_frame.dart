@@ -11,6 +11,8 @@ import 'package:flutter_svga/flutter_svga.dart';
 import '../config/api_config.dart';
 import '../services/profile_media_cache.dart';
 import '../utils/motion_prefs.dart';
+import '../utils/svga_decoder.dart';
+import '../utils/svga_frame_clock.dart';
 import '../utils/svga_movie_cache.dart';
 import 'scroll_aware_animated_banner.dart';
 
@@ -75,6 +77,7 @@ class UserAvatarWithFrame extends StatelessWidget {
     this.preserveLayoutFootprint = true,
     this.storyRingGradient,
     this.border,
+    this.animateWhileScrolling = false,
   });
 
   final String avatarUrl;
@@ -88,6 +91,10 @@ class UserAvatarWithFrame extends StatelessWidget {
   final bool preserveLayoutFootprint;
   final Gradient? storyRingGradient;
   final Border? border;
+
+  /// Keeps an SVGA frame moving while the page scrolls. For screens with one
+  /// big avatar; lists freeze their frames to scroll smoothly.
+  final bool animateWhileScrolling;
 
   @override
   Widget build(BuildContext context) {
@@ -351,6 +358,7 @@ class UserAvatarWithFrame extends StatelessWidget {
                           ? _SvgaFrameOverlay(
                               framePath: effectiveFrame,
                               frameSize: frameSize,
+                              animateWhileScrolling: animateWhileScrolling,
                             )
                           : isRemote && isAnimatedImageFrame
                               ? ScrollAwareAnimatedBanner(
@@ -560,10 +568,12 @@ class _SvgaFrameOverlay extends StatefulWidget {
   const _SvgaFrameOverlay({
     required this.framePath,
     required this.frameSize,
+    required this.animateWhileScrolling,
   });
 
   final String framePath;
   final double frameSize;
+  final bool animateWhileScrolling;
 
   @override
   State<_SvgaFrameOverlay> createState() => _SvgaFrameOverlayState();
@@ -572,24 +582,26 @@ class _SvgaFrameOverlay extends StatefulWidget {
 class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     with SingleTickerProviderStateMixin {
   SVGAAnimationController? _controller;
+  SvgaFrameClock? _clock;
   String? _loadedPath;
   String? _acquiredPath;
   bool _reduceMotion = false;
-  bool _dependenciesReady = false;
+  bool _tickersEnabled = true;
   ValueNotifier<bool>? _scrollingNotifier;
   bool _isScrolling = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = SVGAAnimationController(vsync: this);
+    final controller = SVGAAnimationController(vsync: this);
+    _controller = controller;
+    _clock = SvgaFrameClock(controller);
     _loadSvga(fromInitState: true);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _dependenciesReady = true;
     final nextReduce = shouldReduceMotion(context);
     final notifier = Scrollable.maybeOf(context)?.position.isScrollingNotifier;
     final notifierChanged = !identical(notifier, _scrollingNotifier);
@@ -599,11 +611,15 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
       _scrollingNotifier?.addListener(_onScrollingChanged);
       _isScrolling = _scrollingNotifier?.value ?? false;
     }
+    // The clock is not a Ticker, so hidden tabs have to stop it here.
+    final tickersEnabled = TickerMode.valuesOf(context).enabled;
+    final tickersChanged = tickersEnabled != _tickersEnabled;
+    _tickersEnabled = tickersEnabled;
     final reduceChanged = nextReduce != _reduceMotion;
     if (reduceChanged) {
       _reduceMotion = nextReduce;
     }
-    if (notifierChanged || reduceChanged) {
+    if (notifierChanged || reduceChanged || tickersChanged) {
       _syncSvgaPlayback();
     }
   }
@@ -616,24 +632,26 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     _syncSvgaPlayback();
   }
 
-  // TickerMode.valuesOf registers an inherited dependency, so it is only
-  // consulted after didChangeDependencies; during initState tickers are
-  // not muted yet.
-  bool get _tickersEnabled =>
-      !_dependenciesReady || TickerMode.valuesOf(context).enabled;
-
   void _syncSvgaPlayback() {
     final controller = _controller;
-    if (controller == null || controller.videoItem == null) return;
+    final clock = _clock;
+    if (controller == null || clock == null) return;
+    final movie = controller.videoItem;
+    if (movie == null) return;
+    // Sound follows a running controller, so those files keep the old way.
+    final hasSound = movie.audios.isNotEmpty;
     if (_reduceMotion) {
+      clock.stop();
       controller.stop();
       controller.value = 0.0;
-    } else if (_isScrolling) {
-      // Freeze on the current frame while the feed is scrolling.
-      if (controller.isAnimating) {
-        controller.stop(canceled: false);
-      }
-    } else if (_tickersEnabled && !controller.isAnimating) {
+    } else if (!_tickersEnabled ||
+        (_isScrolling && !widget.animateWhileScrolling)) {
+      // Freeze on the current frame.
+      clock.stop();
+      if (controller.isAnimating) controller.stop(canceled: false);
+    } else if (!hasSound) {
+      clock.start();
+    } else if (!controller.isAnimating) {
       controller.repeat();
     }
   }
@@ -644,6 +662,9 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
     if (oldWidget.framePath != widget.framePath) {
       _detachCurrentItem();
       _loadSvga();
+    } else if (oldWidget.animateWhileScrolling !=
+        widget.animateWhileScrolling) {
+      _syncSvgaPlayback();
     }
   }
 
@@ -655,11 +676,13 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
       SvgaMovieCache.acquire(path);
       _acquiredPath = path;
     }
+    _clock?.stop();
     _controller?.videoItem = videoItem;
     _syncSvgaPlayback();
   }
 
   void _detachCurrentItem() {
+    _clock?.stop();
     _controller?.stop();
     _controller?.videoItem = null;
     if (_acquiredPath != null) {
@@ -746,7 +769,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
 
       MovieEntity videoItem;
       try {
-        videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
+        videoItem = await decodeSvga(bytes);
       } catch (decodeErr) {
         debugPrint(
             'SVGA decode error for $targetPath: $decodeErr. Attempting fresh recovery...');
@@ -758,7 +781,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
           final legacyBytes = await _loadLegacyFrameBytes(fileName);
           if (legacyBytes != null) {
             bytes = legacyBytes;
-            videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
+            videoItem = await decodeSvga(bytes);
           } else {
             final freshRes = await http
                 .get(Uri.parse(
@@ -768,7 +791,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
               throw Exception('HTTP ${freshRes.statusCode}');
             }
             bytes = freshRes.bodyBytes;
-            videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
+            videoItem = await decodeSvga(bytes);
           }
         } else {
           final fileName = targetPath.split('/').last;
@@ -777,7 +800,7 @@ class _SvgaFrameOverlayState extends State<_SvgaFrameOverlay>
             throw Exception('Legacy frame unavailable: $fileName');
           }
           bytes = legacyBytes;
-          videoItem = await SVGAParser.shared.decodeFromBuffer(bytes);
+          videoItem = await decodeSvga(bytes);
         }
       }
 
