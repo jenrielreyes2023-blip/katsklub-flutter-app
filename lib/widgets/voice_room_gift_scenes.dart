@@ -104,7 +104,8 @@ class GiftFilmStore {
   }
 }
 
-/// Plays a big gift's film once, over the seats and fading out above the chat.
+/// Plays a big gift's film once: the most expensive ones over the seats, the others
+/// low on the screen so the people on the seats stay in view.
 /// Without a film (offline, slow, reduced motion) the gift floats by like a small one.
 class VoiceRoomGiftSceneOverlay extends StatefulWidget {
   const VoiceRoomGiftSceneOverlay({
@@ -113,11 +114,15 @@ class VoiceRoomGiftSceneOverlay extends StatefulWidget {
     this.boosts = 0,
     this.muted = false,
     this.onCompleted,
+    this.seatsBottom,
     this.loadFilm = GiftFilmStore.load,
   });
 
   /// Gifts from this price (for one) get a full-screen scene.
   static const double minCoins = 600;
+
+  /// Up to this price the film plays below the seats, above it over the whole room.
+  static const double maxLowCoins = 1200;
 
   static bool playsFor(VoiceRoomGift gift) => gift.coins >= minCoins && gift.svgaUrl.isEmpty;
 
@@ -127,6 +132,9 @@ class VoiceRoomGiftSceneOverlay extends StatefulWidget {
   /// The room's speaker is off: films with sound play silently too.
   final bool muted;
   final VoidCallback? onCompleted;
+
+  /// Where the seats end, measured from the top of this overlay.
+  final double? Function()? seatsBottom;
   final Future<File> Function(String url) loadFilm;
 
   @override
@@ -155,6 +163,7 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
   Timer? _end;
   bool _started = false;
   bool _floating = false;
+  double? _seatsBottom;
 
   @override
   void didChangeDependencies() {
@@ -190,6 +199,7 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
       if (mounted) setState(() => _floating = true);
       return;
     }
+    _seatsBottom = widget.seatsBottom?.call();
     // Timed here instead of by the player, so a player that stalls cannot cover the room
     final length = film.value.duration;
     _fadeOut = Timer(length - _fade, _shown.reverse);
@@ -223,18 +233,15 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
     final film = _film;
     if (film == null || film.value.aspectRatio <= 0) return const SizedBox.shrink();
 
-    return Align(
-      alignment: Alignment.topCenter,
+    final low = widget.gift.coins <= VoiceRoomGiftSceneOverlay.maxLowCoins;
+    return LayoutBuilder(builder: (context, room) => Align(
+      alignment: low ? Alignment.bottomCenter : Alignment.topCenter,
       child: FadeTransition(
         opacity: _shown,
         child: ShaderMask(
           blendMode: BlendMode.dstIn,
-          shaderCallback: (rect) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.black, Colors.black, Colors.transparent],
-            stops: [0, 0.74, 1],
-          ).createShader(rect),
+          shaderCallback: (rect) =>
+              (low ? _lowMask(room.maxHeight, rect.height) : _fullMask).createShader(rect),
           child: ClipRect(
             child: AspectRatio(
               aspectRatio: film.value.aspectRatio,
@@ -251,6 +258,34 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
           ),
         ),
       ),
+    ));
+  }
+
+  static const LinearGradient _fullMask = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Colors.black, Colors.black, Colors.transparent],
+    stops: [0, 0.74, 1],
+  );
+
+  /// Clear over the seats, solid a little below them, clear again over the buttons.
+  LinearGradient _lowMask(double roomHeight, double filmHeight) {
+    final filmTop = roomHeight - filmHeight;
+    // With a video on stage the seats end so low that little of the gift would be left
+    final seats = math.min(_seatsBottom ?? roomHeight * 0.4, roomHeight * 0.5);
+    final start = math.max(0.0, seats - 70 - filmTop);
+    double at(double y) => (y / filmHeight).clamp(0.0, 0.75);
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: const [
+        Colors.transparent,
+        Color(0x40000000),
+        Colors.black,
+        Colors.black,
+        Colors.transparent,
+      ],
+      stops: [at(start), at(start + 60), at(start + 130), 0.8, 0.92],
     );
   }
 }

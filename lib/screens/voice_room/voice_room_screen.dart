@@ -268,6 +268,14 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     }
   }
 
+  /// The chat starts where the seats end.
+  final GlobalKey _chatAreaKey = GlobalKey();
+
+  double? _seatsBottom() {
+    final box = _chatAreaKey.currentContext?.findRenderObject();
+    return box is RenderBox && box.hasSize ? box.localToGlobal(Offset.zero).dy : null;
+  }
+
   void _handleSeatTap(VoiceSeat seat) {
     final controller = VoiceRoomController();
     final room = controller.currentRoom;
@@ -1144,6 +1152,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
                 // Live Floating Chat Stream (Directly under seats 5, 6, 7, 8)
                 Expanded(
+                  key: _chatAreaKey,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -1228,6 +1237,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   gift: scene.gift,
                   boosts: scene.boosts,
                   muted: controller.isSpeakerMuted,
+                  seatsBottom: _seatsBottom,
                   onCompleted: () {
                     if (mounted) setState(() => _giftScenes.finish(scene));
                   },
