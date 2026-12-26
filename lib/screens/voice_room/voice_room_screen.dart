@@ -268,12 +268,11 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     }
   }
 
-  /// The chat starts where the seats end.
   final GlobalKey _chatAreaKey = GlobalKey();
 
-  double? _seatsBottom() {
+  double? _chatBottom() {
     final box = _chatAreaKey.currentContext?.findRenderObject();
-    return box is RenderBox && box.hasSize ? box.localToGlobal(Offset.zero).dy : null;
+    return box is RenderBox && box.hasSize ? box.localToGlobal(Offset(0, box.size.height)).dy : null;
   }
 
   void _handleSeatTap(VoiceSeat seat) {
@@ -1237,7 +1236,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                   gift: scene.gift,
                   boosts: scene.boosts,
                   muted: controller.isSpeakerMuted,
-                  seatsBottom: _seatsBottom,
+                  chatBottom: _chatBottom,
                   onCompleted: () {
                     if (mounted) setState(() => _giftScenes.finish(scene));
                   },

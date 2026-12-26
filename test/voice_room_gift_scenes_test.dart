@@ -157,7 +157,7 @@ void main() {
               data: MediaQueryData(disableAnimations: calm),
               child: VoiceRoomGiftSceneOverlay(
                 gift: _gift(gift).copyForTest(),
-                seatsBottom: () => 250,
+                chatBottom: () => 720,
                 loadFilm: load ?? (_) async => File('/tmp/film.mp4'),
                 boosts: boosts,
                 muted: muted,
@@ -190,7 +190,7 @@ void main() {
       expect(player.disposed, 1);
     });
 
-    testWidgets('1200 coin gifts play low, more expensive ones at the top', (tester) async {
+    testWidgets('1200 coin gifts leave the newest message clear, more expensive ones start at the top', (tester) async {
       tester.view.physicalSize = const Size(360, 780) * 3;
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -199,8 +199,12 @@ void main() {
         await show(tester, gift: gift);
         await run(tester, 1000);
         final film = tester.getRect(find.byType(AspectRatio));
-        expect(film.bottom, low ? 780 : lessThan(780));
-        expect(film.top, low ? greaterThan(0) : 0);
+        expect(film.width, 360);
+        if (low) {
+          expect(film.bottom, moreOrLessEquals(680, epsilon: 0.5));
+        } else {
+          expect(film.top, 0);
+        }
         expect(tester.takeException(), isNull);
       }
       await tester.pumpWidget(const SizedBox());
