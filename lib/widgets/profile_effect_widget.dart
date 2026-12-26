@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../services/profile_media_cache.dart';
+import '../utils/webp_timing.dart';
 import '../utils/motion_prefs.dart';
 
 /// Configuration definition for a profile effect.
@@ -4904,6 +4905,13 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
   bool _introDone = false;
   bool _hasPrefetched = false;
 
+  // Read from the intro file itself. Flutter never skips a late frame, so on a
+  // busy phone the intro takes longer than its nominal length and only the
+  // frame number tells when it is really over.
+  int? _introFrames;
+  Duration _introFrameTime = const Duration(milliseconds: 83);
+  static const Duration _fadeDuration = Duration(milliseconds: 350);
+
   Timer? _introTimer;
   Timer? _safetyTimeout;
   Key _introKey = UniqueKey();
@@ -5018,6 +5026,8 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
       _introDone = false;
       _introFadeOut = false;
       _introTimerStarted = false;
+      _introFrames = config.introFrameCount;
+      unawaited(_loadIntroTiming(config.introUrl));
 
       _armSafetyTimeoutIfNeeded();
     } else {
@@ -5034,23 +5044,54 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
     _safetyTimeout?.cancel();
     widget.onIntroStarted?.call();
 
+    _armIntroTimer();
+  }
+
+  Future<void> _loadIntroTiming(String url) async {
+    WebpTiming? timing;
+    try {
+      timing = await readWebpTiming(await ProfileMediaCache.file(url));
+    } catch (_) {}
+    // A handful of frames is a still picture: the clock handles that.
+    if (timing == null || timing.frames <= 5) return;
+    if (!mounted || _introDone || _introFadeOut) return;
+    if (_config?.introUrl != url) return;
+    _introFrames = timing.frames;
+    _introFrameTime = timing.averageFrame;
+    if (_introTimerStarted) _armIntroTimer();
+  }
+
+  /// Without a known frame count the clock ends the intro. With one, the last
+  /// frames do, and the clock only helps when the phone gets stuck.
+  void _armIntroTimer() {
     final config = _config;
     if (config == null) return;
-
-    // Cross-fade timing: Start fading out 350ms BEFORE the intro finishes.
-    const fadeDuration = Duration(milliseconds: 350);
-    final totalDuration = config.introDuration;
-    final fadeStartDelay = totalDuration > fadeDuration
-        ? totalDuration - fadeDuration
-        : Duration.zero;
-
+    final total = config.introDuration;
+    final Duration delay;
+    if (_introFrames != null) {
+      delay = total * 3;
+    } else {
+      delay = total > _fadeDuration ? total - _fadeDuration : Duration.zero;
+    }
     _introTimer?.cancel();
-    _introTimer = Timer(fadeStartDelay, () {
-      if (!mounted || _introDone || _introFadeOut) return;
-      setState(() {
-        _introFadeOut = true;
-      });
+    _introTimer = Timer(delay, _beginIntroFade);
+  }
+
+  void _beginIntroFade() {
+    if (!mounted || _introDone || _introFadeOut) return;
+    _introTimer?.cancel();
+    setState(() {
+      _introFadeOut = true;
     });
+  }
+
+  /// The fade starts just early enough to end together with the last frame.
+  bool _isIntroEnding(int frame) {
+    final frames = _introFrames;
+    if (frames == null || frames <= 5) return false;
+    final fadeFrames =
+        (_fadeDuration.inMicroseconds / _introFrameTime.inMicroseconds).ceil();
+    return frame >= frames - fadeFrames.clamp(1, frames ~/ 2);
   }
 
   @override
@@ -5094,8 +5135,11 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
           // Layer 1: Ambient Idle Loop
           // Only mount once intro begins crossfading (or when there is no intro) so two full-screen
           // animated WebP decoders don't run simultaneously during the entire intro playback.
-          if (!hasIntro)
+          // Both layers need a key: without one the Stack hands the intro's fade
+          // to the loop, and the intro vanishes at once but keeps decoding.
+          if (!hasIntro || _introFadeOut)
             Image(
+              key: const ValueKey('effect-loop'),
               image: _loopProvider ?? ProfileMediaCache.image(config.loopUrl),
               width: double.infinity,
               height: effectiveHeight,
@@ -5104,27 +5148,12 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
               filterQuality: FilterQuality.low,
               gaplessPlayback: true,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-            )
-          else if (_introFadeOut)
-            AnimatedOpacity(
-              opacity: 1.0,
-              duration: const Duration(milliseconds: 350),
-              curve: Curves.easeInOut,
-              child: Image(
-                image: _loopProvider ?? ProfileMediaCache.image(config.loopUrl),
-                width: double.infinity,
-                height: effectiveHeight,
-                fit: BoxFit.fitWidth,
-                alignment: Alignment.topCenter,
-                filterQuality: FilterQuality.low,
-                gaplessPlayback: true,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              ),
             ),
 
           // Layer 2: Intro Animation (Starts at 100% opacity, plays from frame 0, then cross-fades out in active motion)
           if (hasIntro)
             AnimatedOpacity(
+              key: const ValueKey('effect-intro'),
               opacity: _introFadeOut ? 0.0 : 1.0,
               duration: const Duration(milliseconds: 350),
               curve: Curves.easeInOut,
@@ -5155,20 +5184,9 @@ class _ProfileEffectWidgetState extends State<ProfileEffectWidget> {
                       });
                     }
 
-                    final targetFrames = config.introFrameCount;
-                    if (targetFrames != null && targetFrames > 5) {
-                      // Trigger cross-fade when reaching target frame (e.g. frame 56 of 60).
-                      // This guarantees the sword animation (frames 50-58) renders in full
-                      // on screen even if device decoding is slower than normal.
-                      if (frame >= targetFrames - 4 && !_introFadeOut) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (mounted && !_introFadeOut && !_introDone) {
-                            setState(() {
-                              _introFadeOut = true;
-                            });
-                          }
-                        });
-                      }
+                    if (!_introFadeOut && _isIntroEnding(frame)) {
+                      WidgetsBinding.instance
+                          .addPostFrameCallback((_) => _beginIntroFade());
                     }
                   }
                   return child;
