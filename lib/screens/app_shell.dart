@@ -28,6 +28,7 @@ import '../services/push_notification_service.dart';
 import '../services/tencent_chat_service.dart';
 import '../services/trtc_call_service.dart';
 import '../services/jackaroo_invite_service.dart';
+import '../services/uno_invite_service.dart';
 import '../services/voice_room_controller.dart';
 import '../widgets/in_app_notification_banner.dart';
 import '../services/daily_rewards_service.dart';
@@ -85,6 +86,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         FeedService.notificationReceivedStream.listen(_showInAppNotificationBanner);
     TRTCCallService().initSocketListeners();
     JackarooInviteService.instance.initSocketListeners(widget.user);
+    UnoInviteService.instance.initSocketListeners(widget.user);
     unawaited(
       TencentChatService.instance.loginIfAuthenticated(user: _currentUser),
     );

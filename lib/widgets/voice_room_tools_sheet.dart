@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../games/jackaroo/jackaroo_assets.dart';
+import '../games/uno/uno_assets.dart';
+import '../games/uno/uno_multiplayer_models.dart';
 import '../screens/jackaroo_game_screen.dart';
 import '../screens/jackaroo_lobby_screen.dart';
+import '../screens/uno_lobby_screen.dart';
 import '../services/voice_room_controller.dart';
 import 'voice_room_chat_toast.dart';
 
@@ -13,6 +16,7 @@ import 'voice_room_chat_toast.dart';
 /// to swap out the built-in 3D icon for a custom asset without layout changes.
 const Map<String, String?> kVoiceRoomGameIconAssets = {
   'jackaroo': JackarooAssets.iconUrl,
+  'uno': UnoAssets.iconUrl,
   'red_packet': null,
   'draw': null,
   'big_winner': null,
@@ -61,6 +65,14 @@ const List<_GameItem> _kGameEntertainmentItems = [
     topColor: Color(0xFFFFC145),
     bottomColor: Color(0xFFD97706),
     bevelColor: Color(0xFF78350F),
+    isNew: true,
+  ),
+  _GameItem(
+    id: 'uno',
+    label: 'UNO',
+    topColor: Color(0xFFFF5E62),
+    bottomColor: Color(0xFFC81E1E),
+    bevelColor: Color(0xFF7F1D1D),
     isNew: true,
   ),
   _GameItem(
@@ -249,6 +261,57 @@ class VoiceRoomToolsSheet extends StatelessWidget {
     );
   }
 
+  void _launchUno(BuildContext context) {
+    HapticFeedback.lightImpact();
+    final currentUser = controller.currentUser;
+    if (currentUser == null) {
+      VoiceRoomChatToast.show(context, 'Sign in required to play UNO');
+      return;
+    }
+
+    final room = controller.currentRoom;
+    final peers = <UnoPeerInfo>[];
+    final seenIds = <String>{currentUser.id.toString()};
+
+    if (room != null) {
+      if (!seenIds.contains(room.host.id.toString())) {
+        seenIds.add(room.host.id.toString());
+        peers.add(UnoPeerInfo(
+          name: room.host.fullName.isNotEmpty
+              ? room.host.fullName
+              : room.host.username,
+          avatarUrl: room.host.avatarUrl,
+          avatarFrame: room.host.avatarFrame,
+        ));
+      }
+      for (final seat in room.seats) {
+        final u = seat.user;
+        if (u == null) continue;
+        if (seenIds.contains(u.id.toString())) continue;
+        seenIds.add(u.id.toString());
+        peers.add(UnoPeerInfo(
+          name: u.fullName.isNotEmpty ? u.fullName : u.username,
+          avatarUrl: u.avatarUrl,
+          avatarFrame: u.avatarFrame,
+        ));
+        if (peers.length >= 3) break;
+      }
+    }
+
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.push(
+      MaterialPageRoute(
+        builder: (_) => UnoLobbyScreen(
+          user: currentUser,
+          voiceRoomId: room?.id.toString(),
+          voiceRoomTitle: room?.title,
+          voiceRoomPeers: peers,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.of(context).size.height * 0.65;
@@ -325,28 +388,27 @@ class VoiceRoomToolsSheet extends StatelessWidget {
   }
 
   Widget _buildGameGrid(BuildContext context) {
-    final row1 = _kGameEntertainmentItems.sublist(0, 5);
-    final row2 = _kGameEntertainmentItems.sublist(5);
+    final rows = <List<_GameItem>>[];
+    for (int i = 0; i < _kGameEntertainmentItems.length; i += 5) {
+      final end = (i + 5).clamp(0, _kGameEntertainmentItems.length);
+      rows.add(_kGameEntertainmentItems.sublist(i, end));
+    }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final item in row1)
-              Expanded(child: _buildGameTile(context, item)),
-          ],
-        ),
-        SizedBox(height: 8.h),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final item in row2)
-              Expanded(child: _buildGameTile(context, item)),
-            for (int i = row2.length; i < 5; i++) const Expanded(child: SizedBox()),
-          ],
-        ),
+        for (int r = 0; r < rows.length; r++) ...[
+          if (r > 0) SizedBox(height: 8.h),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final item in rows[r])
+                Expanded(child: _buildGameTile(context, item)),
+              for (int i = rows[r].length; i < 5; i++)
+                const Expanded(child: SizedBox()),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -359,6 +421,8 @@ class VoiceRoomToolsSheet extends StatelessWidget {
       onTap: () {
         if (item.id == 'jackaroo') {
           _launchJackaroo(context);
+        } else if (item.id == 'uno') {
+          _launchUno(context);
         } else {
           _showComingSoon(context);
         }
@@ -727,6 +791,28 @@ class _Glossy3DGameBadge extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        );
+
+      case 'uno':
+        return Container(
+          width: s * 0.62,
+          height: s * 0.44,
+          decoration: BoxDecoration(
+            color: const Color(0xFF18181B),
+            borderRadius: BorderRadius.circular(s * 0.24),
+            border: Border.all(color: const Color(0xFFFACC15), width: 1.5),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            'UNO',
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w900,
+              fontStyle: FontStyle.italic,
+              fontSize: s * 0.19,
+              height: 1.0,
+            ),
           ),
         );
 

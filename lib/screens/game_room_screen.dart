@@ -2,13 +2,14 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../games/jackaroo/jackaroo_assets.dart';
+import '../games/uno/uno_assets.dart';
 import '../models/user.dart';
 import 'memory_match_screen.dart';
 import 'flappy_kat_game_screen.dart';
 import 'connect_four_game_screen.dart';
-import 'uno_game_screen.dart';
 import 'guess_the_song_screen.dart';
 import 'jackaroo_lobby_screen.dart';
+import 'uno_lobby_screen.dart';
 
 
 class GameRoomScreen extends StatefulWidget {
@@ -129,6 +130,20 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
                     const SizedBox(height: 20),
 
+                    // Featured Game: Kats UNO Multiplayer
+                    _buildGameCard(
+                      title: 'Kats UNO',
+                      description: 'Live 1v1 Duel, 4-Player Classic & Solo AI! Invite friends, stack +2/+4, and win coins on staked tables.',
+                      icon: Icons.style_rounded,
+                      iconUrl: UnoAssets.iconUrl,
+                      color: const Color(0xFFEF4444),
+                      statLabel: 'Total Wins: $_unoWins wins',
+                      statIcon: Icons.emoji_events_rounded,
+                      onTap: () => _navigateToGame(UnoLobbyScreen(user: widget.user)),
+                    ),
+
+                    const SizedBox(height: 20),
+
                     // Game 1: Memory Match
                     _buildGameCard(
                       title: 'Kats Memory Match',
@@ -164,19 +179,6 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                       statLabel: 'Best Streak: $_connect4HighScore wins',
                       statIcon: Icons.local_fire_department_rounded,
                       onTap: () => _navigateToGame(ConnectFourGameScreen(user: widget.user)),
-                    ),
-
-                    const SizedBox(height: 20),
-
-                    // Game 4: Kats Uno Duel
-                    _buildGameCard(
-                      title: 'Kats Uno Duel',
-                      description: 'Match colors and values to clear your deck. Face off against the Cat Bot in a 1v1 Uno duel!',
-                      icon: Icons.style_rounded,
-                      color: const Color(0xFFFF5E3A),
-                      statLabel: 'Total Wins: $_unoWins wins',
-                      statIcon: Icons.emoji_events_rounded,
-                      onTap: () => _navigateToGame(UnoGameScreen(user: widget.user)),
                     ),
 
                     const SizedBox(height: 20),

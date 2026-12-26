@@ -1,1246 +1,2767 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../games/uno/uno_assets.dart';
+import '../games/uno/uno_card_widget.dart';
+import '../games/uno/uno_engine.dart';
+import '../games/uno/uno_models.dart';
+import '../games/uno/uno_multiplayer_models.dart';
+import '../games/uno/uno_resource_manager.dart';
+import '../games/uno/uno_sfx.dart';
 import '../models/user.dart';
-import '../services/message_sound_service.dart';
-
-enum CardColor { red, blue, green, yellow, wild }
-
-enum CardType { number, skip, reverse, drawTwo, wild, wildDrawFour }
-
-class UnoCard {
-  final CardColor color;
-  final CardType type;
-  final int? value; // 0-9 for numbers
-  final String id;
-
-  UnoCard({
-    required this.color,
-    required this.type,
-    this.value,
-    required this.id,
-  });
-
-  String get displayName {
-    switch (type) {
-      case CardType.number:
-        return '$value';
-      case CardType.skip:
-        return 'Skip 🚫';
-      case CardType.reverse:
-        return 'Reverse 🔄';
-      case CardType.drawTwo:
-        return '+2 🐾';
-      case CardType.wild:
-        return 'Wild 🌈';
-      case CardType.wildDrawFour:
-        return '+4 🌟';
-    }
-  }
-
-  Color get rawColor {
-    switch (color) {
-      case CardColor.red:
-        return const Color(0xFFFF5E3A);
-      case CardColor.blue:
-        return const Color(0xFF00D1FF);
-      case CardColor.green:
-        return const Color(0xFF2ECC71);
-      case CardColor.yellow:
-        return const Color(0xFFF1C40F);
-      case CardColor.wild:
-        return const Color(0xFF1E1E2C);
-    }
-  }
-}
+import '../services/feed_service.dart';
 
 class UnoGameScreen extends StatefulWidget {
-  final User user;
+  const UnoGameScreen({
+    required this.user,
+    this.soloMaxPlayers = 2,
+    this.soloSmartAi = true,
+    this.voiceRoomTitle,
+    this.voiceRoomPeers = const [],
+    this.multiplayerTable,
+    this.initialRemoteState,
+    super.key,
+  });
 
-  const UnoGameScreen({required this.user, super.key});
+  final User user;
+  final int soloMaxPlayers;
+  final bool soloSmartAi;
+  final String? voiceRoomTitle;
+  final List<UnoPeerInfo> voiceRoomPeers;
+  final UnoTableSummary? multiplayerTable;
+  final UnoRemoteState? initialRemoteState;
+
+  bool get isMultiplayer =>
+      multiplayerTable != null && initialRemoteState != null;
 
   @override
   State<UnoGameScreen> createState() => _UnoGameScreenState();
 }
 
-class _UnoGameScreenState extends State<UnoGameScreen> {
-  // Preloading & statistics
-  bool _isLoading = true;
-  double _loadProgress = 0.0;
-  String _loadStatus = 'Shuffling card deck...';
-  int _unoWins = 0;
-  int _unoMaxStreak = 0;
+class _UnoGameScreenState extends State<UnoGameScreen>
+    with TickerProviderStateMixin {
+  late UnoEngine _engine;
+  late UnoSfx _sfx;
+  late List<UnoSeatProfile> _seats;
 
-  // Deck, Hands & Discard Pile
-  List<UnoCard> _drawPile = [];
-  List<UnoCard> _discardPile = [];
-  List<UnoCard> _playerHand = [];
-  List<UnoCard> _botHand = [];
+  // Multiplayer sync state
+  UnoTableSummary? _mpTable;
+  UnoRemoteState? _remoteState;
+  bool _pendingServerAction = false;
+  int _coinsWonThisMatch = 0;
+  final Map<int, String> _activeEmotes = {};
+  final Map<int, Timer> _emoteTimers = {};
+  Timer? _countdownTicker;
+  final ValueNotifier<int> _remainingTurnSecondsNotifier = ValueNotifier<int>(0);
+  bool _showEmotePicker = false;
+  bool _winDialogShown = false;
 
-  // Active turn indicators
-  bool _isPlayerTurn = true;
-  CardColor _activeColor = CardColor.red;
-  bool _isReversed = false; // Reverse changes arrow highlight direction
-  bool _gameEnded = false;
-  String _winnerMessage = '';
-  
-  // Uno Panic system
-  bool _playerCalledUno = false;
-  bool _showUnoButton = false;
+  // Settings & local stats
+  bool _smartAi = true;
+  bool _sfxMuted = false;
+  bool _bgmEnabled = true;
+  bool _reduceMotion = false;
+  int _totalWins = 0;
 
-  // Game log to show in the center
-  List<String> _gameLog = [];
-  
-  // Dynamic User Avatar
-  String? _playerAvatarUrl;
-  final String _botAvatarUrl = 'https://images.unsplash.com/photo-1533738363-b7f9aef128ce?w=500&auto=format&fit=crop';
+  // R2 Resource Loader state
+  bool _isLoadingResources = true;
+  UnoLoadProgress _loadProgress = const UnoLoadProgress(
+    downloadedBytes: 0,
+    totalBytes: 0,
+    statusText: 'Checking UNO resources...',
+    isDownloading: false,
+    isComplete: false,
+  );
+  File? _localTableFeltFile;
+  File? _localCardBackFile;
+
+  // Animations & game feel
+  late final AnimationController _cardFlightController;
+  late final AnimationController _shakeController;
+  late final AnimationController _pulseController;
+  double _shakeTrauma = 0.0;
+  ({UnoCard card, int playedBy, double angle, Offset jitter})? _flyingCard;
+  final List<({UnoCard card, double angle, Offset jitter, int seq})> _pileVisuals = [];
+  int _pileSeq = 0;
+
+  // Callout banners & timers
+  String? _bannerText;
+  Color _bannerColor = const Color(0xFFFACC15);
+  Timer? _bannerTimer;
+  Timer? _botTimer;
+  Timer? _soloBotCatchTimer;
+  int _lastTurnNotified = -1;
+
+  static const List<String> _quickEmotes = ['🔥', '😂', '👏', '😱', '😈', 'GG!'];
+
+  // ---------- Unified Accessors (Solo Engine OR Live Multiplayer Server) ----------
+
+  bool get _isMp => widget.isMultiplayer;
+  int get _maxPlayers =>
+      _isMp ? (_remoteState?.maxPlayers ?? _mpTable?.maxPlayers ?? 2) : _engine.maxPlayers;
+  int get _mySeat => _isMp ? (_remoteState?.yourSeat ?? 0) : 0;
+  int get _currentPlayer =>
+      _isMp ? (_remoteState?.currentPlayer ?? 0) : _engine.currentPlayer;
+  int get _direction =>
+      _isMp ? (_remoteState?.direction ?? 1) : _engine.direction;
+  UnoColor get _activeColor =>
+      _isMp ? (_remoteState?.activeColor ?? UnoColor.red) : _engine.activeColor;
+  int get _pendingDrawCount =>
+      _isMp ? (_remoteState?.pendingDrawCount ?? 0) : _engine.pendingDrawCount;
+  UnoCardType? get _pendingDrawType =>
+      _isMp ? _remoteState?.pendingDrawType : _engine.pendingDrawType;
+  int? get _drawnCardId =>
+      _isMp ? _remoteState?.drawnCardId : _engine.drawnCardId;
+  bool get _canPassAfterDraw => _isMp
+      ? (_remoteState?.canPassAfterDraw ?? false)
+      : (_engine.currentPlayer == 0 && _engine.drawnCardId != null);
+  int? get _unoVulnerableSeat =>
+      _isMp ? _remoteState?.unoVulnerableSeat : _engine.unoVulnerableSeat;
+  int? get _winnerSeat =>
+      _isMp ? _remoteState?.winnerSeat : _engine.winnerSeat;
+  int get _winnerPoints =>
+      _isMp ? (_remoteState?.winnerPoints ?? 0) : _engine.winnerPoints;
+  int get _turnNumber =>
+      _isMp ? (_remoteState?.turnNumber ?? 0) : _engine.turnNumber;
+  int get _drawPileCount =>
+      _isMp ? (_remoteState?.drawPileCount ?? 0) : _engine.drawPile.length;
+  UnoCard? get _topDiscard =>
+      _isMp ? _remoteState?.topDiscard : _engine.topDiscard;
+  List<UnoCard> get _myHand =>
+      _isMp ? (_remoteState?.yourHand ?? const []) : _engine.hands[0];
+
+  Set<int> get _playableCardIds {
+    if (!_isMyTurn) return const {};
+    return _isMp
+        ? (_remoteState?.playableCardIds ?? const {})
+        : _engine.getPlayableCardIds(0);
+  }
+
+  bool get _isMyTurn =>
+      _currentPlayer == _mySeat && _winnerSeat == null && !_pendingServerAction;
+
+  int _handCountFor(int seat) => _isMp
+      ? (_remoteState != null && seat < _remoteState!.handCounts.length
+          ? _remoteState!.handCounts[seat]
+          : 0)
+      : (seat < _engine.hands.length ? _engine.hands[seat].length : 0);
+
+  bool _hasCalledUno(int seat) => _isMp
+      ? (_remoteState != null && seat < _remoteState!.unoCalled.length
+          ? _remoteState!.unoCalled[seat]
+          : false)
+      : (seat < _engine.unoCalled.length ? _engine.unoCalled[seat] : false);
+
+  String _seatName(int seat) =>
+      seat >= 0 && seat < _seats.length ? _seats[seat].name : 'Player ${seat + 1}';
 
   @override
   void initState() {
     super.initState();
-    _playerAvatarUrl = widget.user.avatarUrl;
-    _startPreloading();
+    _smartAi = widget.soloSmartAi;
+    _engine = UnoEngine(maxPlayers: widget.soloMaxPlayers);
+    _sfx = UnoSfx(
+      muted: _sfxMuted,
+      bgmEnabled: _bgmEnabled,
+      isInVoiceRoom: widget.voiceRoomTitle != null,
+    );
+
+    if (_isMp) {
+      _mpTable = widget.multiplayerTable;
+      _remoteState = widget.initialRemoteState;
+      _seats = buildUnoSeatProfilesFromRemote(_mpTable!, widget.user.id);
+      _syncPileVisualsFromState(_remoteState?.recentDiscards ?? const []);
+      _bindMultiplayerSockets();
+      _startTurnCountdownTicker();
+    } else {
+      _seats = _buildSoloSeatProfiles();
+      if (_engine.topDiscard != null) {
+        _syncPileVisualsFromState([_engine.topDiscard!]);
+      }
+    }
+
+    _cardFlightController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    );
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+    );
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+
+    _loadStats();
+    _initResources();
   }
 
-  Future<void> _startPreloading() async {
-    setState(() {
-      _loadProgress = 0.1;
-      _loadStatus = 'Loading card deck assets...';
-    });
+  List<UnoSeatProfile> _buildSoloSeatProfiles() {
+    const fallbackNames = ['Mochi Cat', 'Yuki Neko', 'Sora Kitty'];
+    const fallbackAvatars = [
+      'https://images.unsplash.com/photo-1533738363-b7f9aef128ce?w=300&auto=format&fit=crop',
+      'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=300&auto=format&fit=crop',
+      'https://images.unsplash.com/photo-1573865526739-10659fec78a5?w=300&auto=format&fit=crop',
+    ];
 
-    await MessageSoundService.ensureInitialized();
+    final list = <UnoSeatProfile>[
+      UnoSeatProfile(
+        seatIndex: 0,
+        name: 'You',
+        avatarUrl: widget.user.avatarUrl ?? '',
+        isHuman: true,
+        accentColor: kUnoSeatAccents[0],
+      ),
+    ];
 
+    for (int i = 1; i < widget.soloMaxPlayers; i++) {
+      final peer = (i - 1) < widget.voiceRoomPeers.length
+          ? widget.voiceRoomPeers[i - 1]
+          : null;
+      list.add(UnoSeatProfile(
+        seatIndex: i,
+        name: peer?.name ?? fallbackNames[(i - 1) % fallbackNames.length],
+        avatarUrl:
+            peer?.avatarUrl ?? fallbackAvatars[(i - 1) % fallbackAvatars.length],
+        avatarFrame: peer?.avatarFrame,
+        isBot: true,
+        accentColor: kUnoSeatAccents[i % kUnoSeatAccents.length],
+      ));
+    }
+    return list;
+  }
+
+  Future<void> _loadStats() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final username = widget.user.username ?? "anonymous";
-      setState(() {
-        _unoWins = prefs.getInt('uno_wins_$username') ?? 0;
-        _unoMaxStreak = prefs.getInt('uno_max_streak_$username') ?? 0;
-      });
+      final key = 'uno_wins_${widget.user.username ?? "anonymous"}';
+      final w = prefs.getInt(key) ?? 0;
+      if (mounted) setState(() => _totalWins = w);
     } catch (_) {}
+  }
 
-    await Future.delayed(const Duration(milliseconds: 300));
+  Future<void> _incrementWins() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = 'uno_wins_${widget.user.username ?? "anonymous"}';
+      final next = _totalWins + 1;
+      await prefs.setInt(key, next);
+      if (mounted) setState(() => _totalWins = next);
+    } catch (_) {}
+  }
+
+  Future<void> _initResources() async {
+    await UnoResourceManager.instance.ensureResources(
+      onProgress: (p) {
+        if (!mounted) return;
+        setState(() => _loadProgress = p);
+      },
+    );
     if (!mounted) return;
 
-    setState(() {
-      _loadProgress = 0.5;
-      _loadStatus = 'Preparing card tables...';
-    });
-
-    if (_playerAvatarUrl != null && _playerAvatarUrl!.isNotEmpty) {
-      try {
-        await precacheImage(CachedNetworkImageProvider(_playerAvatarUrl!), context);
-      } catch (_) {}
+    final feltPath = UnoResourceManager.instance.localPathFor('table_felt');
+    if (feltPath != null && File(feltPath).existsSync()) {
+      _localTableFeltFile = File(feltPath);
+    }
+    final backPath = UnoResourceManager.instance.localPathFor('card_back');
+    if (backPath != null && File(backPath).existsSync()) {
+      _localCardBackFile = File(backPath);
     }
 
+    await _sfx.preloadHotSounds();
     if (!mounted) return;
+
+    setState(() => _isLoadingResources = false);
+    unawaited(_sfx.syncBgm());
+    _sfx.playCardDealBurst();
+    _maybePlayTurnBell();
+
+    if (!_isMp && _engine.currentPlayer != 0) {
+      _scheduleSoloBotTurn();
+    }
+  }
+
+  void _syncPileVisualsFromState(List<UnoCard> cards) {
+    _pileVisuals.clear();
+    for (final c in cards) {
+      _pushPileVisual(c);
+    }
+  }
+
+  void _pushPileVisual(UnoCard card) {
+    _pileSeq++;
+    final h = (_pileSeq * 37 + card.id * 17) % 100;
+    final angle = ((h / 100.0) - 0.5) * 0.36;
+    final jx = ((((_pileSeq * 53 + card.id * 11) % 100) / 100.0) - 0.5) * 10.0;
+    final jy = ((((_pileSeq * 29 + card.id * 23) % 100) / 100.0) - 0.5) * 8.0;
+    _pileVisuals.add((
+      card: card,
+      angle: angle,
+      jitter: Offset(jx, jy),
+      seq: _pileSeq,
+    ));
+    if (_pileVisuals.length > 4) {
+      _pileVisuals.removeAt(0);
+    }
+  }
+
+  Future<void> _animateCardFlight(UnoCard card, int playedBy) async {
+    _pileSeq++;
+    final h = (_pileSeq * 37 + card.id * 17) % 100;
+    final angle = ((h / 100.0) - 0.5) * 0.36;
+    final jx = ((((_pileSeq * 53 + card.id * 11) % 100) / 100.0) - 0.5) * 10.0;
+    final jy = ((((_pileSeq * 29 + card.id * 23) % 100) / 100.0) - 0.5) * 8.0;
+
+    if (_reduceMotion) {
+      if (!mounted) return;
+      setState(() {
+        _pileVisuals.add((
+          card: card,
+          angle: angle,
+          jitter: Offset(jx, jy),
+          seq: _pileSeq,
+        ));
+        if (_pileVisuals.length > 4) _pileVisuals.removeAt(0);
+      });
+      return;
+    }
+
     setState(() {
-      _loadProgress = 0.8;
-      _loadStatus = 'Caching opponent kittens...';
+      _flyingCard = (
+        card: card,
+        playedBy: playedBy,
+        angle: angle,
+        jitter: Offset(jx, jy),
+      );
     });
 
     try {
-      await precacheImage(CachedNetworkImageProvider(_botAvatarUrl), context);
-    } catch (_) {}
-
-    if (!mounted) return;
-    setState(() {
-      _loadProgress = 1.0;
-      _loadStatus = 'Dealing cards...';
-    });
-
-    _initializeGame();
-
-    await Future.delayed(const Duration(milliseconds: 400));
-    if (!mounted) return;
-
-    setState(() {
-      _isLoading = false;
-    });
-  }
-
-  void _initializeGame() {
-    // Generate a fresh Uno deck
-    final List<UnoCard> fullDeck = [];
-    int idCounter = 0;
-
-    for (final color in [CardColor.red, CardColor.blue, CardColor.green, CardColor.yellow]) {
-      // One 0 card per color
-      fullDeck.add(UnoCard(color: color, type: CardType.number, value: 0, id: '${idCounter++}'));
-      
-      // Two 1-9 cards per color
-      for (int i = 1; i <= 9; i++) {
-        fullDeck.add(UnoCard(color: color, type: CardType.number, value: i, id: '${idCounter++}'));
-        fullDeck.add(UnoCard(color: color, type: CardType.number, value: i, id: '${idCounter++}'));
-      }
-
-      // Special cards (2 of each per color)
-      for (int i = 0; i < 2; i++) {
-        fullDeck.add(UnoCard(color: color, type: CardType.skip, id: '${idCounter++}'));
-        fullDeck.add(UnoCard(color: color, type: CardType.reverse, id: '${idCounter++}'));
-        fullDeck.add(UnoCard(color: color, type: CardType.drawTwo, id: '${idCounter++}'));
-      }
-    }
-
-    // Wild cards (4 of each)
-    for (int i = 0; i < 4; i++) {
-      fullDeck.add(UnoCard(color: CardColor.wild, type: CardType.wild, id: '${idCounter++}'));
-      fullDeck.add(UnoCard(color: CardColor.wild, type: CardType.wildDrawFour, id: '${idCounter++}'));
-    }
-
-    fullDeck.shuffle(math.Random());
-
-    _drawPile = fullDeck;
-    _playerHand = [];
-    _botHand = [];
-    _discardPile = [];
-    _gameLog = ['Game started. Match matching color or value!'];
-    _isPlayerTurn = true;
-    _gameEnded = false;
-    _winnerMessage = '';
-    _playerCalledUno = false;
-    _showUnoButton = false;
-    _isReversed = false;
-
-    // Deal 7 cards to each player
-    for (int i = 0; i < 7; i++) {
-      _playerHand.add(_drawPile.removeLast());
-      _botHand.add(_drawPile.removeLast());
-    }
-
-    // Flip the first card to start discard pile. Ensure it is not a Wild +4.
-    UnoCard startingCard = _drawPile.removeLast();
-    while (startingCard.type == CardType.wildDrawFour) {
-      _drawPile.insert(0, startingCard);
-      _drawPile.shuffle(math.Random());
-      startingCard = _drawPile.removeLast();
-    }
-
-    _discardPile.add(startingCard);
-    _activeColor = startingCard.color == CardColor.wild ? CardColor.red : startingCard.color;
-
-    // If starting card is a special action card, trigger it for player 1 immediately
-    if (startingCard.type == CardType.drawTwo) {
-      _drawCards(_playerHand, 2);
-      _isPlayerTurn = false;
-      _gameLog.add('Starting card +2 Paw! Player 1 draws 2 and skips turn.');
-      _triggerBotTurnWithDelay();
-    } else if (startingCard.type == CardType.skip) {
-      _isPlayerTurn = false;
-      _gameLog.add('Starting card Skip! Player 1 turn skipped.');
-      _triggerBotTurnWithDelay();
-    } else if (startingCard.type == CardType.reverse) {
-      _isReversed = true;
-      _gameLog.add('Starting card Reverse! Direction inverted.');
-    }
-  }
-
-  void _triggerBotTurnWithDelay() {
-    Timer(const Duration(milliseconds: 1400), () {
-      if (mounted && !_gameEnded) {
-        _makeBotMove();
-      }
-    });
-  }
-
-  // Draw card helper
-  void _drawCards(List<UnoCard> hand, int count) {
-    for (int i = 0; i < count; i++) {
-      if (_drawPile.isEmpty) {
-        // Recycle discard pile except the top card
-        if (_discardPile.length <= 1) return;
-        final top = _discardPile.removeLast();
-        _drawPile = List.from(_discardPile)..shuffle(math.Random());
-        _discardPile = [top];
-        _gameLog.add('Recycled discard pile to draw pile.');
-      }
-      hand.add(_drawPile.removeLast());
-    }
-  }
-
-  bool _isPlayable(UnoCard card) {
-    if (_discardPile.isEmpty) return true;
-    final topCard = _discardPile.last;
-
-    // Wild cards are always playable
-    if (card.color == CardColor.wild) return true;
-
-    // Color match
-    if (card.color == _activeColor) return true;
-
-    // Number value match
-    if (card.type == CardType.number && topCard.type == CardType.number && card.value == topCard.value) {
-      return true;
-    }
-
-    // Special card type match (e.g. Skip matches Skip)
-    if (card.type == topCard.type && card.type != CardType.number) {
-      return true;
-    }
-
-    return false;
-  }
-
-  void _drawCardFromPile() {
-    if (!_isPlayerTurn || _gameEnded) return;
-
-    HapticFeedback.lightImpact();
-    MessageSoundService.playIncoming();
-    setState(() {
-      _drawCards(_playerHand, 1);
-      final drawnCard = _playerHand.last;
-      _gameLog.add('You drew a card (${drawnCard.displayName}).');
-      
-      // Auto-play drawn card if playable to keep game fast paced
-      if (_isPlayable(drawnCard)) {
-        _gameLog.add('Drawn card is playable! Auto-playing...');
-        _playCard(drawnCard, isPlayer: true);
-      } else {
-        // End player turn
-        _isPlayerTurn = false;
-        _triggerBotTurnWithDelay();
-      }
-    });
-  }
-
-  void _playCard(UnoCard card, {required bool isPlayer}) {
-    if (_gameEnded) return;
-
-    final hand = isPlayer ? _playerHand : _botHand;
-    setState(() {
-      hand.removeWhere((c) => c.id == card.id);
-      _discardPile.add(card);
-      _activeColor = card.color == CardColor.wild ? _activeColor : card.color;
-      _gameLog.add('${isPlayer ? "You" : "Cat Bot"} played ${card.displayName}');
-    });
-
-    HapticFeedback.mediumImpact();
-    if (isPlayer) {
-      MessageSoundService.playOutgoing();
-    } else {
-      MessageSoundService.playIncoming();
-    }
-
-    // Check if player has 1 card left and didn't call UNO
-    if (isPlayer && _playerHand.length == 1 && !_playerCalledUno) {
-      // Auto penalty since they didn't tap UNO button in advance!
-      setState(() {
-        _drawCards(_playerHand, 2);
-        _gameLog.add('⚠️ Penalty! You forgot to call UNO! Draw 2 cards.');
-      });
-      HapticFeedback.heavyImpact();
-    }
-
-    // Check Win
-    if (hand.isEmpty) {
-      _handleWin(isPlayer);
+      await _cardFlightController.forward(from: 0.0);
+    } on TickerCanceled {
       return;
     }
-
-    // Trigger UNO button display for next turn if 2 cards left
-    if (isPlayer && _playerHand.length == 2) {
-      setState(() {
-        _showUnoButton = true;
-      });
-    } else if (isPlayer) {
-      setState(() {
-        _showUnoButton = false;
-        _playerCalledUno = false;
-      });
-    }
-
-    // Special card actions
-    bool skipNextTurn = false;
-    int drawCount = 0;
-
-    if (card.type == CardType.skip) {
-      skipNextTurn = true;
-    } else if (card.type == CardType.reverse) {
-      _isReversed = !_isReversed;
-      // In 1v1, Reverse acts like Skip
-      skipNextTurn = true;
-      _gameLog.add('Direction reversed! Opponent skips turn.');
-    } else if (card.type == CardType.drawTwo) {
-      drawCount = 2;
-      skipNextTurn = true;
-    } else if (card.type == CardType.wild) {
-      if (isPlayer) {
-        _showColorPicker((selectedColor) {
-          setState(() {
-            _activeColor = selectedColor;
-            _gameLog.add('You changed active color to ${_colorName(selectedColor)}');
-            _isPlayerTurn = false;
-            _triggerBotTurnWithDelay();
-          });
-        });
-        return; // Pause turn switching until color chosen
-      } else {
-        // AI selects color they have most of
-        final chosenColor = _getAiMostColor();
-        _activeColor = chosenColor;
-        _gameLog.add('Cat Bot changed active color to ${_colorName(chosenColor)}');
-      }
-    } else if (card.type == CardType.wildDrawFour) {
-      drawCount = 4;
-      skipNextTurn = true;
-      if (isPlayer) {
-        _showColorPicker((selectedColor) {
-          setState(() {
-            _activeColor = selectedColor;
-            _gameLog.add('You changed active color to ${_colorName(selectedColor)}');
-            _drawCards(_botHand, 4);
-            _gameLog.add('Cat Bot draws 4 cards and skips turn.');
-            // Skip means player retains turn
-            _isPlayerTurn = true;
-          });
-        });
-        return;
-      } else {
-        final chosenColor = _getAiMostColor();
-        _activeColor = chosenColor;
-        _gameLog.add('Cat Bot changed active color to ${_colorName(chosenColor)}');
-        _drawCards(_playerHand, 4);
-        _gameLog.add('You draw 4 cards and skip turn.');
-        // Skip bot turn means bot plays again
-        _triggerBotTurnWithDelay();
-        return;
-      }
-    }
-
-    if (drawCount > 0) {
-      final targetHand = isPlayer ? _botHand : _playerHand;
-      _drawCards(targetHand, drawCount);
-    }
+    if (!mounted) return;
 
     setState(() {
-      if (skipNextTurn) {
-        // Active turn remains the same player
-        _isPlayerTurn = isPlayer;
-      } else {
-        _isPlayerTurn = !isPlayer;
-      }
+      _flyingCard = null;
+      _pileVisuals.add((
+        card: card,
+        angle: angle,
+        jitter: Offset(jx, jy),
+        seq: _pileSeq,
+      ));
+      if (_pileVisuals.length > 4) _pileVisuals.removeAt(0);
     });
-
-    if (!_isPlayerTurn) {
-      _triggerBotTurnWithDelay();
-    }
   }
 
-  void _callUno() {
-    if (_playerHand.length != 2) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('You can only call UNO when you have 2 cards left!')),
+  // ---------- Socket.IO Live Multiplayer Sync ----------
+
+  void _bindMultiplayerSockets() {
+    final socket = FeedService.getSocket();
+    if (socket == null) return;
+    socket.on('uno:action_applied', _onRemoteActionApplied);
+    socket.on('uno:table_state', _onRemoteTableState);
+    socket.on('uno:emote_received', _onRemoteEmote);
+    socket.on('uno:error', _onRemoteError);
+  }
+
+  void _unbindMultiplayerSockets() {
+    final socket = FeedService.getSocket();
+    if (socket == null) return;
+    socket.off('uno:action_applied', _onRemoteActionApplied);
+    socket.off('uno:table_state', _onRemoteTableState);
+    socket.off('uno:emote_received', _onRemoteEmote);
+    socket.off('uno:error', _onRemoteError);
+  }
+
+  void _startTurnCountdownTicker() {
+    _countdownTicker?.cancel();
+    _countdownTicker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!mounted || !_isMp) return;
+      final deadline = _remoteState?.turnDeadlineMs;
+      final nextSec = deadline == null
+          ? 0
+          : ((deadline - DateTime.now().millisecondsSinceEpoch) / 1000)
+              .ceil()
+              .clamp(0, 30);
+      if (nextSec != _remainingTurnSecondsNotifier.value) {
+        _remainingTurnSecondsNotifier.value = nextSec;
+      }
+    });
+  }
+
+  void _onRemoteTableState(dynamic raw) {
+    if (!mounted || raw is! Map) return;
+    final data = Map<String, dynamic>.from(raw);
+    if (data['table'] is Map) {
+      final t = UnoTableSummary.fromJson(
+        Map<String, dynamic>.from(data['table'] as Map),
       );
-      return;
+      if (_mpTable != null && t.tableId != _mpTable!.tableId) return;
+      _mpTable = t;
+      _seats = buildUnoSeatProfilesFromRemote(t, widget.user.id);
+      if (t.status == 'waiting') {
+        Navigator.of(context).pop();
+        return;
+      }
+    }
+    if (data['state'] is Map) {
+      _remoteState = UnoRemoteState.fromJson(
+        Map<String, dynamic>.from(data['state'] as Map),
+      );
+      _syncPileVisualsFromState(_remoteState!.recentDiscards);
+    }
+    setState(() => _pendingServerAction = false);
+  }
+
+  void _onRemoteActionApplied(dynamic raw) {
+    if (!mounted || raw is! Map) return;
+    final data = Map<String, dynamic>.from(raw);
+    if (data['table'] is Map) {
+      final t = UnoTableSummary.fromJson(
+        Map<String, dynamic>.from(data['table'] as Map),
+      );
+      if (_mpTable != null && t.tableId != _mpTable!.tableId) return;
+      _mpTable = t;
+      _seats = buildUnoSeatProfilesFromRemote(t, widget.user.id);
     }
 
-    HapticFeedback.heavyImpact();
-    MessageSoundService.playOutgoing();
+    if (data['payouts'] is Map) {
+      final payouts = Map<String, dynamic>.from(data['payouts'] as Map);
+      final myReward = payouts[widget.user.id.toString()];
+      if (myReward is num) _coinsWonThisMatch = myReward.toInt();
+    }
+
+    UnoRemoteState? nextState;
+    if (data['state'] is Map) {
+      nextState = UnoRemoteState.fromJson(
+        Map<String, dynamic>.from(data['state'] as Map),
+      );
+    }
+
+    final act = data['actionResult'] is Map
+        ? Map<String, dynamic>.from(data['actionResult'] as Map)
+        : const <String, dynamic>{};
+
     setState(() {
-      _playerCalledUno = true;
-      _showUnoButton = false;
-      _gameLog.add('📣 You shouted "UNO!"');
+      if (nextState != null) _remoteState = nextState;
+      _pendingServerAction = false;
+    });
+
+    final actionType = act['action']?.toString() ?? '';
+    final seat = (act['seat'] as num?)?.toInt() ?? 0;
+
+    if (actionType == 'play' && act['card'] is Map) {
+      final playedCard = UnoCard.fromJson(
+        Map<String, dynamic>.from(act['card'] as Map),
+      );
+      unawaited(_animateCardFlight(playedCard, seat));
+      _feedbackForPlayedCard(
+        playedCard,
+        seat,
+        chosenColor: parseUnoColor(act['chosenColor']?.toString()),
+        pendingStack: _pendingDrawCount,
+      );
+    } else if (actionType == 'draw_penalty') {
+      final cnt = (act['drawnCount'] as num?)?.toInt() ?? 2;
+      _sfx.playCatchPenalty();
+      _triggerShake(0.45);
+      _showBanner('${_seatName(seat)} drew +$cnt cards!', const Color(0xFFEF4444));
+    } else if (actionType == 'draw_playable' || actionType == 'draw_pass') {
+      _sfx.playCardDraw();
+      if (seat != _mySeat) {
+        _showBanner('${_seatName(seat)} drew a card', const Color(0xFF94A3B8));
+      }
+    } else if (actionType == 'call_uno') {
+      _sfx.playUnoShout();
+      _triggerShake(0.42);
+      _showBanner('${_seatName(seat)} shouted UNO!!', const Color(0xFFFACC15));
+    } else if (actionType == 'catch_uno') {
+      final target = (act['targetSeat'] as num?)?.toInt() ?? 0;
+      _sfx.playCatchPenalty();
+      _triggerShake(0.55);
+      _showBanner(
+        'CAUGHT! ${_seatName(target)} forgot UNO (+2)!',
+        const Color(0xFFFF5E3A),
+      );
+    }
+
+    _maybePlayTurnBell();
+
+    if (_winnerSeat != null && !_winDialogShown) {
+      _winDialogShown = true;
+      _handleMatchFinished(_winnerSeat == _mySeat);
+    }
+  }
+
+  void _onRemoteEmote(dynamic raw) {
+    if (!mounted || raw is! Map) return;
+    final seat = (raw['seatIndex'] as num?)?.toInt();
+    final emote = raw['emote']?.toString();
+    if (seat == null || emote == null || emote.isEmpty) return;
+
+    _emoteTimers[seat]?.cancel();
+    setState(() => _activeEmotes[seat] = emote);
+    _emoteTimers[seat] = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) setState(() => _activeEmotes.remove(seat));
     });
   }
 
-  // --- BOT/AI PLAY LOGIC ---
+  void _onRemoteError(dynamic raw) {
+    if (!mounted) return;
+    setState(() => _pendingServerAction = false);
+    final msg = (raw is Map ? raw['message']?.toString() : null) ??
+        'Action rejected';
+    _showBanner(msg, const Color(0xFFEF4444));
+  }
 
-  void _makeBotMove() {
-    if (_gameEnded || _isPlayerTurn) return;
+  // ---------- Game Feel Feedback & Audio ----------
 
-    // Determine playable cards
-    final playableCards = _botHand.where((c) => _isPlayable(c)).toList();
+  void _feedbackForPlayedCard(
+    UnoCard card,
+    int bySeat, {
+    UnoColor? chosenColor,
+    int pendingStack = 0,
+  }) {
+    _sfx.playCardPlay();
+    final who = bySeat == _mySeat ? 'You' : _seatName(bySeat);
 
-    if (playableCards.isEmpty) {
-      // Draw card
-      setState(() {
-        _drawCards(_botHand, 1);
-        final drawnCard = _botHand.last;
-        _gameLog.add('Cat Bot drew a card.');
-        if (_isPlayable(drawnCard)) {
-          _gameLog.add('Cat Bot played drawn ${drawnCard.displayName} card.');
-          _playCard(drawnCard, isPlayer: false);
-        } else {
-          _isPlayerTurn = true;
-        }
+    if (card.type == UnoCardType.skip) {
+      _sfx.playSkip();
+      _triggerShake(0.28);
+      _showBanner('SKIP! Turn skipped!', unoLightColor(card.color));
+    } else if (card.type == UnoCardType.reverse) {
+      _sfx.playReverse();
+      _triggerShake(0.26);
+      _showBanner(
+        _maxPlayers == 2 ? 'REVERSE! $who plays again!' : 'DIRECTION REVERSED!',
+        unoLightColor(card.color),
+      );
+    } else if (card.type == UnoCardType.drawTwo) {
+      _sfx.playDrawStack();
+      _triggerShake(0.48);
+      _showBanner(
+        pendingStack > 2 ? 'STACKED +$pendingStack!' : '+2 DRAW!',
+        const Color(0xFFFF7043),
+      );
+    } else if (card.type == UnoCardType.wildDrawFour) {
+      _sfx.playDrawStack();
+      _sfx.playWildChoose();
+      _triggerShake(0.65);
+      final colName = unoColorLabel(chosenColor ?? _activeColor).toUpperCase();
+      _showBanner(
+        'WILD +$pendingStack • $colName!',
+        unoLightColor(chosenColor ?? _activeColor),
+      );
+    } else if (card.type == UnoCardType.wild) {
+      _sfx.playWildChoose();
+      final colName = unoColorLabel(chosenColor ?? _activeColor).toUpperCase();
+      _showBanner('WILD COLOR: $colName!', unoLightColor(chosenColor ?? _activeColor));
+    }
+  }
+
+  void _maybePlayTurnBell() {
+    if (!mounted || _winnerSeat != null) return;
+    if (_currentPlayer == _mySeat && _lastTurnNotified != _turnNumber) {
+      _lastTurnNotified = _turnNumber;
+      _sfx.playTurnBell();
+    }
+  }
+
+  void _showBanner(String text, Color color) {
+    _bannerTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _bannerText = text;
+      _bannerColor = color;
+    });
+    _bannerTimer = Timer(const Duration(milliseconds: 1850), () {
+      if (mounted) setState(() => _bannerText = null);
+    });
+  }
+
+  void _triggerShake(double trauma) {
+    if (_reduceMotion) return;
+    _shakeTrauma = trauma.clamp(0.0, 1.0);
+    _shakeController.forward(from: 0.0);
+  }
+
+  // ---------- Human Player Actions ----------
+
+  Future<void> _onTapHandCard(UnoCard card) async {
+    if (!_isMyTurn || !_playableCardIds.contains(card.id)) return;
+    _sfx.playCardSelect();
+
+    UnoColor? chosenColor;
+    if (card.isWild) {
+      chosenColor = await _showWildColorPicker();
+      if (chosenColor == null || !mounted) return;
+    }
+
+    if (_isMp) {
+      setState(() => _pendingServerAction = true);
+      FeedService.getSocket()?.emit('uno:play_card', {
+        'tableId': _mpTable!.tableId,
+        'cardId': card.id,
+        if (chosenColor != null) 'chosenColor': chosenColor.name,
       });
       return;
     }
 
-    // Play strategy:
-    // 1. Play +4 or +2 first if player has few cards to disrupt them
-    // 2. Play skips/reverses
-    // 3. Play matching numbers
-    // 4. Play wild
-    UnoCard selectedCard = playableCards.first;
+    // Solo AI play
+    final res = _engine.playCard(0, card.id, chosenColor: chosenColor);
+    if (!res.ok) return;
+    unawaited(_animateCardFlight(card, 0));
+    _feedbackForPlayedCard(
+      card,
+      0,
+      chosenColor: chosenColor,
+      pendingStack: _engine.pendingDrawCount,
+    );
+    setState(() {});
 
-    final hasPlusFour = playableCards.where((c) => c.type == CardType.wildDrawFour).toList();
-    final hasPlusTwo = playableCards.where((c) => c.type == CardType.drawTwo).toList();
-    final hasSkips = playableCards.where((c) => c.type == CardType.skip || c.type == CardType.reverse).toList();
-
-    if (_playerHand.length <= 3 && hasPlusFour.isNotEmpty) {
-      selectedCard = hasPlusFour.first;
-    } else if (_playerHand.length <= 3 && hasPlusTwo.isNotEmpty) {
-      selectedCard = hasPlusTwo.first;
-    } else if (hasSkips.isNotEmpty) {
-      selectedCard = hasSkips.first;
-    } else {
-      // Play numbers or regular wild
-      final numbers = playableCards.where((c) => c.type == CardType.number).toList();
-      if (numbers.isNotEmpty) {
-        selectedCard = numbers.first;
-      }
+    if (res.winnerSeat != null) {
+      _winDialogShown = true;
+      _handleMatchFinished(res.winnerSeat == 0);
+      return;
     }
 
-    // Bot call UNO check
-    if (_botHand.length == 2) {
-      // Bot always calls UNO correctly
-      setState(() {
-        _gameLog.add('🤖 Cat Bot calls "UNO!"');
+    _maybeScheduleSoloBotCatch();
+    _maybePlayTurnBell();
+    if (_engine.currentPlayer != 0) {
+      _scheduleSoloBotTurn();
+    }
+  }
+
+  void _onTapDrawPile() {
+    if (!_isMyTurn || _canPassAfterDraw) return;
+
+    if (_isMp) {
+      setState(() => _pendingServerAction = true);
+      FeedService.getSocket()?.emit('uno:draw_card', {
+        'tableId': _mpTable!.tableId,
+      });
+      return;
+    }
+
+    final res = _engine.drawFromDeck(0);
+    if (!res.ok) return;
+
+    if (res.action == 'draw_penalty') {
+      _sfx.playCatchPenalty();
+      _triggerShake(0.45);
+      _showBanner('You drew +${res.drawnCount} penalty cards!', const Color(0xFFEF4444));
+    } else if (res.action == 'draw_playable') {
+      _sfx.playCardDraw();
+      _showBanner('Playable card drawn! Tap it or Keep & Pass.', const Color(0xFF34D399));
+    } else {
+      _sfx.playCardDraw();
+    }
+    setState(() {});
+
+    if (_engine.currentPlayer != 0) {
+      _scheduleSoloBotTurn();
+    }
+  }
+
+  void _onTapPassTurn() {
+    if (!_isMyTurn || !_canPassAfterDraw) return;
+    _sfx.playCardSelect();
+
+    if (_isMp) {
+      setState(() => _pendingServerAction = true);
+      FeedService.getSocket()?.emit('uno:pass_turn', {
+        'tableId': _mpTable!.tableId,
+      });
+      return;
+    }
+
+    final res = _engine.passTurn(0);
+    if (!res.ok) return;
+    setState(() {});
+    if (_engine.currentPlayer != 0) {
+      _scheduleSoloBotTurn();
+    }
+  }
+
+  void _onTapCallUno() {
+    if (_winnerSeat != null) return;
+    if (_myHand.length > 2 || _myHand.isEmpty || _hasCalledUno(_mySeat)) return;
+
+    if (_isMp) {
+      FeedService.getSocket()?.emit('uno:call_uno', {
+        'tableId': _mpTable!.tableId,
+      });
+      return;
+    }
+
+    final res = _engine.callUno(0);
+    if (res.ok) {
+      _soloBotCatchTimer?.cancel();
+      _sfx.playUnoShout();
+      _triggerShake(0.40);
+      _showBanner('You shouted UNO!!', const Color(0xFFFACC15));
+      setState(() {});
+    }
+  }
+
+  void _onTapCatchUno() {
+    if (_winnerSeat != null ||
+        _unoVulnerableSeat == null ||
+        _unoVulnerableSeat == _mySeat) {
+      return;
+    }
+
+    if (_isMp) {
+      FeedService.getSocket()?.emit('uno:catch_uno', {
+        'tableId': _mpTable!.tableId,
+      });
+      return;
+    }
+
+    final res = _engine.catchUno(0);
+    if (res.ok) {
+      _sfx.playCatchPenalty();
+      _triggerShake(0.55);
+      _showBanner(
+        'CAUGHT! ${_seatName(res.targetSeat ?? 1)} forgot UNO (+2)!',
+        const Color(0xFFFF5E3A),
+      );
+      setState(() {});
+    }
+  }
+
+  void _sendEmote(String emote) {
+    setState(() => _showEmotePicker = false);
+    if (_isMp && _mpTable != null) {
+      FeedService.getSocket()?.emit('uno:emote', {
+        'tableId': _mpTable!.tableId,
+        'emote': emote,
+      });
+    } else {
+      _emoteTimers[0]?.cancel();
+      setState(() => _activeEmotes[0] = emote);
+      _emoteTimers[0] = Timer(const Duration(milliseconds: 2000), () {
+        if (mounted) setState(() => _activeEmotes.remove(0));
       });
     }
-
-    _playCard(selectedCard, isPlayer: false);
   }
 
-  CardColor _getAiMostColor() {
-    final counts = {
-      CardColor.red: 0,
-      CardColor.blue: 0,
-      CardColor.green: 0,
-      CardColor.yellow: 0,
-    };
-    for (final c in _botHand) {
-      if (c.color != CardColor.wild) {
-        counts[c.color] = (counts[c.color] ?? 0) + 1;
-      }
-    }
-    CardColor maxCol = CardColor.red;
-    int maxVal = -1;
-    counts.forEach((col, val) {
-      if (val > maxVal) {
-        maxVal = val;
-        maxCol = col;
+  // ---------- Solo AI Scheduling ----------
+
+  void _maybeScheduleSoloBotCatch() {
+    _soloBotCatchTimer?.cancel();
+    if (_isMp || _engine.winnerSeat != null) return;
+    if (_engine.unoVulnerableSeat != 0) return;
+
+    // Give human 1.6s grace window to tap UNO before bot catches them
+    _soloBotCatchTimer = Timer(const Duration(milliseconds: 1650), () {
+      if (!mounted || _isMp || _engine.winnerSeat != null) return;
+      if (_engine.unoVulnerableSeat != 0) return;
+      if (math.Random().nextDouble() > 0.72) return;
+      final res = _engine.catchUno(1);
+      if (res.ok) {
+        _sfx.playCatchPenalty();
+        _triggerShake(0.55);
+        _showBanner('CAUGHT! You forgot UNO (+2)!', const Color(0xFFFF5E3A));
+        setState(() {});
       }
     });
-    return maxCol;
   }
 
-  String _colorName(CardColor color) {
-    switch (color) {
-      case CardColor.red:
-        return 'Red 🔴';
-      case CardColor.blue:
-        return 'Blue 🔵';
-      case CardColor.green:
-        return 'Green 🟢';
-      case CardColor.yellow:
-        return 'Yellow 🟡';
-      default:
-        return 'Wild 🌈';
+  void _scheduleSoloBotTurn() {
+    _botTimer?.cancel();
+    if (_isMp || _engine.winnerSeat != null || _engine.currentPlayer == 0) return;
+
+    _botTimer = Timer(const Duration(milliseconds: 980), () {
+      if (!mounted || _isMp || _engine.winnerSeat != null) return;
+      final seat = _engine.currentPlayer;
+      if (seat == 0) return;
+
+      final plan = _engine.chooseAiAction(seat, smart: _smartAi);
+      if (plan == null) return;
+
+      if (plan.action == 'play' && plan.cardId != null) {
+        if (plan.shouldCallUno) {
+          final u = _engine.callUno(seat);
+          if (u.ok) {
+            _sfx.playUnoShout();
+            _showBanner('${_seatName(seat)} shouted UNO!!', const Color(0xFFFACC15));
+          }
+        }
+        final res = _engine.playCard(
+          seat,
+          plan.cardId!,
+          chosenColor: plan.chosenColor,
+        );
+        if (res.ok && res.card != null) {
+          unawaited(_animateCardFlight(res.card!, seat));
+          _feedbackForPlayedCard(
+            res.card!,
+            seat,
+            chosenColor: res.chosenColor,
+            pendingStack: _engine.pendingDrawCount,
+          );
+        }
+        setState(() {});
+        if (res.winnerSeat != null) {
+          _winDialogShown = true;
+          _handleMatchFinished(res.winnerSeat == 0);
+          return;
+        }
+      } else if (plan.action == 'draw') {
+        final res = _engine.drawFromDeck(seat);
+        if (res.ok) {
+          if (res.action == 'draw_penalty') {
+            _sfx.playCatchPenalty();
+            _triggerShake(0.42);
+            _showBanner(
+              '${_seatName(seat)} drew +${res.drawnCount} cards!',
+              const Color(0xFFEF4444),
+            );
+          } else {
+            _sfx.playCardDraw();
+          }
+        }
+        setState(() {});
+      } else if (plan.action == 'pass') {
+        _engine.passTurn(seat);
+        setState(() {});
+      }
+
+      _maybePlayTurnBell();
+      if (_engine.winnerSeat == null && _engine.currentPlayer != 0) {
+        _scheduleSoloBotTurn();
+      }
+    });
+  }
+
+  void _startNewSoloGame() {
+    _botTimer?.cancel();
+    _soloBotCatchTimer?.cancel();
+    _bannerTimer?.cancel();
+    setState(() {
+      _winDialogShown = false;
+      _coinsWonThisMatch = 0;
+      _engine = UnoEngine(
+        maxPlayers: widget.soloMaxPlayers,
+        seed: DateTime.now().microsecondsSinceEpoch,
+      );
+      _lastTurnNotified = -1;
+      _flyingCard = null;
+      _syncPileVisualsFromState(
+        _engine.topDiscard != null ? [_engine.topDiscard!] : const [],
+      );
+      _bannerText = 'New UNO Match! Your Turn';
+      _bannerColor = const Color(0xFF38BDF8);
+    });
+    _sfx.playCardDealBurst();
+    _maybePlayTurnBell();
+    _bannerTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _bannerText = null);
+    });
+  }
+
+  void _handleMatchFinished(bool didIWin) {
+    if (didIWin) {
+      _sfx.playVictory();
+      _triggerShake(0.65);
+      _incrementWins();
+    } else {
+      _sfx.playDefeat();
     }
+
+    Future.delayed(const Duration(milliseconds: 550), () {
+      if (!mounted) return;
+      _showMatchResultDialog(didIWin);
+    });
   }
 
-  void _showColorPicker(Function(CardColor) onSelected) {
-    showDialog<void>(
+  Future<UnoColor?> _showWildColorPicker() {
+    const items = [
+      (UnoColor.red, 'RED', Icons.local_fire_department_rounded),
+      (UnoColor.blue, 'BLUE', Icons.water_drop_rounded),
+      (UnoColor.green, 'GREEN', Icons.eco_rounded),
+      (UnoColor.yellow, 'YELLOW', Icons.wb_sunny_rounded),
+    ];
+
+    return showDialog<UnoColor>(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1D1B26),
-          shape: RoundedRectangleBorder(
+      barrierDismissible: true,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 34),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF281340), Color(0xFF130B22)],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
             borderRadius: BorderRadius.circular(24),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.1), width: 1.5),
+            border: Border.all(
+              color: const Color(0xFFF5B237).withValues(alpha: 0.72),
+              width: 1.8,
+            ),
           ),
-          title: const Text(
-            'Select Active Color',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: FontWeight.w900, color: Colors.white),
-          ),
-          content: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              _colorPickerButton(CardColor.red, const Color(0xFFFF5E3A), ctx, onSelected),
-              _colorPickerButton(CardColor.blue, const Color(0xFF00D1FF), ctx, onSelected),
-              _colorPickerButton(CardColor.green, const Color(0xFF2ECC71), ctx, onSelected),
-              _colorPickerButton(CardColor.yellow, const Color(0xFFF1C40F), ctx, onSelected),
+              const Text(
+                'CHOOSE WILD COLOR',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 16,
+                  letterSpacing: 0.8,
+                ),
+              ),
+              const SizedBox(height: 16),
+              GridView.count(
+                shrinkWrap: true,
+                crossAxisCount: 2,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 1.35,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  for (final it in items)
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.mediumImpact();
+                        Navigator.of(ctx).pop(it.$1);
+                      },
+                      child: Container(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [unoLightColor(it.$1), unoPrimaryColor(it.$1)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: Colors.white, width: 2.0),
+                          boxShadow: [
+                            BoxShadow(
+                              color: unoPrimaryColor(it.$1).withValues(alpha: 0.48),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(it.$3, color: Colors.white, size: 28),
+                            const SizedBox(height: 4),
+                            Text(
+                              it.$2,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 13.5,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
-        );
-      },
-    );
-  }
-
-  Widget _colorPickerButton(CardColor color, Color displayCol, BuildContext dialogCtx, Function(CardColor) onSelected) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.of(dialogCtx).pop();
-        onSelected(color);
-      },
-      child: Container(
-        width: 50,
-        height: 50,
-        decoration: BoxDecoration(
-          color: displayCol,
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(color: displayCol.withValues(alpha: 0.4), blurRadius: 10, spreadRadius: 1),
-          ],
         ),
       ),
     );
   }
 
-  Future<void> _handleWin(bool isPlayerWon) async {
-    setState(() {
-      _gameEnded = true;
-      if (isPlayerWon) {
-        _winnerMessage = 'Victory! You emptied your deck!';
-        _unoWins++;
-        if (_unoWins > _unoMaxStreak) {
-          _unoMaxStreak = _unoWins;
-        }
-      } else {
-        _winnerMessage = 'Defeat! Cat Bot cleared their deck first.';
-        _unoWins = 0;
-      }
-    });
+  void _showMatchResultDialog(bool didIWin) {
+    final winnerName = _winnerSeat != null ? _seatName(_winnerSeat!) : 'Winner';
+    final winnerProfile =
+        _winnerSeat != null && _winnerSeat! < _seats.length
+            ? _seats[_winnerSeat!]
+            : null;
 
-    HapticFeedback.heavyImpact();
-
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final username = widget.user.username ?? "anonymous";
-      await prefs.setInt('uno_wins_$username', _unoWins);
-      await prefs.setInt('uno_max_streak_$username', _unoMaxStreak);
-    } catch (_) {}
-
-    _showWinDialog(isPlayerWon);
-  }
-
-  void _showWinDialog(bool isPlayerWon) {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: const Color(0xFF1D1B26),
-          shape: RoundedRectangleBorder(
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 26),
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: didIWin
+                  ? const [Color(0xFF3D1E6D), Color(0xFF180C2E)]
+                  : const [Color(0xFF2B192E), Color(0xFF140D1B)],
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+            ),
             borderRadius: BorderRadius.circular(24),
-            side: BorderSide(
-              color: isPlayerWon ? const Color(0xFF2ECC71) : const Color(0xFFFF5E3A),
-              width: 2,
+            border: Border.all(
+              color: didIWin
+                  ? const Color(0xFFFACC15)
+                  : const Color(0xFFEF4444).withValues(alpha: 0.7),
+              width: 2.0,
             ),
           ),
-          title: Text(
-            isPlayerWon ? '🎉 Game Won! 🎉' : '😿 Game Over 😿',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 22, color: Colors.white),
-          ),
-          content: Column(
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                _winnerMessage,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 16, color: Color(0xFFD1D5DB)),
+              Icon(
+                didIWin ? Icons.emoji_events_rounded : Icons.style_rounded,
+                color: didIWin
+                    ? const Color(0xFFFACC15)
+                    : const Color(0xFFF87171),
+                size: 52,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
+              Text(
+                didIWin ? 'UNO VICTORY!' : 'MATCH OVER',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                didIWin
+                    ? 'You cleared your hand first!'
+                    : '$winnerName emptied their hand first.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFFD1D5DB),
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (winnerProfile != null && winnerProfile.avatarUrl.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                CircleAvatar(
+                  radius: 26,
+                  backgroundImage:
+                      CachedNetworkImageProvider(winnerProfile.avatarUrl),
+                ),
+              ],
+              const SizedBox(height: 14),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.black.withValues(alpha: 0.30),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     Column(
                       children: [
-                        const Text('Total Wins', style: TextStyle(color: Colors.grey, fontSize: 11)),
-                        Text('$_unoWins', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                        const Text(
+                          'Hand Score',
+                          style: TextStyle(color: Colors.white60, fontSize: 11),
+                        ),
+                        Text(
+                          '+$_winnerPoints pts',
+                          style: const TextStyle(
+                            color: Color(0xFFFDE68A),
+                            fontWeight: FontWeight.w900,
+                            fontSize: 16,
+                          ),
+                        ),
                       ],
                     ),
-                    Column(
-                      children: [
-                        const Text('Best Streak', style: TextStyle(color: Colors.grey, fontSize: 11)),
-                        Text('$_unoMaxStreak', style: const TextStyle(color: Color(0xFF2ECC71), fontWeight: FontWeight.bold, fontSize: 18)),
-                      ],
-                    ),
+                    if (_coinsWonThisMatch > 0)
+                      Column(
+                        children: [
+                          const Text(
+                            'Coins Won',
+                            style:
+                                TextStyle(color: Colors.white60, fontSize: 11),
+                          ),
+                          Text(
+                            '🪙 +$_coinsWonThisMatch',
+                            style: const TextStyle(
+                              color: Color(0xFF4ADE80),
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Column(
+                        children: [
+                          const Text(
+                            'Total Wins',
+                            style:
+                                TextStyle(color: Colors.white60, fontSize: 11),
+                          ),
+                          Text(
+                            '$_totalWins',
+                            style: const TextStyle(
+                              color: Color(0xFF4ADE80),
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        Navigator.of(context).pop();
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white70,
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.25),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: const Text(
+                        'Lobby',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        if (_isMp && _mpTable != null) {
+                          FeedService.getSocket()?.emit('uno:rematch', {
+                            'tableId': _mpTable!.tableId,
+                          });
+                        } else {
+                          _startNewSoloGame();
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFF5B237),
+                        foregroundColor: const Color(0xFF2D1B02),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      child: Text(
+                        _isMp ? 'Rematch' : 'Play Again',
+                        style: const TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          actionsAlignment: MainAxisAlignment.center,
-          actions: [
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _resetGame();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isPlayerWon ? const Color(0xFF2ECC71) : const Color(0xFFFF8A00),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              ),
-              child: const Text('Play Again', style: TextStyle(fontWeight: FontWeight.w800)),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                Navigator.of(context).pop();
-              },
-              child: const Text('Exit to Arcade', style: TextStyle(color: Color(0xFF9CA3AF), fontWeight: FontWeight.bold)),
-            ),
-          ],
-        );
-      },
+        ),
+      ),
     );
   }
 
-  void _resetGame() {
-    setState(() {
-      _initializeGame();
-    });
+  Future<void> _confirmExit() async {
+    if (!_isMp || _winnerSeat != null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1C0F30),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text(
+          'Leave Live UNO Match?',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900),
+        ),
+        content: const Text(
+          'A bot will take over your seat so the table can finish smoothly.',
+          style: TextStyle(color: Colors.white70, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Stay', style: TextStyle(color: Colors.white70)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Leave'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  void _showRulesAndSettingsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF180E2B),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Kats UNO Rules & Settings',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 17.5,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const _UnoRuleRow('Match', 'Play a card matching color, number, or symbol.'),
+              const _UnoRuleRow('+2 / +4', 'Stack +2 on +2 and +4 on +4 to build huge draw penalties!'),
+              const _UnoRuleRow('Reverse', 'Flips turn direction (acts like Skip in 1v1 duels).'),
+              const _UnoRuleRow('UNO!', 'Tap UNO! at 1-2 cards or opponents can hit CATCH! (+2).'),
+              const Divider(color: Colors.white12, height: 22),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeThumbColor: const Color(0xFFF5B237),
+                title: const Text('Sound Effects',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                value: !_sfxMuted,
+                onChanged: (v) {
+                  setState(() {
+                    _sfxMuted = !v;
+                    _sfx.muted = _sfxMuted;
+                  });
+                  _sfx.syncBgm();
+                  setSheetState(() {});
+                },
+              ),
+              if (widget.voiceRoomTitle == null)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  activeThumbColor: const Color(0xFFF5B237),
+                  title: const Text('Table Lounge Music',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                  value: _bgmEnabled,
+                  onChanged: (v) {
+                    setState(() {
+                      _bgmEnabled = v;
+                      _sfx.bgmEnabled = v;
+                    });
+                    _sfx.syncBgm();
+                    setSheetState(() {});
+                  },
+                ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeThumbColor: const Color(0xFFF5B237),
+                title: const Text('Reduce Motion & Shake',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                value: _reduceMotion,
+                onChanged: (v) {
+                  setState(() => _reduceMotion = v);
+                  setSheetState(() {});
+                },
+              ),
+              if (!_isMp) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _startNewSoloGame();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFF5B237),
+                      foregroundColor: const Color(0xFF2D1B02),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text(
+                      'Restart Solo Match',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
+  void dispose() {
+    if (_isMp) {
+      _unbindMultiplayerSockets();
+      if (_mpTable != null && _winnerSeat == null) {
+        FeedService.getSocket()?.emit('uno:leave_table', {
+          'tableId': _mpTable!.tableId,
+        });
+      }
+    }
+    _countdownTicker?.cancel();
+    _remainingTurnSecondsNotifier.dispose();
+    for (final t in _emoteTimers.values) {
+      t.cancel();
+    }
+    _botTimer?.cancel();
+    _soloBotCatchTimer?.cancel();
+    _bannerTimer?.cancel();
+    _cardFlightController.dispose();
+    _shakeController.dispose();
+    _pulseController.dispose();
+    _sfx.dispose();
+    super.dispose();
+  }
+
+  // ---------- Main Build ----------
+
+  @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return Scaffold(
-        backgroundColor: const Color(0xFF0F0E17),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+    if (_isLoadingResources) {
+      return _buildResourceLoadingScreen();
+    }
+
+    final sortedHand = List<UnoCard>.from(_myHand)
+      ..sort((a, b) {
+        final colDiff = a.color.index.compareTo(b.color.index);
+        if (colDiff != 0) return colDiff;
+        final typeDiff = a.type.index.compareTo(b.type.index);
+        if (typeDiff != 0) return typeDiff;
+        return (a.value ?? 0).compareTo(b.value ?? 0);
+      });
+
+    final showUnoBtn = _winnerSeat == null &&
+        _myHand.isNotEmpty &&
+        _myHand.length <= 2 &&
+        !_hasCalledUno(_mySeat);
+
+    final showCatchBtn = _winnerSeat == null &&
+        _unoVulnerableSeat != null &&
+        _unoVulnerableSeat != _mySeat;
+
+    return PopScope(
+      canPop: !_isMp || _winnerSeat != null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmExit();
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0A1428),
+        body: AnimatedBuilder(
+          animation: _shakeController,
+          builder: (context, child) {
+            final decay = 1.0 - _shakeController.value;
+            final mag = _shakeTrauma * decay * decay * 9.0;
+            final dx = _shakeController.isAnimating
+                ? math.sin(_shakeController.value * math.pi * 7) * mag
+                : 0.0;
+            final dy = _shakeController.isAnimating
+                ? math.cos(_shakeController.value * math.pi * 5) * mag * 0.7
+                : 0.0;
+            return Transform.translate(offset: Offset(dx, dy), child: child);
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // 1. HD R2 Velvet UNO Table Backdrop
+              _buildTableBackdrop(),
+
+              // 2. Main Interactive Table Column
+              SafeArea(
+                child: Column(
+                  children: [
+                    _buildTopBar(),
+                    const SizedBox(height: 4),
+                    _buildOpponentsHeader(),
+                    Expanded(child: _buildCenterArena()),
+                    _buildActionStrip(
+                      showUnoBtn: showUnoBtn,
+                      showCatchBtn: showCatchBtn,
+                    ),
+                    _buildPlayerHandArea(sortedHand),
+                  ],
+                ),
+              ),
+
+              // 3. Quick Emote Picker Overlay
+              if (_showEmotePicker)
+                Positioned(
+                  right: 14,
+                  bottom: 175,
+                  child: _buildEmoteBarOverlay(),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTableBackdrop() {
+    final glowColor = unoPrimaryColor(_activeColor);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (_localTableFeltFile != null && _localTableFeltFile!.existsSync())
+          Image.file(_localTableFeltFile!, fit: BoxFit.cover)
+        else
+          CachedNetworkImage(
+            imageUrl: UnoAssets.tableFeltUrl,
+            fit: BoxFit.cover,
+            placeholder: (_, __) => _fallbackFeltBg(),
+            errorWidget: (_, __, ___) => _fallbackFeltBg(),
+          ),
+        // Soft ambient color tint echoing the active UNO color
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 380),
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0, -0.05),
+              radius: 0.85,
+              colors: [
+                glowColor.withValues(alpha: 0.22),
+                Colors.black.withValues(alpha: 0.12),
+                Colors.black.withValues(alpha: 0.45),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _fallbackFeltBg() {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(0, -0.1),
+          radius: 1.1,
+          colors: [Color(0xFF1A3A63), Color(0xFF0E213D), Color(0xFF071122)],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar() {
+    final modeTag = _isMp
+        ? '${_mpTable?.isOneVsOne == true ? "1v1" : "4P"} • ${_mpTable!.stake > 0 ? "🪙 ${_mpTable!.stake}" : "Free"}'
+        : 'Solo ${_maxPlayers == 4 ? "4P" : "1v1"} AI';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: _confirmExit,
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.36),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+              ),
+              child: const Icon(Icons.chevron_left_rounded,
+                  color: Colors.white, size: 24),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.40),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: const Color(0xFFF5B237).withValues(alpha: 0.42),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.style_rounded, size: 72, color: Color(0xFFFF5E3A)),
-                const SizedBox(height: 24),
                 const Text(
-                  'Kats Uno Duel',
+                  'UNO',
                   style: TextStyle(
-                    fontSize: 24,
+                    color: Color(0xFFFDE047),
                     fontWeight: FontWeight.w900,
-                    color: Colors.white,
-                    letterSpacing: 0.5,
+                    fontStyle: FontStyle.italic,
+                    fontSize: 12.5,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(width: 6),
                 Text(
-                  _loadStatus,
-                  style: const TextStyle(fontSize: 14, color: Color(0xFF9CA3AF)),
-                ),
-                const SizedBox(height: 24),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: _loadProgress,
-                    minHeight: 8,
-                    backgroundColor: Colors.white.withValues(alpha: 0.1),
-                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFFF5E3A)),
+                  modeTag,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11.5,
                   ),
                 ),
               ],
             ),
           ),
+          const Spacer(),
+          _topIconBtn(
+            icon: _sfxMuted
+                ? Icons.volume_off_rounded
+                : Icons.volume_up_rounded,
+            onTap: () {
+              setState(() {
+                _sfxMuted = !_sfxMuted;
+                _sfx.muted = _sfxMuted;
+              });
+              _sfx.syncBgm();
+            },
+          ),
+          const SizedBox(width: 6),
+          _topIconBtn(
+            icon: Icons.emoji_emotions_outlined,
+            onTap: () => setState(() => _showEmotePicker = !_showEmotePicker),
+          ),
+          const SizedBox(width: 6),
+          _topIconBtn(
+            icon: Icons.tune_rounded,
+            onTap: _showRulesAndSettingsSheet,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _topIconBtn({required IconData icon, required VoidCallback onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.36),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
         ),
+        child: Icon(icon, color: Colors.white, size: 18),
+      ),
+    );
+  }
+
+  Widget _buildOpponentsHeader() {
+    if (_maxPlayers == 2) {
+      final rivalSeat = (_mySeat + 1) % 2;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        child: _buildOpponentPod(rivalSeat, large: true),
       );
     }
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0F0E17),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1F1D2C),
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: const Text(
-          'Kats Uno Duel',
-          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: Colors.white),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-            onPressed: _resetGame,
-            tooltip: 'Reset match',
-          ),
-        ],
-      ),
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF1F1D2C), Color(0xFF0F0E17)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: Column(
-          children: [
-            // 1. OPPONENT SECTION (Kitten Bot Hand)
-            _buildOpponentArea(),
-            
-            const Divider(color: Colors.white10, height: 1),
+    final leftSeat = (_mySeat + 1) % 4;
+    final topSeat = (_mySeat + 2) % 4;
+    final rightSeat = (_mySeat + 3) % 4;
 
-            // 2. DISCARD & DRAW PILE (Center Play Zone)
-            Expanded(child: _buildPlayZone()),
-
-            const Divider(color: Colors.white10, height: 1),
-
-            // 3. PLAYER ACTION BAR (UNO Shout Button / Hints)
-            if (_showUnoButton) _buildUnoShoutBar(),
-
-            // 4. PLAYER HAND (Bottom Carousel)
-            _buildPlayerArea(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOpponentArea() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Bot profile indicator
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundImage: CachedNetworkImageProvider(_botAvatarUrl),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Cat Bot AI 🤖', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                  Text(
-                    _isPlayerTurn ? 'Waiting for you...' : 'Thinking...',
-                    style: TextStyle(
-                      color: _isPlayerTurn ? const Color(0xFF9CA3AF) : const Color(0xFF00D1FF),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          // Bot cards overlapping deck UI
-          Row(
-            children: [
-              const Icon(Icons.style_outlined, color: Colors.grey, size: 16),
-              const SizedBox(width: 4),
-              Text(
-                '${_botHand.length} cards',
-                style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(width: 8),
-              // Overlapping cards visualization
-              SizedBox(
-                height: 38,
-                width: math.min(100.0, _botHand.length * 10.0 + 20),
-                child: Stack(
-                  children: List.generate(_botHand.length, (idx) {
-                    return Positioned(
-                      left: idx * 10.0,
-                      child: Container(
-                        width: 25,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF2C2A3A),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: Colors.white24, width: 0.8),
-                        ),
-                        child: const Center(
-                          child: Text('🐾', style: TextStyle(fontSize: 10)),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-              ),
-            ],
-          ),
+          Expanded(child: _buildOpponentPod(leftSeat, large: false)),
+          const SizedBox(width: 6),
+          Expanded(child: _buildOpponentPod(topSeat, large: false)),
+          const SizedBox(width: 6),
+          Expanded(child: _buildOpponentPod(rightSeat, large: false)),
         ],
       ),
     );
   }
 
-  Widget _buildPlayZone() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          // Direction indicator & active color display
-          _buildStatusBar(),
-          
-          // Cards: Discard Pile (face up) vs Draw Pile (face down)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // DRAW PILE (Press to draw card)
-              GestureDetector(
-                onTap: _drawCardFromPile,
-                child: Container(
-                  width: 90,
-                  height: 140,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E1E2C),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: _isPlayerTurn ? const Color(0xFFFF5E3A).withValues(alpha: 0.5) : Colors.white12,
-                      width: 2,
+  Widget _buildOpponentPod(int seatIdx, {required bool large}) {
+    final profile = seatIdx < _seats.length
+        ? _seats[seatIdx]
+        : UnoSeatProfile(
+            seatIndex: seatIdx,
+            name: 'Rival',
+            avatarUrl: '',
+            accentColor: kUnoSeatAccents[seatIdx % kUnoSeatAccents.length],
+          );
+    final isTurn = _currentPlayer == seatIdx && _winnerSeat == null;
+    final count = _handCountFor(seatIdx);
+    final emote = _activeEmotes[seatIdx];
+    final calledUno = _hasCalledUno(seatIdx) && count == 1;
+    final visibleBacks = count.clamp(0, large ? 9 : 5);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: EdgeInsets.symmetric(
+            horizontal: large ? 14 : 8,
+            vertical: large ? 9 : 7,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: isTurn ? 0.56 : 0.34),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isTurn
+                  ? const Color(0xFFFACC15)
+                  : Colors.white.withValues(alpha: 0.14),
+              width: isTurn ? 2.0 : 1.0,
+            ),
+            boxShadow: isTurn
+                ? [
+                    BoxShadow(
+                      color: const Color(0xFFFACC15).withValues(alpha: 0.28),
+                      blurRadius: 12,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _isPlayerTurn ? const Color(0xFFFF5E3A).withValues(alpha: 0.15) : Colors.black26,
-                        blurRadius: 12,
-                        spreadRadius: 2,
-                      ),
-                    ],
-                  ),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Positioned(
-                        top: 8,
-                        left: 8,
-                        child: Text(
-                          'DRAW',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 9,
-                            color: const Color(0xFFFF5E3A).withValues(alpha: 0.7),
-                          ),
-                        ),
-                      ),
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                  ]
+                : null,
+          ),
+          child: large
+              ? Row(
+                  children: [
+                    _seatAvatar(profile, radius: 22, active: isTurn),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(Icons.add_circle_outline_rounded, size: 28, color: const Color(0xFFFF5E3A).withValues(alpha: 0.8)),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${_drawPile.length} cards',
-                            style: const TextStyle(color: Colors.grey, fontSize: 10, fontWeight: FontWeight.w700),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  profile.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                              if (calledUno) ...[
+                                const SizedBox(width: 6),
+                                _unoMiniTag(),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              Text(
+                                '$count ${count == 1 ? "card" : "cards"}',
+                                style: TextStyle(
+                                  color: count <= 2
+                                      ? const Color(0xFFFDE047)
+                                      : Colors.white70,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                              if (isTurn && _isMp) ...[
+                                const SizedBox(width: 8),
+                                _turnTimerBadge(),
+                              ],
+                            ],
                           ),
                         ],
                       ),
+                    ),
+                    // Fanned mini card backs
+                    SizedBox(
+                      width: (visibleBacks * 10.0 + 26).clamp(32, 118),
+                      height: 44,
+                      child: Stack(
+                        alignment: Alignment.centerRight,
+                        children: [
+                          for (int i = 0; i < visibleBacks; i++)
+                            Positioned(
+                              right: i * 9.0,
+                              child: UnoCardWidget(
+                                card: null,
+                                faceDown: true,
+                                width: 28,
+                                height: 42,
+                                localCardBackFile: _localCardBackFile,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _seatAvatar(profile, radius: 15, active: isTurn),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            profile.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: count <= 2
+                                ? const Color(0xFFEF4444).withValues(alpha: 0.75)
+                                : Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '$count 🃏',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ),
+                        if (calledUno) ...[
+                          const SizedBox(width: 4),
+                          _unoMiniTag(),
+                        ] else if (isTurn && _isMp) ...[
+                          const SizedBox(width: 4),
+                          _turnTimerBadge(),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+        ),
+        if (emote != null)
+          Positioned(
+            bottom: -14,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.82),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFF5B237), width: 1.2),
+              ),
+              child: Text(emote, style: const TextStyle(fontSize: 16)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _seatAvatar(UnoSeatProfile p,
+      {required double radius, required bool active}) {
+    return Container(
+      width: radius * 2,
+      height: radius * 2,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: active ? const Color(0xFFFACC15) : p.accentColor,
+          width: active ? 2.2 : 1.5,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: p.avatarUrl.isNotEmpty
+          ? CachedNetworkImage(
+              imageUrl: p.avatarUrl,
+              fit: BoxFit.cover,
+              errorWidget: (_, __, ___) => _initialAvatar(p.name),
+            )
+          : _initialAvatar(p.name),
+    );
+  }
+
+  Widget _initialAvatar(String name) {
+    return Container(
+      color: const Color(0xFF281845),
+      alignment: Alignment.center,
+      child: Text(
+        name.isNotEmpty ? name[0].toUpperCase() : '?',
+        style: const TextStyle(
+            color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14),
+      ),
+    );
+  }
+
+  Widget _unoMiniTag() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFEF4444), Color(0xFFF59E0B)],
+        ),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: const Text(
+        'UNO!',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 9,
+          fontWeight: FontWeight.w900,
+          fontStyle: FontStyle.italic,
+        ),
+      ),
+    );
+  }
+
+  Widget _turnTimerBadge() {
+    return ValueListenableBuilder<int>(
+      valueListenable: _remainingTurnSecondsNotifier,
+      builder: (_, sec, __) {
+        if (sec <= 0) return const SizedBox.shrink();
+        final urgent = sec <= 5;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+          decoration: BoxDecoration(
+            color: urgent
+                ? const Color(0xFFDC2626)
+                : Colors.black.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            '${sec}s',
+            style: TextStyle(
+              color: urgent ? Colors.white : const Color(0xFFFDE047),
+              fontSize: 10.5,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ---------- Center Play Arena (Draw Pile + Discard Pile + Active Color + Flying Card) ----------
+
+  Widget _buildCenterArena() {
+    final activeCol = unoPrimaryColor(_activeColor);
+    final activeLight = unoLightColor(_activeColor);
+    final mustDrawOrStack = _isMyTurn && _pendingDrawCount > 0;
+    final noPlayableNormal =
+        _isMyTurn && !_canPassAfterDraw && _playableCardIds.isEmpty;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final centerH = constraints.maxHeight;
+        final cardW = (centerH * 0.34).clamp(74.0, 102.0);
+        final cardH = cardW * 1.48;
+
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            // Glowing active-color center oval aura
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 350),
+              width: cardW * 3.15,
+              height: cardH * 1.38,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(cardH),
+                border: Border.all(
+                  color: activeLight.withValues(alpha: 0.52),
+                  width: 2.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: activeCol.withValues(alpha: 0.25),
+                    blurRadius: 28,
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+            ),
+
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // Draw + Discard Piles side-by-side
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // DRAW PILE
+                    GestureDetector(
+                      onTap: _onTapDrawPile,
+                      child: AnimatedBuilder(
+                        animation: _pulseController,
+                        builder: (_, child) {
+                          final shouldGlow = mustDrawOrStack || noPlayableNormal;
+                          final s = shouldGlow && !_reduceMotion
+                              ? 1.0 + _pulseController.value * 0.055
+                              : 1.0;
+                          return Transform.scale(scale: s, child: child);
+                        },
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          alignment: Alignment.center,
+                          children: [
+                            // Stacked depth shadow cards
+                            Transform.translate(
+                              offset: const Offset(-4, 4),
+                              child: UnoCardWidget(
+                                card: null,
+                                faceDown: true,
+                                width: cardW,
+                                height: cardH,
+                                localCardBackFile: _localCardBackFile,
+                              ),
+                            ),
+                            Container(
+                              decoration: (mustDrawOrStack || noPlayableNormal)
+                                  ? BoxDecoration(
+                                      borderRadius: BorderRadius.circular(14),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: (mustDrawOrStack
+                                                  ? const Color(0xFFEF4444)
+                                                  : const Color(0xFFFACC15))
+                                              .withValues(alpha: 0.72),
+                                          blurRadius: 18,
+                                          spreadRadius: 2,
+                                        ),
+                                      ],
+                                    )
+                                  : null,
+                              child: UnoCardWidget(
+                                card: null,
+                                faceDown: true,
+                                width: cardW,
+                                height: cardH,
+                                localCardBackFile: _localCardBackFile,
+                              ),
+                            ),
+                            // Deck count pill
+                            Positioned(
+                              bottom: -10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 9, vertical: 2.5),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.78),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.25),
+                                  ),
+                                ),
+                                child: Text(
+                                  'DRAW ($_drawPileCount)',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // Active +2 / +4 Penalty Stack Badge!
+                            if (_pendingDrawCount > 0)
+                              Positioned(
+                                top: -12,
+                                right: -10,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: [
+                                        Color(0xFFFF4D4D),
+                                        Color(0xFFB91C1C),
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: Colors.white, width: 1.8),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.red.withValues(alpha: 0.6),
+                                        blurRadius: 10,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Text(
+                                    '+$_pendingDrawCount',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    SizedBox(width: cardW * 0.34),
+
+                    // DISCARD PILE
+                    SizedBox(
+                      width: cardW + 24,
+                      height: cardH + 20,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (_pileVisuals.isEmpty && _topDiscard != null)
+                            UnoCardWidget(
+                              card: _topDiscard,
+                              width: cardW,
+                              height: cardH,
+                              activeWildColor: _activeColor,
+                            )
+                          else
+                            for (int i = 0; i < _pileVisuals.length; i++)
+                              Transform.translate(
+                                offset: _pileVisuals[i].jitter,
+                                child: Transform.rotate(
+                                  angle: _pileVisuals[i].angle,
+                                  child: UnoCardWidget(
+                                    key: ValueKey(_pileVisuals[i].seq),
+                                    card: _pileVisuals[i].card,
+                                    width: cardW,
+                                    height: cardH,
+                                    activeWildColor: i == _pileVisuals.length - 1
+                                        ? _activeColor
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 18),
+
+                // Active Color + Turn Direction Pill (Color-blind accessible with text & icons!)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.50),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: activeLight.withValues(alpha: 0.72),
+                      width: 1.4,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 13,
+                        height: 13,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: activeCol,
+                          border: Border.all(color: Colors.white, width: 1.4),
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        unoColorLabel(_activeColor).toUpperCase(),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Icon(
+                        _direction == 1
+                            ? Icons.rotate_right_rounded
+                            : Icons.rotate_left_rounded,
+                        color: const Color(0xFFFDE68A),
+                        size: 16,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        _direction == 1 ? 'CW' : 'CCW',
+                        style: const TextStyle(
+                          color: Color(0xFFFDE68A),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 32),
-              
-              // DISCARD PILE (Current top card)
-              if (_discardPile.isNotEmpty)
-                _buildCardWidget(_discardPile.last, isPlayable: false)
-              else
-                Container(
-                  width: 90,
-                  height: 140,
-                  decoration: BoxDecoration(
-                    color: Colors.black26,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: const Center(
-                    child: Text('Empty', style: TextStyle(color: Colors.grey)),
-                  ),
-                ),
-            ],
-          ),
 
-          // Scrollable Game Logs (recent plays)
-          Container(
-            height: 48,
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.black26,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: ListView.builder(
-              reverse: true,
-              itemCount: _gameLog.length,
-              itemBuilder: (ctx, index) {
-                final logIndex = _gameLog.length - 1 - index;
-                final logText = _gameLog[logIndex];
-                final isWarn = logText.contains('Penalty') || logText.contains('UNO');
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2.0),
-                  child: Text(
-                    logText,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
+                if (_pendingDrawCount > 0 && _isMyTurn) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _playableCardIds.isNotEmpty
+                        ? 'Stack ${_pendingDrawType == UnoCardType.wildDrawFour ? "+4" : "+2"} or tap DRAW (+$_pendingDrawCount)!'
+                        : 'Tap DRAW to take +$_pendingDrawCount cards',
+                    style: const TextStyle(
+                      color: Color(0xFFFDE047),
+                      fontWeight: FontWeight.w800,
                       fontSize: 12,
-                      fontWeight: logIndex == _gameLog.length - 1 ? FontWeight.w800 : FontWeight.w500,
-                      color: logIndex == _gameLog.length - 1
-                          ? (isWarn ? const Color(0xFFFF5E3A) : Colors.white)
-                          : const Color(0xFF6B7280),
                     ),
                   ),
-                );
-              },
+                ],
+              ],
+            ),
+
+            // Flying card animation layer (swoops from seat to discard!)
+            if (_flyingCard != null)
+              AnimatedBuilder(
+                animation: _cardFlightController,
+                builder: (_, __) {
+                  final t = Curves.easeOutCubic.transform(_cardFlightController.value);
+                  final fromMe = _flyingCard!.playedBy == _mySeat;
+                  final startOffset = fromMe
+                      ? Offset(0, centerH * 0.48)
+                      : Offset(0, -centerH * 0.44);
+                  final targetOffset = Offset(cardW * 0.67, 0) + _flyingCard!.jitter;
+                  final pos = Offset.lerp(startOffset, targetOffset, t)!;
+                  final scale = 0.78 + 0.22 * t;
+                  return Transform.translate(
+                    offset: pos,
+                    child: Transform.rotate(
+                      angle: _flyingCard!.angle * t,
+                      child: Transform.scale(
+                        scale: scale,
+                        child: UnoCardWidget(
+                          card: _flyingCard!.card,
+                          width: cardW,
+                          height: cardH,
+                          activeWildColor: _activeColor,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+
+            // Dramatic floating action callout banner
+            if (_bannerText != null)
+              Positioned(
+                top: 8,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  child: Container(
+                    key: ValueKey(_bannerText),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: _bannerColor.withValues(alpha: 0.85),
+                        width: 1.6,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: _bannerColor.withValues(alpha: 0.35),
+                          blurRadius: 14,
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      _bannerText!,
+                      style: TextStyle(
+                        color: _bannerColor,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13.5,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ---------- Action Strip (Turn Status + UNO! + CATCH! + Keep & Pass) ----------
+
+  Widget _buildActionStrip({
+    required bool showUnoBtn,
+    required bool showCatchBtn,
+  }) {
+    final myEmote = _activeEmotes[_mySeat];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+      child: Row(
+        children: [
+          // Turn Status Pill
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: _isMyTurn
+                  ? const Color(0xFFF5B237)
+                  : Colors.black.withValues(alpha: 0.44),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: _isMyTurn
+                    ? const Color(0xFFFDE68A)
+                    : Colors.white.withValues(alpha: 0.16),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _isMyTurn
+                      ? 'YOUR TURN'
+                      : '${_seatName(_currentPlayer)}\'s turn',
+                  style: TextStyle(
+                    color: _isMyTurn ? const Color(0xFF2D1B02) : Colors.white,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 12,
+                  ),
+                ),
+                if (_isMyTurn && _isMp) ...[
+                  const SizedBox(width: 6),
+                  _turnTimerBadge(),
+                ],
+                if (myEmote != null) ...[
+                  const SizedBox(width: 6),
+                  Text(myEmote, style: const TextStyle(fontSize: 14)),
+                ],
+              ],
             ),
           ),
+
+          const Spacer(),
+
+          if (_canPassAfterDraw && _isMyTurn)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ElevatedButton(
+                onPressed: _onTapPassTurn,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF334155),
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                  minimumSize: Size.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.25),
+                    ),
+                  ),
+                ),
+                child: const Text(
+                  'Keep & Pass',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                ),
+              ),
+            ),
+
+          if (showCatchBtn)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                onTap: _onTapCatchUno,
+                child: AnimatedBuilder(
+                  animation: _pulseController,
+                  builder: (_, child) => Transform.scale(
+                    scale: _reduceMotion
+                        ? 1.0
+                        : 1.0 + _pulseController.value * 0.08,
+                    child: child,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFF5E3A), Color(0xFFDC2626)],
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white, width: 1.8),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.red.withValues(alpha: 0.55),
+                          blurRadius: 12,
+                        ),
+                      ],
+                    ),
+                    child: const Text(
+                      'CATCH! +2',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          if (showUnoBtn)
+            GestureDetector(
+              onTap: _onTapCallUno,
+              child: AnimatedBuilder(
+                animation: _pulseController,
+                builder: (_, child) => Transform.scale(
+                  scale: _reduceMotion
+                      ? 1.0
+                      : 1.0 + _pulseController.value * 0.10,
+                  child: child,
+                ),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFEF4444), Color(0xFFF59E0B)],
+                    ),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: const Color(0xFFFDE68A),
+                      width: 2.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.6),
+                        blurRadius: 14,
+                      ),
+                    ],
+                  ),
+                  child: const Text(
+                    'UNO!',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      fontSize: 15,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildStatusBar() {
-    Color indicatorCol = const Color(0xFFFF5E3A);
-    if (_activeColor == CardColor.blue) indicatorCol = const Color(0xFF00D1FF);
-    if (_activeColor == CardColor.green) indicatorCol = const Color(0xFF2ECC71);
-    if (_activeColor == CardColor.yellow) indicatorCol = const Color(0xFFF1C40F);
+  // ---------- Interactive Player Hand Carousel ----------
+
+  Widget _buildPlayerHandArea(List<UnoCard> sortedHand) {
+    final playable = _playableCardIds;
+    const cardW = 74.0;
+    const cardH = 110.0;
+    final overlap = sortedHand.length > 9
+        ? 42.0
+        : (sortedHand.length > 6 ? 50.0 : 60.0);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      height: 142,
+      padding: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: indicatorCol.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: indicatorCol.withValues(alpha: 0.3), width: 1.5),
+        gradient: LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [
+            Colors.black.withValues(alpha: 0.58),
+            Colors.transparent,
+          ],
+        ),
+      ),
+      child: sortedHand.isEmpty
+          ? const Center(
+              child: Text(
+                'Hand cleared!',
+                style: TextStyle(
+                  color: Color(0xFFFDE047),
+                  fontWeight: FontWeight.w900,
+                  fontSize: 15,
+                ),
+              ),
+            )
+          : Center(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: SizedBox(
+                  width: (sortedHand.length - 1) * overlap + cardW + 8,
+                  height: 132,
+                  child: Stack(
+                    alignment: Alignment.bottomLeft,
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (int i = 0; i < sortedHand.length; i++)
+                        Builder(
+                          builder: (_) {
+                            final card = sortedHand[i];
+                            final canPlay =
+                                _isMyTurn && playable.contains(card.id);
+                            final isDrawnCard =
+                                _drawnCardId != null && card.id == _drawnCardId;
+                            final shouldDim = _isMyTurn && !canPlay;
+
+                            return AnimatedPositioned(
+                              key: ValueKey(card.id),
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              left: i * overlap,
+                              bottom: canPlay ? 16 : 2,
+                              child: GestureDetector(
+                                onTap: canPlay ? () => _onTapHandCard(card) : null,
+                                child: UnoCardWidget(
+                                  card: card,
+                                  width: cardW,
+                                  height: cardH,
+                                  playable: canPlay,
+                                  dimmed: shouldDim,
+                                  highlighted: isDrawnCard,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildEmoteBarOverlay() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF180E2B).withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: const Color(0xFFF5B237).withValues(alpha: 0.55),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.55),
+            blurRadius: 16,
+          ),
+        ],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(color: indicatorCol, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            'Active Color: ${_colorName(_activeColor).toUpperCase()}',
-            style: TextStyle(
-              fontWeight: FontWeight.w900,
-              fontSize: 12,
-              color: indicatorCol,
+          for (final e in _quickEmotes)
+            GestureDetector(
+              onTap: () => _sendEmote(e),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Text(
+                  e,
+                  style: TextStyle(
+                    fontSize: e.length > 2 ? 13 : 20,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Icon(
-            _isReversed ? Icons.west_rounded : Icons.east_rounded,
-            size: 16,
-            color: indicatorCol,
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildUnoShoutBar() {
-    return Container(
-      width: double.infinity,
-      color: const Color(0xFFFF5E3A).withValues(alpha: 0.15),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Center(
-        child: ElevatedButton.icon(
-          onPressed: _callUno,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFFF5E3A),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+  // ---------- R2 Resource Loader Splash Screen ----------
+
+  Widget _buildResourceLoadingScreen() {
+    final p = _loadProgress;
+    final hasError = p.error != null;
+    final showBytes = p.totalBytes > 0;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF100A1F),
+      body: SafeArea(
+        child: Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.2),
+              radius: 1.0,
+              colors: [Color(0xFF3A1652), Color(0xFF100A1F)],
+            ),
           ),
-          icon: const Icon(Icons.volume_up_rounded),
-          label: const Text(
-            'SHOUT "UNO!"',
-            style: TextStyle(fontWeight: FontWeight.w900),
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.topLeft,
+                child: IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                      color: Colors.white, size: 20),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                width: 112,
+                height: 112,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(
+                    color: const Color(0xFFF5B237).withValues(alpha: 0.78),
+                    width: 2.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.35),
+                      blurRadius: 28,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: CachedNetworkImage(
+                  imageUrl: UnoAssets.iconUrl,
+                  fit: BoxFit.cover,
+                  placeholder: (_, __) => Container(
+                    color: const Color(0xFF28123F),
+                    child: const Icon(Icons.style_rounded,
+                        color: Color(0xFFF5B237), size: 48),
+                  ),
+                  errorWidget: (_, __, ___) => Container(
+                    color: const Color(0xFF28123F),
+                    child: const Icon(Icons.style_rounded,
+                        color: Color(0xFFF5B237), size: 48),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Text(
+                'KATS UNO',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.6,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Live 1v1 & 4-Player Card Arena',
+                style: TextStyle(
+                  color: Color(0xFFD8B4FE),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              if (!hasError) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        p.statusText,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFE2E8F0),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (showBytes)
+                      Text(
+                        '${p.percent}%',
+                        style: const TextStyle(
+                          color: Color(0xFFFACC15),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    height: 11,
+                    width: double.infinity,
+                    color: const Color(0xFF1E1B3A),
+                    child: showBytes
+                        ? FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: p.fraction.clamp(0.03, 1.0),
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFFEF4444),
+                                    Color(0xFFF5B237),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        : const LinearProgressIndicator(
+                            backgroundColor: Color(0xFF1E1B3A),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              Color(0xFFF5B237),
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  showBytes
+                      ? 'Downloading Resources • ${p.downloadedMb} MB / ${p.totalMb} MB'
+                      : 'Connecting to KatsKlub R2...',
+                  style: const TextStyle(
+                    color: Color(0xFF94A3B8),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ] else ...[
+                const Text(
+                  'Failed to download UNO resources',
+                  style: TextStyle(
+                    color: Color(0xFFF87171),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () {
+                          setState(() => _isLoadingResources = false);
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.25)),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: const Text('Play Offline'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: _initResources,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFF5B237),
+                          foregroundColor: const Color(0xFF2D1B02),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: const Text(
+                          'Retry Download',
+                          style: TextStyle(fontWeight: FontWeight.w900),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 28),
+            ],
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildPlayerArea() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      decoration: const BoxDecoration(
-        color: Color(0xFF161520),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
+class _UnoRuleRow extends StatelessWidget {
+  const _UnoRuleRow(this.label, this.desc);
+
+  final String label;
+  final String desc;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 12,
-                    backgroundColor: const Color(0xFFFF5E3A),
-                    backgroundImage: _playerAvatarUrl != null ? CachedNetworkImageProvider(_playerAvatarUrl!) : null,
-                    child: Text(
-                      _playerAvatarUrl != null ? '' : '🐱',
-                      style: const TextStyle(fontSize: 10),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text('Your Deck Hand', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                ],
-              ),
-              Text(
-                '${_playerHand.length} cards',
-                style: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 11, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          
-          // Cards horizontal lists
-          SizedBox(
-            height: 155,
-            child: _playerHand.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _playerHand.length,
-                    itemBuilder: (ctx, index) {
-                      final card = _playerHand[index];
-                      final playable = _isPlayable(card) && _isPlayerTurn && !_gameEnded;
-                      
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 10),
-                        child: GestureDetector(
-                          onTap: () {
-                            if (playable) {
-                              _playCard(card, isPlayer: true);
-                            } else if (!_isPlayerTurn) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text("Wait for your turn!"), duration: Duration(milliseconds: 600)),
-                              );
-                            }
-                          },
-                          child: _buildCardWidget(card, isPlayable: playable, isInteractive: true),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCardWidget(UnoCard card, {required bool isPlayable, bool isInteractive = false}) {
-    Color cardBorderColor = isPlayable ? const Color(0xFF2ECC71) : Colors.white12;
-    double offsetTop = isPlayable ? -12.0 : 0.0;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      width: 90,
-      height: 140,
-      margin: EdgeInsets.only(top: offsetTop + 12),
-      decoration: BoxDecoration(
-        color: card.rawColor,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cardBorderColor, width: isPlayable ? 3.0 : 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: isPlayable ? const Color(0xFF2ECC71).withValues(alpha: 0.3) : Colors.black38,
-            blurRadius: isPlayable ? 14 : 4,
-            spreadRadius: isPlayable ? 2 : 0,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Inner cat-ear outline decoration
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.all(6.0),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.15), width: 1),
-                ),
-              ),
+          Container(
+            width: 64,
+            padding: const EdgeInsets.symmetric(vertical: 2.5),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2D194D),
+              borderRadius: BorderRadius.circular(6),
             ),
-          ),
-          
-          // Value in corner (top-left)
-          Positioned(
-            top: 10,
-            left: 10,
+            alignment: Alignment.center,
             child: Text(
-              card.displayName.substring(0, math.min(card.displayName.length, 2)).trim(),
+              label,
               style: const TextStyle(
+                color: Color(0xFFFDE68A),
                 fontWeight: FontWeight.w900,
-                fontSize: 14,
-                color: Colors.white,
+                fontSize: 11,
               ),
             ),
           ),
-
-          // Central Icon / Logo representation
-          Center(
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                _getCardEmoji(card.type),
-                style: const TextStyle(fontSize: 26),
-              ),
-            ),
-          ),
-
-          // Action label on bottom
-          Positioned(
-            bottom: 10,
+          const SizedBox(width: 10),
+          Expanded(
             child: Text(
-              _getCardLabel(card),
+              desc,
               style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 9,
-                color: Colors.white70,
+                color: Color(0xFFE2E8F0),
+                fontSize: 12.5,
+                height: 1.3,
               ),
             ),
           ),
         ],
       ),
     );
-  }
-
-  String _getCardEmoji(CardType type) {
-    switch (type) {
-      case CardType.number:
-        return '😸';
-      case CardType.skip:
-        return '💤';
-      case CardType.reverse:
-        return '🌀';
-      case CardType.drawTwo:
-        return '🐾';
-      case CardType.wild:
-        return '🌈';
-      case CardType.wildDrawFour:
-        return '🌟';
-    }
-  }
-
-  String _getCardLabel(UnoCard card) {
-    if (card.type == CardType.number) return 'NUMBER';
-    if (card.type == CardType.skip) return 'SKIP';
-    if (card.type == CardType.reverse) return 'REVERSE';
-    if (card.type == CardType.drawTwo) return 'DRAW TWO';
-    if (card.type == CardType.wild) return 'WILD';
-    return 'DRAW FOUR';
   }
 }
