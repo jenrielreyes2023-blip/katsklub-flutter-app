@@ -854,7 +854,7 @@ class VoiceRoomGift {
       emoji: '🎆',
       imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/grand-fireworks-v1.webp',
       svgaUrl: '',
-      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/grand-fireworks-film-v1.mp4',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/grand-fireworks-film-v2.mp4',
       desc: 'A fireworks show over the bay, with sound',
     ),
     VoiceRoomGift(
