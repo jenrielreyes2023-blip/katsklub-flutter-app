@@ -646,6 +646,8 @@ class VoiceRoomGift {
         return 'A royal crown for someone truly special.';
       case 'gift_kings_crown':
         return 'All hail! This crown was made for you.';
+      case 'gift_royal_watch':
+        return 'Every second with you is golden.';
       case 'gift_cat_fish':
         return 'You caught my heart, hook, line, and sinker.';
       case 'gift_surprise_box':
@@ -752,6 +754,17 @@ class VoiceRoomGift {
       svgaUrl: '',
       filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/kings-crown-film-v2.mp4',
       desc: 'A golden crown set with rubies, sapphires and diamonds',
+    ),
+    VoiceRoomGift(
+      id: 'gift_royal_watch',
+      name: 'Royal Watch',
+      coins: 600.0,
+      icon: '',
+      emoji: '⌚',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/royal-watch-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/royal-watch-film-v1.mp4',
+      desc: 'A gold watch with a royal blue dial and a diamond bezel',
     ),
     VoiceRoomGift(
       id: 'gift_super_car',
