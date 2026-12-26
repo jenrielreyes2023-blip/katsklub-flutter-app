@@ -86,7 +86,7 @@ class GiftFilmStore {
   GiftFilmStore._();
 
   static final CacheManager _cache = CacheManager(
-    Config('giftFilms', stalePeriod: const Duration(days: 60), maxNrOfCacheObjects: 12),
+    Config('giftFilms', stalePeriod: const Duration(days: 60), maxNrOfCacheObjects: 24),
   );
 
   static Future<File> load(String url) => _cache.getSingleFile(url);

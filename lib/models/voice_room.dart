@@ -648,6 +648,16 @@ class VoiceRoomGift {
         return 'All hail! This crown was made for you.';
       case 'gift_royal_watch':
         return 'Every second with you is golden.';
+      case 'gift_forever_ring':
+        return 'Say yes to forever with me.';
+      case 'gift_golden_mic':
+        return 'Your voice is pure gold.';
+      case 'gift_champion_cup':
+        return 'You are the champion of this room!';
+      case 'gift_treasure_chest':
+        return 'You are the real treasure here.';
+      case 'gift_crystal_rose':
+        return 'A rose that will never fade, just for you.';
       case 'gift_cat_fish':
         return 'You caught my heart, hook, line, and sinker.';
       case 'gift_surprise_box':
@@ -765,6 +775,61 @@ class VoiceRoomGift {
       svgaUrl: '',
       filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/royal-watch-film-v1.mp4',
       desc: 'A gold watch with a royal blue dial and a diamond bezel',
+    ),
+    VoiceRoomGift(
+      id: 'gift_forever_ring',
+      name: 'Forever Ring',
+      coins: 600.0,
+      icon: '',
+      emoji: '💍',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/forever-ring-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/forever-ring-film-v1.mp4',
+      desc: 'A diamond ring that rises out of a velvet box',
+    ),
+    VoiceRoomGift(
+      id: 'gift_golden_mic',
+      name: 'Golden Mic',
+      coins: 600.0,
+      icon: '',
+      emoji: '🎤',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/golden-mic-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/golden-mic-film-v1.mp4',
+      desc: 'A golden microphone that lights up the stage',
+    ),
+    VoiceRoomGift(
+      id: 'gift_champion_cup',
+      name: 'Champion Cup',
+      coins: 600.0,
+      icon: '',
+      emoji: '🏆',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/champion-cup-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/champion-cup-film-v1.mp4',
+      desc: 'A golden trophy under the lights and confetti',
+    ),
+    VoiceRoomGift(
+      id: 'gift_treasure_chest',
+      name: 'Treasure Chest',
+      coins: 600.0,
+      icon: '',
+      emoji: '💰',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/treasure-chest-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/treasure-chest-film-v1.mp4',
+      desc: 'A chest bursting with gold coins and jewels',
+    ),
+    VoiceRoomGift(
+      id: 'gift_crystal_rose',
+      name: 'Crystal Rose',
+      coins: 600.0,
+      icon: '',
+      emoji: '🌹',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/crystal-rose-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/crystal-rose-film-v1.mp4',
+      desc: 'A crystal rose that blooms and glitters',
     ),
     VoiceRoomGift(
       id: 'gift_super_car',

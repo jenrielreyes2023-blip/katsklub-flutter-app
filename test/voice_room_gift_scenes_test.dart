@@ -111,7 +111,17 @@ void main() {
 
   test('only gifts from 600 coins get a full-screen scene', () {
     final big = VoiceRoomGift.availableGifts.where(VoiceRoomGiftSceneOverlay.playsFor);
-    expect(big.map((g) => g.id), ['gift_kings_crown', 'gift_royal_watch', 'gift_super_car', 'gift_galaxy']);
+    expect(big.map((g) => g.id), [
+      'gift_kings_crown',
+      'gift_royal_watch',
+      'gift_forever_ring',
+      'gift_golden_mic',
+      'gift_champion_cup',
+      'gift_treasure_chest',
+      'gift_crystal_rose',
+      'gift_super_car',
+      'gift_galaxy',
+    ]);
     expect(big.every((g) => g.filmUrl.endsWith('.mp4') && g.imageUrl.isNotEmpty), isTrue);
   });
 
