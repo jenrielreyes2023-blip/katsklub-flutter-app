@@ -18,6 +18,7 @@ class _Player extends VideoPlayerPlatform {
   bool? mixes;
   final List<double> volumes = [];
   int playing = 0;
+  double? startedAt;
   int disposed = 0;
 
   @override
@@ -41,7 +42,11 @@ class _Player extends VideoPlayerPlatform {
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
   @override
-  Future<void> play(int playerId) async => playing++;
+  Future<void> play(int playerId) async {
+    playing++;
+    startedAt = volumes.last;
+  }
+
   @override
   Future<void> pause(int playerId) async {}
   @override
@@ -120,6 +125,7 @@ void main() {
       'gift_treasure_chest',
       'gift_crystal_rose',
       'gift_super_car',
+      'gift_grand_fireworks',
       'gift_galaxy',
     ]);
     expect(big.every((g) => g.filmUrl.endsWith('.mp4') && g.imageUrl.isNotEmpty), isTrue);
@@ -139,6 +145,7 @@ void main() {
       Future<File> Function(String)? load,
       bool calm = false,
       int boosts = 0,
+      bool muted = false,
     }) =>
         tester.pumpWidget(ScreenUtilInit(
           designSize: const Size(360, 690),
@@ -149,6 +156,7 @@ void main() {
                 gift: _gift('gift_super_car').copyForTest(),
                 loadFilm: load ?? (_) async => File('/tmp/film.mp4'),
                 boosts: boosts,
+                muted: muted,
                 onCompleted: () => done++,
               ),
             ),
@@ -161,13 +169,13 @@ void main() {
       }
     }
 
-    testWidgets('plays the film once, without sound, and mixed with the room', (tester) async {
+    testWidgets('plays the film once, mixed with the room', (tester) async {
       await show(tester);
       await run(tester, 1000);
       expect(find.byType(VideoPlayer), findsOneWidget);
       expect(player.playing, 1);
       expect(player.mixes, isTrue);
-      expect(player.volumes.last, 0);
+      expect(player.volumes.last, inInclusiveRange(0.3, 0.8));
       await show(tester, boosts: 1);
       await run(tester, 3500);
       expect(done, 0);
@@ -176,6 +184,21 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       expect(player.disposed, 1);
+    });
+
+    testWidgets('is silent while the room speaker is off', (tester) async {
+      await show(tester, muted: true);
+      await run(tester, 1000);
+      expect(player.startedAt, 0);
+      expect(player.volumes.last, 0);
+      await show(tester);
+      await run(tester, 100);
+      expect(player.volumes.last, greaterThan(0));
+      await show(tester, muted: true);
+      await run(tester, 100);
+      expect(player.volumes.last, 0);
+      expect(player.playing, 1);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('leaving the room in the middle stops the film', (tester) async {

@@ -111,6 +111,7 @@ class VoiceRoomGiftSceneOverlay extends StatefulWidget {
     super.key,
     required this.gift,
     this.boosts = 0,
+    this.muted = false,
     this.onCompleted,
     this.loadFilm = GiftFilmStore.load,
   });
@@ -122,6 +123,9 @@ class VoiceRoomGiftSceneOverlay extends StatefulWidget {
 
   final VoiceRoomGift gift;
   final int boosts;
+
+  /// The room's speaker is off: films with sound play silently too.
+  final bool muted;
   final VoidCallback? onCompleted;
   final Future<File> Function(String url) loadFilm;
 
@@ -134,6 +138,11 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
   /// A slow download must not hold up the room.
   static const Duration _filmWait = Duration(seconds: 4);
   static const Duration _fade = Duration(milliseconds: 300);
+
+  /// Films with sound stay under the voices in the room.
+  static const double _soundVolume = 0.6;
+
+  double get _volume => widget.muted ? 0 : _soundVolume;
 
   late final AnimationController _shown = AnimationController(vsync: this, duration: _fade);
   late final AnimationController _boost = AnimationController(
@@ -170,7 +179,7 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
       );
       await film.initialize().timeout(_filmWait);
-      await film.setVolume(0);
+      await film.setVolume(_volume);
       if (!mounted) return unawaited(film.dispose());
       _film = film;
       await film.play();
@@ -193,6 +202,7 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
   void didUpdateWidget(covariant VoiceRoomGiftSceneOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.boosts != oldWidget.boosts) _boost.forward(from: 0);
+    if (widget.muted != oldWidget.muted) unawaited(_film?.setVolume(_volume));
   }
 
   @override

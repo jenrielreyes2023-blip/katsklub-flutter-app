@@ -1227,6 +1227,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 child: VoiceRoomGiftSceneOverlay(
                   gift: scene.gift,
                   boosts: scene.boosts,
+                  muted: controller.isSpeakerMuted,
                   onCompleted: () {
                     if (mounted) setState(() => _giftScenes.finish(scene));
                   },

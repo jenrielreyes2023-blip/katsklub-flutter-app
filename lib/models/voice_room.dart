@@ -676,6 +676,8 @@ class VoiceRoomGift {
         return 'Sending my love all the way to the stars!';
       case 'gift_super_car':
         return 'Cruising in style, all for you!';
+      case 'gift_grand_fireworks':
+        return 'Tonight, the whole sky is for you!';
       case 'gift_galaxy':
         return 'You mean the whole universe to me.';
       default:
@@ -841,6 +843,17 @@ class VoiceRoomGift {
       svgaUrl: '',
       filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/supercar-film-v2.mp4',
       desc: 'A red supercar racing through a neon tunnel',
+    ),
+    VoiceRoomGift(
+      id: 'gift_grand_fireworks',
+      name: 'Grand Fireworks',
+      coins: 2000.0,
+      icon: '',
+      emoji: '🎆',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/grand-fireworks-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/grand-fireworks-film-v1.mp4',
+      desc: 'A fireworks show over the bay, with sound',
     ),
     VoiceRoomGift(
       id: 'gift_galaxy',
