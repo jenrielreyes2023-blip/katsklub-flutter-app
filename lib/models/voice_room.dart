@@ -617,6 +617,9 @@ class VoiceRoomGift {
   final String emoji;
   final String imageUrl;
   final String svgaUrl;
+
+  /// Animated 3D picture for the full-screen scene of a big gift.
+  final String filmUrl;
   final String desc;
 
   const VoiceRoomGift({
@@ -627,6 +630,7 @@ class VoiceRoomGift {
     this.emoji = '🎁',
     this.imageUrl = '',
     required this.svgaUrl,
+    this.filmUrl = '',
     required this.desc,
   });
 
@@ -640,6 +644,8 @@ class VoiceRoomGift {
         return 'My heart beats for you.';
       case 'gift_crown':
         return 'A royal crown for someone truly special.';
+      case 'gift_kings_crown':
+        return 'All hail! This crown was made for you.';
       case 'gift_cat_fish':
         return 'You caught my heart, hook, line, and sinker.';
       case 'gift_surprise_box':
@@ -735,6 +741,39 @@ class VoiceRoomGift {
       imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/red-rose-3d.png',
       svgaUrl: '',
       desc: 'Delicate blooming red rose with soft glowing petals',
+    ),
+    VoiceRoomGift(
+      id: 'gift_kings_crown',
+      name: "King's Crown",
+      coins: 600.0,
+      icon: '',
+      emoji: '👑',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/kings-crown-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/kings-crown-film-v1.webp',
+      desc: 'A jeweled crown lowered in golden light',
+    ),
+    VoiceRoomGift(
+      id: 'gift_super_car',
+      name: 'Supercar',
+      coins: 1000.0,
+      icon: '',
+      emoji: '🏎️',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/supercar-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/supercar-film-v1.webp',
+      desc: 'A red supercar that drifts through the room',
+    ),
+    VoiceRoomGift(
+      id: 'gift_galaxy',
+      name: 'Celestial Galaxy',
+      coins: 2500.0,
+      icon: '',
+      emoji: '🪐',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/galaxy-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/galaxy-film-v1.webp',
+      desc: 'A whole galaxy with its own ringed planet',
     ),
   ];
 }

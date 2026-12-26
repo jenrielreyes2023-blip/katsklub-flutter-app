@@ -19,6 +19,7 @@ import 'voice_room_video_player_service.dart';
 import 'youtube_service.dart';
 import '../models/voice_room_music_track.dart';
 import '../models/voice_room_video_state.dart';
+import '../widgets/voice_room_gift_scenes.dart';
 import '../widgets/voice_room_gift_sheet.dart';
 import 'wallet_service.dart';
 
@@ -2911,6 +2912,7 @@ class VoiceRoomController extends ChangeNotifier {
           emoji: giftMap['emoji']?.toString() ?? matchedGift?.emoji ?? '🎁',
           imageUrl: giftMap['imageUrl']?.toString() ?? matchedGift?.imageUrl ?? '',
           svgaUrl: giftMap['svgaUrl']?.toString() ?? matchedGift?.svgaUrl ?? '',
+          filmUrl: matchedGift?.filmUrl ?? '',
           desc: giftMap['desc']?.toString() ?? matchedGift?.desc ?? '',
         );
         final sender = VoiceRoomUser.fromJson(senderMap);
@@ -3156,8 +3158,9 @@ class VoiceRoomController extends ChangeNotifier {
 
     _giftClearTimer?.cancel();
     final token = _giftPlayToken;
-    // Snappy 2.6s left gift banner duration (resets on every combo tap)
-    _giftClearTimer = Timer(const Duration(milliseconds: 2600), () {
+    // Snappy 2.6s left gift banner duration (resets on every combo tap); longer over a full-screen scene
+    final bannerMs = VoiceRoomGiftSceneOverlay.playsFor(gift) ? 4200 : 2600;
+    _giftClearTimer = Timer(Duration(milliseconds: bannerMs), () {
       if (_giftPlayToken == token) {
         _clearPlayingGift();
         notifyListeners();

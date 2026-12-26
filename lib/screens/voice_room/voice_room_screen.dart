@@ -18,6 +18,7 @@ import '../../services/auth_service.dart';
 import '../../services/voice_room_controller.dart';
 import '../../widgets/gif_picker_modal.dart';
 import '../../widgets/voice_room_gift_overlays.dart';
+import '../../widgets/voice_room_gift_scenes.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
 import '../../widgets/voice_room_header.dart';
 import '../../widgets/voice_room_action_sheets.dart';
@@ -88,6 +89,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   int _lastHandledForcedExitToken = 0;
   bool _isClosing = false;
   final List<({int token, VoiceRoomGift gift})> _activeImageGifts = [];
+  final GiftSceneQueue _giftScenes = GiftSceneQueue();
+  final LayerLink _giftBannerLink = LayerLink();
+  Timer? _giftFilmTimer;
   String _selectedRoomMode = 'Normal';
   String _selectedRoomTag = 'Chill';
   bool _giftSoundsEnabled = true;
@@ -116,6 +120,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       WidgetsBinding.instance.addPostFrameCallback((_) => _closeAfterForcedExit());
     }
     controller.addListener(_handleControllerUpdate);
+    // After the room has connected, so the download does not compete with the audio
+    _giftFilmTimer = Timer(const Duration(seconds: 5), GiftFilmStore.warmUp);
     _startFollowToastTimer();
     _maybeLoadRecommendedRooms(controller);
   }
@@ -176,6 +182,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     WakelockPlus.disable().catchError((_) {});
     _followToastTimer?.cancel();
     VoiceRoomController().removeListener(_handleControllerUpdate);
+    _giftFilmTimer?.cancel();
     _svgaController?.dispose();
     _chatTextController.dispose();
     super.dispose();
@@ -216,6 +223,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
     // A gift that was not sent must not keep playing
     _activeImageGifts.removeWhere((g) => g.token == controller.undoneGiftToken);
+    _giftScenes.undo(controller.undoneGiftToken);
 
     // Play Gift animation whenever a new gift token is emitted
     final activeGift = controller.activePlayingGift;
@@ -224,7 +232,9 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
         _lastHandledGiftToken = controller.giftPlayToken;
         final isImageOverlayGift = activeGift.id == 'gift_rose' ||
             (activeGift.svgaUrl.isEmpty && activeGift.imageUrl.isNotEmpty);
-        if (isImageOverlayGift) {
+        if (VoiceRoomGiftSceneOverlay.playsFor(activeGift)) {
+          _giftScenes.add(controller.giftPlayToken, activeGift);
+        } else if (isImageOverlayGift) {
           _activeImageGifts.add((token: controller.giftPlayToken, gift: activeGift));
           if (_activeImageGifts.length > 8) {
             _activeImageGifts.removeAt(0);
@@ -237,6 +247,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
     _maybeLoadRecommendedRooms(controller);
     setState(() {});
+  }
+
+  void _removeImageGift(int token) {
+    if (mounted) setState(() => _activeImageGifts.removeWhere((e) => e.token == token));
   }
 
   Future<void> _playSvgaGift(String url, int expectedToken) async {
@@ -1134,23 +1148,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     clipBehavior: Clip.none,
                     children: [
                       VoiceRoomChatStream(controller: controller),
-                      // Left-edge Slanted Gift Banner aligned directly below the seats
-                      if (controller.activePlayingGift != null)
-                        Positioned(
-                          top: 2.h,
-                          left: 0,
-                          child: IgnorePointer(
-                            child: VoiceRoomSlantedGiftBanner(
-                              key: ValueKey(
-                                'gift_banner_${controller.activeGiftSender?.id}_${controller.activeGiftReceiver?.id}_${controller.activePlayingGift?.id}',
-                              ),
-                              sender: controller.activeGiftSender,
-                              receiver: controller.activeGiftReceiver,
-                              gift: controller.activePlayingGift!,
-                              comboCount: controller.activeGiftComboCount,
-                            ),
-                          ),
+                      // Where the gift banner goes: left edge, directly below the seats
+                      Positioned(
+                        top: 2.h,
+                        left: 0,
+                        child: CompositedTransformTarget(
+                          link: _giftBannerLink,
+                          child: const SizedBox.shrink(),
                         ),
+                      ),
                     ],
                   ),
                 ),
@@ -1213,6 +1219,43 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
+          // Full-screen gift scenes, one at a time
+          if (_giftScenes.current case final scene?)
+            Positioned.fill(
+              key: ValueKey('gift_scene_${scene.id}'),
+              child: IgnorePointer(
+                child: VoiceRoomGiftSceneOverlay(
+                  gift: scene.gift,
+                  boosts: scene.boosts,
+                  onCompleted: () {
+                    if (mounted) setState(() => _giftScenes.finish(scene));
+                  },
+                ),
+              ),
+            ),
+
+          // Slanted gift banner, above the scenes so the sender's name stays readable
+          if (controller.activePlayingGift != null)
+            Positioned(
+              top: 0,
+              left: 0,
+              child: CompositedTransformFollower(
+                link: _giftBannerLink,
+                showWhenUnlinked: false,
+                child: IgnorePointer(
+                  child: VoiceRoomSlantedGiftBanner(
+                    key: ValueKey(
+                      'gift_banner_${controller.activeGiftSender?.id}_${controller.activeGiftReceiver?.id}_${controller.activePlayingGift?.id}',
+                    ),
+                    sender: controller.activeGiftSender,
+                    receiver: controller.activeGiftReceiver,
+                    gift: controller.activePlayingGift!,
+                    comboCount: controller.activeGiftComboCount,
+                  ),
+                ),
+              ),
+            ),
+
           // Stacked non-interrupting floating image gift animations (e.g. Red Rose, Cat Fish)
           for (final item in _activeImageGifts)
             Positioned.fill(
@@ -1220,13 +1263,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               child: IgnorePointer(
                 child: VoiceRoomFloatingImageGiftOverlay(
                   gift: item.gift,
-                  onCompleted: () {
-                    if (mounted) {
-                      setState(() {
-                        _activeImageGifts.removeWhere((e) => e.token == item.token);
-                      });
-                    }
-                  },
+                  onCompleted: () => _removeImageGift(item.token),
                 ),
               ),
             ),
