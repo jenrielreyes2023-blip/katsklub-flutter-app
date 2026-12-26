@@ -618,7 +618,7 @@ class VoiceRoomGift {
   final String imageUrl;
   final String svgaUrl;
 
-  /// Animated 3D picture for the full-screen scene of a big gift.
+  /// Short video for the full-screen scene of a big gift.
   final String filmUrl;
   final String desc;
 
@@ -748,10 +748,10 @@ class VoiceRoomGift {
       coins: 600.0,
       icon: '',
       emoji: '👑',
-      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/kings-crown-v1.webp',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/kings-crown-v2.webp',
       svgaUrl: '',
-      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/kings-crown-film-v1.webp',
-      desc: 'A jeweled crown lowered in golden light',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/kings-crown-film-v2.mp4',
+      desc: 'A golden crown set with rubies, sapphires and diamonds',
     ),
     VoiceRoomGift(
       id: 'gift_super_car',
@@ -759,10 +759,10 @@ class VoiceRoomGift {
       coins: 1000.0,
       icon: '',
       emoji: '🏎️',
-      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/supercar-v1.webp',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/supercar-v2.webp',
       svgaUrl: '',
-      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/supercar-film-v1.webp',
-      desc: 'A red supercar that drifts through the room',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/supercar-film-v2.mp4',
+      desc: 'A red supercar racing through a neon tunnel',
     ),
     VoiceRoomGift(
       id: 'gift_galaxy',
@@ -770,10 +770,10 @@ class VoiceRoomGift {
       coins: 2500.0,
       icon: '',
       emoji: '🪐',
-      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/galaxy-v1.webp',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/galaxy-v2.webp',
       svgaUrl: '',
-      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/galaxy-film-v1.webp',
-      desc: 'A whole galaxy with its own ringed planet',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/galaxy-film-v2.mp4',
+      desc: 'A flight past a ringed planet into the heart of a galaxy',
     ),
   ];
 }

@@ -1132,6 +1132,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
+                SizedBox(height: 16.h),
+                // Required by the licence of the car in the Supercar gift film
+                Text(
+                  'Supercar gift: based on "Car Concept" by Eric Chadwick, Darmstadt Graphics Group (CC BY 4.0), modified.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: _kFont,
+                    fontSize: 10.sp,
+                    color: const Color(0xFF8E8E93),
+                    height: 1.4,
+                  ),
+                ),
                 SizedBox(height: 24.h),
               ],
             ),

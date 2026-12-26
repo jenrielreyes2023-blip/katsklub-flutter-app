@@ -1,17 +1,56 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:katsklub_flutter/models/voice_room.dart';
+import 'package:katsklub_flutter/widgets/voice_room_gift_overlays.dart';
 import 'package:katsklub_flutter/widgets/voice_room_gift_scenes.dart';
-
-final _pixel = MemoryImage(base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-));
+import 'package:video_player/video_player.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 VoiceRoomGift _gift(String id) => VoiceRoomGift.availableGifts.firstWhere((g) => g.id == id);
+
+class _Player extends VideoPlayerPlatform {
+  bool broken = false;
+  bool? mixes;
+  final List<double> volumes = [];
+  int playing = 0;
+  int disposed = 0;
+
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) => broken
+      ? Stream.error(PlatformException(code: 'video', message: 'bad file'))
+      : Stream.value(VideoEvent(
+          eventType: VideoEventType.initialized,
+          duration: const Duration(seconds: 5),
+          size: const Size(640, 996),
+        ));
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async => mixes = mixWithOthers;
+  @override
+  Future<void> setVolume(int playerId, double volume) async => volumes.add(volume);
+  @override
+  Future<void> setLooping(int playerId, bool looping) async {}
+  @override
+  Future<void> setPlaybackSpeed(int playerId, double speed) async {}
+  @override
+  Future<void> play(int playerId) async => playing++;
+  @override
+  Future<void> pause(int playerId) async {}
+  @override
+  Future<void> dispose(int playerId) async => disposed++;
+  @override
+  Future<Duration> getPosition(int playerId) async => Duration.zero;
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) => const SizedBox();
+}
 
 void main() {
   group('GiftSceneQueue', () {
@@ -35,7 +74,7 @@ void main() {
 
     test('a late combo tap plays the scene only once more', () {
       queue.add(1, crown);
-      now = now.add(const Duration(milliseconds: 2500));
+      now = now.add(const Duration(milliseconds: 3500));
       queue
         ..add(2, crown)
         ..add(3, crown);
@@ -73,41 +112,94 @@ void main() {
   test('only gifts from 600 coins get a full-screen scene', () {
     final big = VoiceRoomGift.availableGifts.where(VoiceRoomGiftSceneOverlay.playsFor);
     expect(big.map((g) => g.id), ['gift_kings_crown', 'gift_super_car', 'gift_galaxy']);
-    expect(big.every((g) => g.filmUrl.isNotEmpty && g.imageUrl.isNotEmpty), isTrue);
+    expect(big.every((g) => g.filmUrl.endsWith('.mp4') && g.imageUrl.isNotEmpty), isTrue);
   });
 
-  for (final gift in VoiceRoomGift.availableGifts.where(VoiceRoomGiftSceneOverlay.playsFor)) {
-    for (final (name, calm, load) in <(String, bool, Future<Uint8List> Function())>[
-      ('its film', false, () async => _pixel.bytes),
-      ('no film', false, () async => throw Exception('offline')),
-      ('a stuck download', false, () => Completer<Uint8List>().future),
-      ('reduced motion', true, () async => _pixel.bytes),
-    ]) {
-      testWidgets('${gift.id} plays through and ends once with $name', (tester) async {
-        var done = 0;
-        Widget overlay(int boosts) => MediaQuery(
+  group('VoiceRoomGiftSceneOverlay', () {
+    late _Player player;
+    late int done;
+
+    setUp(() {
+      VideoPlayerPlatform.instance = player = _Player();
+      done = 0;
+    });
+
+    Future<void> show(
+      WidgetTester tester, {
+      Future<File> Function(String)? load,
+      bool calm = false,
+      int boosts = 0,
+    }) =>
+        tester.pumpWidget(ScreenUtilInit(
+          designSize: const Size(360, 690),
+          child: MaterialApp(
+            home: MediaQuery(
               data: MediaQueryData(disableAnimations: calm),
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: VoiceRoomGiftSceneOverlay(
-                  gift: gift,
-                  imageProvider: _pixel,
-                  loadFilm: (_) => load(),
-                  boosts: boosts,
-                  onCompleted: () => done++,
-                ),
+              child: VoiceRoomGiftSceneOverlay(
+                gift: _gift('gift_super_car').copyForTest(),
+                loadFilm: load ?? (_) async => File('/tmp/film.mp4'),
+                boosts: boosts,
+                onCompleted: () => done++,
               ),
-            );
-        await tester.pumpWidget(overlay(0));
-        for (var i = 0; i < 130; i++) {
-          if (i == 20) await tester.pumpWidget(overlay(1));
-          if (i < 4) await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(tester.takeException(), isNull);
+            ),
+          ),
+        ));
+
+    Future<void> run(WidgetTester tester, int ms) async {
+      for (var i = 0; i < ms ~/ 50; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    testWidgets('plays the film once, without sound, and mixed with the room', (tester) async {
+      await show(tester);
+      await run(tester, 1000);
+      expect(find.byType(VideoPlayer), findsOneWidget);
+      expect(player.playing, 1);
+      expect(player.mixes, isTrue);
+      expect(player.volumes.last, 0);
+      await show(tester, boosts: 1);
+      await run(tester, 3500);
+      expect(done, 0);
+      await run(tester, 1000);
+      expect(done, 1);
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      expect(player.disposed, 1);
+    });
+
+    testWidgets('leaving the room in the middle stops the film', (tester) async {
+      await show(tester);
+      await run(tester, 1000);
+      await tester.pumpWidget(const SizedBox());
+      await run(tester, 6000);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      expect(player.disposed, 1);
+      expect(done, 0);
+    });
+
+    for (final (name, load, broken, calm) in <(String, Future<File> Function(String)?, bool, bool)>[
+      ('there is no internet', (_) async => throw const SocketException('offline'), false, false),
+      ('the download is stuck', (_) => Completer<File>().future, false, false),
+      ('the phone cannot play the film', null, true, false),
+      ('the phone asks for less motion', null, false, true),
+    ]) {
+      testWidgets('floats by like a small gift when $name', (tester) async {
+        player.broken = broken;
+        await show(tester, load: load, calm: calm);
+        await run(tester, 4100);
+        if (done == 0) expect(find.byType(VoiceRoomFloatingImageGiftOverlay), findsOneWidget);
+        await run(tester, 2000);
+        expect(find.byType(VideoPlayer), findsNothing);
         expect(done, 1);
-        await tester.pumpWidget(const SizedBox());
+        expect(tester.takeException(), isNull);
       });
     }
-  }
+  });
+}
+
+extension on VoiceRoomGift {
+  /// Without a picture address, so nothing is downloaded.
+  VoiceRoomGift copyForTest() => VoiceRoomGift(
+        id: id, name: name, coins: coins, icon: icon, emoji: emoji, svgaUrl: svgaUrl, filmUrl: filmUrl, desc: desc);
 }

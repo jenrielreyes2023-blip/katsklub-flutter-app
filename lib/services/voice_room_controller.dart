@@ -3159,7 +3159,7 @@ class VoiceRoomController extends ChangeNotifier {
     _giftClearTimer?.cancel();
     final token = _giftPlayToken;
     // Snappy 2.6s left gift banner duration (resets on every combo tap); longer over a full-screen scene
-    final bannerMs = VoiceRoomGiftSceneOverlay.playsFor(gift) ? 4200 : 2600;
+    final bannerMs = VoiceRoomGiftSceneOverlay.playsFor(gift) ? 6000 : 2600;
     _giftClearTimer = Timer(Duration(milliseconds: bannerMs), () {
       if (_giftPlayToken == token) {
         _clearPlayingGift();
