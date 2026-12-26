@@ -876,7 +876,7 @@ class VoiceRoomGift {
       emoji: '🐋',
       imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/blue-whale-v1.webp',
       svgaUrl: '',
-      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/blue-whale-film-v1.mp4',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/blue-whale-film-v2.mp4',
       desc: 'A blue whale leaps from the sea under a giant moon, with sound',
     ),
   ];

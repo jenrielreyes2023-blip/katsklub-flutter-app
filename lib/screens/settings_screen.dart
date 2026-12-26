@@ -1133,9 +1133,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 SizedBox(height: 16.h),
-                // Required by the licence of the car in the Supercar gift film
+                // The car line is required by its licence; the National Park Service asks for a credit
                 Text(
-                  'Supercar gift: based on "Car Concept" by Eric Chadwick, Darmstadt Graphics Group (CC BY 4.0), modified.',
+                  'Supercar gift: based on "Car Concept" by Eric Chadwick, Darmstadt Graphics Group (CC BY 4.0), modified.\nBlue Whale gift: nature sounds recorded by the U.S. National Park Service.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: _kFont,
