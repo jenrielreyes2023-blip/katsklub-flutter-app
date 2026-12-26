@@ -127,6 +127,7 @@ void main() {
       'gift_super_car',
       'gift_grand_fireworks',
       'gift_galaxy',
+      'gift_blue_whale',
     ]);
     expect(big.every((g) => g.filmUrl.endsWith('.mp4') && g.imageUrl.isNotEmpty), isTrue);
   });

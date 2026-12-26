@@ -680,6 +680,8 @@ class VoiceRoomGift {
         return 'Tonight, the whole sky is for you!';
       case 'gift_galaxy':
         return 'You mean the whole universe to me.';
+      case 'gift_blue_whale':
+        return 'My love for you is as big as the ocean.';
       default:
         return desc.isNotEmpty ? desc : 'A special gift for you!';
     }
@@ -865,6 +867,17 @@ class VoiceRoomGift {
       svgaUrl: '',
       filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/galaxy-film-v2.mp4',
       desc: 'A flight past a ringed planet into the heart of a galaxy',
+    ),
+    VoiceRoomGift(
+      id: 'gift_blue_whale',
+      name: 'Blue Whale',
+      coins: 20000.0,
+      icon: '',
+      emoji: '🐋',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/blue-whale-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/blue-whale-film-v1.mp4',
+      desc: 'A blue whale leaps from the sea under a giant moon, with sound',
     ),
   ];
 }
