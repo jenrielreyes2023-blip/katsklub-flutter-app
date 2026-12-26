@@ -676,6 +676,8 @@ class VoiceRoomGift {
         return 'Sending my love all the way to the stars!';
       case 'gift_super_car':
         return 'Cruising in style, all for you!';
+      case 'gift_enchanted_castle':
+        return 'A floating castle under the moon, just for you.';
       case 'gift_grand_fireworks':
         return 'Tonight, the whole sky is for you!';
       case 'gift_galaxy':
@@ -845,6 +847,17 @@ class VoiceRoomGift {
       svgaUrl: '',
       filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/supercar-film-v2.mp4',
       desc: 'A red supercar racing through a neon tunnel',
+    ),
+    VoiceRoomGift(
+      id: 'gift_enchanted_castle',
+      name: 'Enchanted Castle',
+      coins: 1200.0,
+      icon: '',
+      emoji: '🏰',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/enchanted-castle-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/enchanted-castle-film-v1.mp4',
+      desc: 'An enchanted floating castle with waterfalls and a shooting star, with sound',
     ),
     VoiceRoomGift(
       id: 'gift_grand_fireworks',

@@ -125,6 +125,7 @@ void main() {
       'gift_treasure_chest',
       'gift_crystal_rose',
       'gift_super_car',
+      'gift_enchanted_castle',
       'gift_grand_fireworks',
       'gift_galaxy',
       'gift_blue_whale',
