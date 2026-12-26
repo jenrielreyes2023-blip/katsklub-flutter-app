@@ -5,6 +5,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/api_config.dart';
 import '../models/post.dart';
@@ -23,6 +26,7 @@ import '../widgets/post_card.dart';
 import '../widgets/remote_themed_icon.dart';
 import '../widgets/share_post_sheet.dart';
 import '../widgets/story_avatar.dart';
+import '../widgets/suggestions_rail.dart';
 import '../widgets/user_avatar_with_frame.dart';
 import 'create_story_screen.dart';
 import 'image_viewer_screen.dart';
@@ -31,6 +35,7 @@ import 'post_detail_screen.dart';
 import 'repost_post_screen.dart';
 import 'story_viewer_screen.dart';
 import 'user_profile_screen.dart';
+import 'user_relations_screen.dart';
 import 'vertical_gallery_screen.dart';
 import 'settings_screen.dart';
 import 'bookmarks_screen.dart';
@@ -112,8 +117,8 @@ class _HomeScreenState extends State<HomeScreen>
   double _lastTotalHeaderHeight = _homeHeaderHeight;
 
   List<User> _suggestions = const [];
-  final Set<String> _followingUsernames = <String>{};
   final Set<String> _followingInFlight = <String>{};
+  final Set<String> _dismissedSuggestions = <String>{};
 
   @override
   bool get wantKeepAlive => true;
@@ -199,7 +204,7 @@ class _HomeScreenState extends State<HomeScreen>
     _storyGroups = [];
     _ownStories = [];
     _suggestions = [];
-    _followingUsernames.clear();
+    _dismissedSuggestions.clear();
     _isInitialLoading = true;
     _hasLoadedInitialContent = false;
     _hasLoadedNetworkFeed = false;
@@ -319,8 +324,11 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _loadSuggestions() async {
     try {
       final suggestions = await _feedService.loadFollowSuggestions();
+      final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
       setState(() {
+        _dismissedSuggestions
+            .addAll(prefs.getStringList(_dismissedSuggestionsKey) ?? const []);
         _suggestions = suggestions;
       });
     } catch (_) {
@@ -328,53 +336,67 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _toggleFollow(String username) async {
+  /// Follows a suggested user, who then leaves the rail.
+  Future<void> _followSuggestion(String username) async {
     final cleanUsername = username.trim().toLowerCase();
     if (cleanUsername.isEmpty || _followingInFlight.contains(cleanUsername)) {
       return;
     }
+    setState(() => _followingInFlight.add(cleanUsername));
 
-    final wasFollowing = _followingUsernames.contains(cleanUsername);
-    setState(() {
-      _followingInFlight.add(cleanUsername);
-      if (wasFollowing) {
-        _followingUsernames.remove(cleanUsername);
-      } else {
-        _followingUsernames.add(cleanUsername);
-      }
-    });
-
+    String? message;
     try {
-      if (wasFollowing) {
-        await _feedService.unfollowUser(cleanUsername);
-      } else {
-        final updated = await _feedService.followUser(cleanUsername);
-        if (mounted && updated != null && updated.isRequested) {
-          setState(() => _followingUsernames.remove(cleanUsername));
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Follow request sent.')),
-          );
-        }
+      final updated = await _feedService.followUser(cleanUsername);
+      if (updated == null) {
+        message = 'Unable to update follow status.';
+      } else if (updated.isRequested) {
+        message = 'Follow request sent.';
+        // Not a follow yet, so the following list does not hide the card.
+        _suggestions = _suggestions
+            .where((user) => user.username?.trim().toLowerCase() != cleanUsername)
+            .toList(growable: false);
       }
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        if (wasFollowing) {
-          _followingUsernames.add(cleanUsername);
-        } else {
-          _followingUsernames.remove(cleanUsername);
-        }
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to update follow status.')),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _followingInFlight.remove(cleanUsername);
-        });
-      }
+      message = 'Unable to update follow status.';
     }
+    if (!mounted) return;
+    setState(() => _followingInFlight.remove(cleanUsername));
+    if (message != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
+  }
+
+  String get _dismissedSuggestionsKey =>
+      'dismissed_suggestions_${_currentUser.username?.trim().toLowerCase()}';
+
+  /// Hides a suggestion for good on this phone.
+  Future<void> _dismissSuggestion(String username) async {
+    setState(() => _dismissedSuggestions.add(username));
+    final prefs = await SharedPreferences.getInstance();
+    final names = _dismissedSuggestions.toList();
+    // Only the latest ones, so the list cannot grow forever.
+    await prefs.setStringList(
+      _dismissedSuggestionsKey,
+      names.sublist(math.max(0, names.length - 200)),
+    );
+  }
+
+  void _openAllSuggestions() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => UserRelationsScreen(
+          username: _currentUser.username ?? '',
+          isOwnProfile: true,
+          showListFollowers: true,
+          showListFollowing: true,
+          currentUser: _currentUser,
+          initialTabIndex: 2,
+          onOpenUserProfile: widget.onOpenUserProfile,
+        ),
+      ),
+    );
   }
 
   void _openSuggestionProfile(String username) {
@@ -1796,20 +1818,30 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _buildSuggestionsRail() {
-    final visible = _suggestions
-        .where((user) => (user.username ?? '').trim().isNotEmpty)
-        .toList(growable: false);
-    if (visible.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    // Also hides people followed elsewhere, like on their profile.
+    return ValueListenableBuilder<int>(
+      valueListenable: FeedService.followingCacheVersionNotifier,
+      builder: (context, _, __) {
+        final visible = _suggestions.where((user) {
+          final username = (user.username ?? '').trim();
+          return username.isNotEmpty &&
+              !_dismissedSuggestions.contains(username.toLowerCase()) &&
+              !FeedService.isUserFollowed(username);
+        }).toList(growable: false);
+        if (visible.isEmpty) {
+          return const SizedBox.shrink();
+        }
 
-    return _SuggestionsRail(
-      key: const PageStorageKey<String>('home-suggestions-rail-root'),
-      users: visible,
-      followingUsernames: _followingUsernames,
-      followingInFlight: _followingInFlight,
-      onFollowTap: _toggleFollow,
-      onOpenProfile: _openSuggestionProfile,
+        return SuggestionsRail(
+          key: const PageStorageKey<String>('home-suggestions-rail-root'),
+          users: visible,
+          followingInFlight: _followingInFlight,
+          onFollow: _followSuggestion,
+          onDismiss: _dismissSuggestion,
+          onOpenProfile: _openSuggestionProfile,
+          onSeeAll: _openAllSuggestions,
+        );
+      },
     );
   }
 }
@@ -2215,226 +2247,6 @@ class _NewPostsBadge extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SuggestionsRail extends StatefulWidget {
-  const _SuggestionsRail({
-    super.key,
-    required this.users,
-    required this.followingUsernames,
-    required this.followingInFlight,
-    required this.onFollowTap,
-    required this.onOpenProfile,
-  });
-
-  final List<User> users;
-  final Set<String> followingUsernames;
-  final Set<String> followingInFlight;
-  final ValueChanged<String> onFollowTap;
-  final ValueChanged<String> onOpenProfile;
-
-  @override
-  State<_SuggestionsRail> createState() => _SuggestionsRailState();
-}
-
-class _SuggestionsRailState extends State<_SuggestionsRail>
-    with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      margin: EdgeInsets.symmetric(vertical: 8.h),
-      color: isDark ? Theme.of(context).colorScheme.surface : Colors.white,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 10.h),
-            child: Text(
-              'Suggested for you',
-              style: TextStyle(fontFamily: 'SF Pro Rounded',
-                fontSize: 16.sp,
-                fontWeight: FontWeight.w700,
-                color: isDark ? Theme.of(context).colorScheme.onSurface : const Color(0xFF111827),
-                letterSpacing: -0.2,
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 260.h,
-            child: ListView.separated(
-              key: const PageStorageKey<String>('home-suggestions-rail'),
-              padding: EdgeInsets.symmetric(horizontal: 12.w),
-              physics: const BouncingScrollPhysics(),
-              scrollDirection: Axis.horizontal,
-              itemCount: widget.users.length,
-              separatorBuilder: (_, __) => SizedBox(width: 10.w),
-              itemBuilder: (context, index) {
-                final user = widget.users[index];
-                final username = (user.username ?? '').trim();
-                final normalized = username.toLowerCase();
-                return RepaintBoundary(
-                  child: _SuggestionCard(
-                    user: user,
-                    isFollowing: widget.followingUsernames.contains(normalized),
-                    isLoading: widget.followingInFlight.contains(normalized),
-                    onFollowTap: () => widget.onFollowTap(normalized),
-                    onTap: () => widget.onOpenProfile(username),
-                  ),
-                );
-              },
-            ),
-          ),
-          SizedBox(height: 10),
-        ],
-      ),
-    );
-  }
-}
-
-class _SuggestionCard extends StatelessWidget {
-  const _SuggestionCard({
-    required this.user,
-    required this.isFollowing,
-    required this.isLoading,
-    required this.onFollowTap,
-    required this.onTap,
-  });
-
-  final User user;
-  final bool isFollowing;
-  final bool isLoading;
-  final VoidCallback onFollowTap;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final mediaWidth = MediaQuery.sizeOf(context).width;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Aim for ~2 cards visible on first screen with a peek of the third.
-    // Rail has 12px horizontal padding + 10px gap between cards.
-    final cardWidth = ((mediaWidth - 12 * 2 - 10) / 2.2).clamp(160.0, 220.0);
-    final displayName = user.displayName;
-    final avatarUrl = (user.avatarUrl ?? '').trim();
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        width: cardWidth,
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF242526) : const Color(0xFFF7F8FA),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: isDark ? const Color(0xFF2F3031) : const Color(0xFFE5E7EB)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: avatarUrl.isEmpty
-                  ? ColoredBox(
-                      color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB),
-                      child: Center(
-                        child: Text(
-                          user.initials,
-                          style: TextStyle(fontFamily: 'SF Pro Rounded',
-                            fontWeight: FontWeight.w700,
-                            color: isDark ? const Color(0xFFE4E6EB) : const Color(0xFF1C1E21),
-                            fontSize: 44.sp,
-                          ),
-                        ),
-                      ),
-                    )
-                  : CachedNetworkImage(
-                      imageUrl: ApiConfig.assetUrl(avatarUrl),
-                      memCacheWidth: 300,
-                      maxWidthDiskCache: 300,
-                      fit: BoxFit.cover,
-                      placeholder: (context, url) => ColoredBox(
-                        color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB),
-                      ),
-                      errorWidget: (context, url, error) => ColoredBox(
-                        color: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB),
-                        child: Center(
-                          child: Text(
-                            user.initials,
-                            style: TextStyle(fontFamily: 'SF Pro Rounded',
-                              fontWeight: FontWeight.w700,
-                              color: isDark ? const Color(0xFFE4E6EB) : const Color(0xFF1C1E21),
-                              fontSize: 44.sp,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(12.w, 10.h, 10.w, 12.h),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontFamily: 'SF Pro Rounded',
-                        fontSize: 14.sp,
-                        fontWeight: FontWeight.w500,
-                        color: isDark ? Theme.of(context).colorScheme.onSurface : const Color(0xFF111827),
-                        letterSpacing: -0.1,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: 8.w),
-                  SizedBox(
-                    height: 32.h,
-                    child: FilledButton(
-                      onPressed: isLoading ? null : onFollowTap,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: isFollowing
-                            ? (isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB))
-                            : const Color(0xFFFF7A45),
-                        foregroundColor: isFollowing
-                            ? (isDark ? const Color(0xFFE4E6EB) : const Color(0xFF374151))
-                            : Colors.white,
-                        disabledBackgroundColor: isDark ? const Color(0xFF2D2E30) : const Color(0xFFE5E7EB),
-                        padding:
-                            EdgeInsets.symmetric(horizontal: 14.w),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999.r),
-                        ),
-                        textStyle: TextStyle(fontFamily: 'SF Pro Rounded',
-                          fontSize: 13.sp,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      child: isLoading
-                          ? SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: isFollowing
-                                    ? (isDark ? const Color(0xFFE4E6EB) : const Color(0xFF374151))
-                                    : Colors.white,
-                              ),
-                            )
-                          : Text(isFollowing ? 'Following' : 'Follow'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );

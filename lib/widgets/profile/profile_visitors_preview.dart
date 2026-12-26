@@ -1,10 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../config/api_config.dart';
 import '../../models/user.dart';
+import '../still_network_image.dart';
 
 /// The overlapping visitor faces and "+N" badge on the owner's profile.
 ///
@@ -131,33 +130,13 @@ class _VisitorFace extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(12),
-        child: visitor.avatarUrl.isEmpty
-            ? _fallback()
-            // With tickers off, Image shows the first frame of a GIF or
-            // animated WebP and then stops. A plain Image, because the fade of
-            // CachedNetworkImage would be stopped too, at invisible.
-            : TickerMode(
-                enabled: false,
-                child: Image(
-                  image: ResizeImage(
-                    CachedNetworkImageProvider(
-                      ApiConfig.assetUrl(visitor.avatarUrl),
-                    ),
-                    width: 60,
-                  ),
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  frameBuilder: (context, child, frame, _) => frame == null
-                      ? ColoredBox(
-                          color: isDark
-                              ? const Color(0xFF2D2E30)
-                              : const Color(0xFFE6EBF2),
-                          child: const SizedBox.expand(),
-                        )
-                      : SizedBox.expand(child: child),
-                  errorBuilder: (_, __, ___) => _fallback(),
-                ),
-              ),
+        child: StillNetworkImage(
+          url: visitor.avatarUrl,
+          cacheWidth: 60,
+          placeholderColor:
+              isDark ? const Color(0xFF2D2E30) : const Color(0xFFE6EBF2),
+          fallback: _fallback(),
+        ),
       ),
     );
   }
