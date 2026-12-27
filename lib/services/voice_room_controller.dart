@@ -12,6 +12,7 @@ import 'auth_service.dart';
 import 'feed_service.dart';
 import 'package:zego_express_engine/zego_express_engine.dart';
 import 'zego_voice_service.dart';
+import 'gift_jackpot_haptic.dart';
 import 'global_audio_player_service.dart';
 import 'voice_room_foreground_service.dart';
 import 'voice_room_music_service.dart';
@@ -2942,6 +2943,10 @@ class VoiceRoomController extends ChangeNotifier {
             }
             VoiceRoomGiftSheet.syncCachedCoins(coins);
           }).catchError((_) {});
+        }
+        // The one who won the gold feels it, also for a gift to yourself
+        if (isMeReceiver && isGiftJackpot(giftCost: unitCoins * qty, rebateCoins: rebateCoins)) {
+          unawaited(playGiftJackpotHaptic());
         }
         if (myId == null || sender.id.toString() != myId) {
           _playGiftAnimation(gift, sender, receiver);
