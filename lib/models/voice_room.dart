@@ -684,6 +684,8 @@ class VoiceRoomGift {
         return 'You mean the whole universe to me.';
       case 'gift_blue_whale':
         return 'My love for you is as big as the ocean.';
+      case 'gift_moonlit_waltz':
+        return 'In every lifetime, I would still choose this dance with you.';
       case 'gift_moonlight_blade':
         return 'Under this moon, my sword protects only you.';
       default:
@@ -893,6 +895,17 @@ class VoiceRoomGift {
       svgaUrl: '',
       filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/blue-whale-film-v2.mp4',
       desc: 'A blue whale leaps from the sea under a giant moon, with sound',
+    ),
+    VoiceRoomGift(
+      id: 'gift_moonlit_waltz',
+      name: 'Moonlit Waltz',
+      coins: 20000.0,
+      icon: '',
+      emoji: '💞',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/moonlit-waltz-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/moonlit-waltz-film-v1.mp4',
+      desc: 'An anime couple dances under a giant moon and shares a kiss, with sound',
     ),
     VoiceRoomGift(
       id: 'gift_moonlight_blade',
