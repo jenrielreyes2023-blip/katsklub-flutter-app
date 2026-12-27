@@ -118,7 +118,7 @@ class VoiceRoomGiftSceneOverlay extends StatefulWidget {
     this.loadFilm = GiftFilmStore.load,
   });
 
-  /// Gifts from this price (for one) get a full-screen scene.
+  /// Gifts from this price (for one) play a film; [maxLowCoins] and [minCoverCoins] say where.
   static const double minCoins = 600;
 
   /// Up to this price the film plays in the middle, above it from the top of the room.
