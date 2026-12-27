@@ -104,8 +104,8 @@ class GiftFilmStore {
   }
 }
 
-/// Plays a big gift's film once: the most expensive ones over the seats, the others
-/// in the middle of the room, above the newest chat message.
+/// Plays a big gift's film once: the top gift over the whole room, expensive ones over
+/// the seats, the others in the middle of the room, above the newest chat message.
 /// Without a film (offline, slow, reduced motion) the gift floats by like a small one.
 class VoiceRoomGiftSceneOverlay extends StatefulWidget {
   const VoiceRoomGiftSceneOverlay({
@@ -123,6 +123,9 @@ class VoiceRoomGiftSceneOverlay extends StatefulWidget {
 
   /// Up to this price the film plays in the middle, above it from the top of the room.
   static const double maxLowCoins = 1200;
+
+  /// From this price the film covers the whole room.
+  static const double minCoverCoins = 30000;
 
   static bool playsFor(VoiceRoomGift gift) => gift.coins >= minCoins && gift.svgaUrl.isEmpty;
 
@@ -234,21 +237,27 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
     if (film == null || film.value.aspectRatio <= 0) return const SizedBox.shrink();
 
     final low = widget.gift.coins <= VoiceRoomGiftSceneOverlay.maxLowCoins;
+    final cover = widget.gift.coins >= VoiceRoomGiftSceneOverlay.minCoverCoins;
     return LayoutBuilder(
       builder: (context, room) => Padding(
         padding: EdgeInsets.only(
           top: low ? _lowTop(room.biggest, room.maxWidth / film.value.aspectRatio) : 0,
         ),
-        // Always the full width, also when a short screen cuts off the bottom
+        // Always the full width, also when a short screen cuts off the bottom. A covering
+        // film is as tall as the room, so on a tall phone its sides are cut off instead.
         child: OverflowBox(
           alignment: Alignment.topCenter,
           minHeight: 0,
           maxHeight: double.infinity,
+          maxWidth: cover
+              ? math.max(room.maxWidth, room.maxHeight * film.value.aspectRatio)
+              : room.maxWidth,
           child: FadeTransition(
             opacity: _shown,
             child: ShaderMask(
               blendMode: BlendMode.dstIn,
-              shaderCallback: (rect) => (low ? _lowMask : _fullMask).createShader(rect),
+              shaderCallback: (rect) =>
+                  (low ? _lowMask : (cover ? _coverMask : _fullMask)).createShader(rect),
               child: ClipRect(
                 child: AspectRatio(
                   aspectRatio: film.value.aspectRatio,
@@ -275,6 +284,14 @@ class _VoiceRoomGiftSceneOverlayState extends State<VoiceRoomGiftSceneOverlay>
     end: Alignment.bottomCenter,
     colors: [Colors.black, Colors.black, Colors.transparent],
     stops: [0, 0.74, 1],
+  );
+
+  /// The buttons at the bottom of the room stay visible.
+  static const LinearGradient _coverMask = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Colors.black, Colors.black, Colors.transparent],
+    stops: [0, 0.86, 1],
   );
 
   /// The newest message, about one line, stays readable below the film.

@@ -129,6 +129,7 @@ void main() {
       'gift_super_car',
       'gift_galaxy',
       'gift_blue_whale',
+      'gift_moonlight_blade',
     ]);
     expect(big.every((g) => g.filmUrl.endsWith('.mp4') && g.imageUrl.isNotEmpty), isTrue);
   });
@@ -205,6 +206,26 @@ void main() {
         } else {
           expect(film.top, 0);
         }
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the top gift covers the whole room on any screen', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      for (final screen in const [Size(360, 800), Size(360, 560), Size(800, 1000)]) {
+        tester.view.physicalSize = screen;
+        await tester.pumpWidget(const SizedBox());
+        await show(tester, gift: 'gift_moonlight_blade');
+        await run(tester, 1000);
+        final film = tester.getRect(find.byType(AspectRatio));
+        expect(film.top, 0);
+        expect(film.left, lessThanOrEqualTo(0));
+        expect(film.center.dx, moreOrLessEquals(screen.width / 2, epsilon: 0.5));
+        expect(film.right, greaterThanOrEqualTo(screen.width));
+        expect(film.bottom, greaterThanOrEqualTo(screen.height - 0.5));
+        expect(film.width / film.height, moreOrLessEquals(640 / 996, epsilon: 0.01));
         expect(tester.takeException(), isNull);
       }
       await tester.pumpWidget(const SizedBox());
