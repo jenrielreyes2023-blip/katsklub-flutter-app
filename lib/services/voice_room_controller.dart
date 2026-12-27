@@ -186,6 +186,9 @@ class VoiceRoomController extends ChangeNotifier {
   int _giftPlayToken = 0;
   int _activeGiftComboCount = 0;
   Timer? _giftClearTimer;
+  int _giftJackpotCoins = 0;
+  int _giftJackpotToken = 0;
+  Timer? _giftJackpotTimer;
   VoiceRoomGift? _comboGift;
   VoiceRoomUser? _comboReceiver;
   int _comboSessionToken = 0;
@@ -1378,6 +1381,12 @@ class VoiceRoomController extends ChangeNotifier {
   VoiceRoomUser? get activeGiftSender => _activeGiftSender;
   VoiceRoomUser? get activeGiftReceiver => _activeGiftReceiver;
   int get activeGiftComboCount => _activeGiftComboCount;
+
+  /// Gold of the jackpot shown on the gift banner, 0 when there is none.
+  int get giftJackpotCoins => _giftJackpotCoins;
+
+  /// Changes with every jackpot, so two in a row both animate.
+  int get giftJackpotToken => _giftJackpotToken;
   VoiceRoomGift? get comboGift => _comboGift;
   VoiceRoomUser? get comboReceiver => _comboReceiver;
   int get comboSessionToken => _comboSessionToken;
@@ -2944,10 +2953,9 @@ class VoiceRoomController extends ChangeNotifier {
             VoiceRoomGiftSheet.syncCachedCoins(coins);
           }).catchError((_) {});
         }
+        final isJackpot = isGiftJackpot(giftCost: unitCoins * qty, rebateCoins: rebateCoins);
         // The one who won the gold feels it, also for a gift to yourself
-        if (isMeReceiver && isGiftJackpot(giftCost: unitCoins * qty, rebateCoins: rebateCoins)) {
-          unawaited(playGiftJackpotHaptic());
-        }
+        if (isJackpot && isMeReceiver) unawaited(playGiftJackpotHaptic());
         if (myId == null || sender.id.toString() != myId) {
           _playGiftAnimation(gift, sender, receiver);
           if (!isPrivate) {
@@ -2993,6 +3001,10 @@ class VoiceRoomController extends ChangeNotifier {
           if (guardsUpdated || messageUpdated) {
             notifyListeners();
           }
+        }
+        // After the banner of this gift is up. Private gifts show it only to the two people involved.
+        if (isJackpot && (!isPrivate || isMeSender || isMeReceiver)) {
+          _showGiftJackpot(gift, sender, receiver, rebateCoins);
         }
       }
     });
@@ -3159,13 +3171,18 @@ class VoiceRoomController extends ChangeNotifier {
     _activePlayingGift = gift;
     _activeGiftSender = sender;
     _activeGiftReceiver = receiver;
+    if (!isSameCombo) _clearGiftJackpot(); // it belonged to the banner before this one
     notifyListeners();
 
-    _giftClearTimer?.cancel();
-    final token = _giftPlayToken;
     // Snappy 2.6s left gift banner duration (resets on every combo tap); longer over a full-screen scene
     final bannerMs = VoiceRoomGiftSceneOverlay.playsFor(gift) ? 6000 : 2600;
-    _giftClearTimer = Timer(Duration(milliseconds: bannerMs), () {
+    _hideGiftBannerAfter(bannerMs);
+  }
+
+  void _hideGiftBannerAfter(int ms) {
+    _giftClearTimer?.cancel();
+    final token = _giftPlayToken;
+    _giftClearTimer = Timer(Duration(milliseconds: ms), () {
       if (_giftPlayToken == token) {
         _clearPlayingGift();
         notifyListeners();
@@ -3173,7 +3190,35 @@ class VoiceRoomController extends ChangeNotifier {
     });
   }
 
+  /// Shows the jackpot beside the combo count, if the banner of that gift is still up.
+  void _showGiftJackpot(VoiceRoomGift gift, VoiceRoomUser sender, VoiceRoomUser receiver, int coins) {
+    if (_activePlayingGift?.id != gift.id ||
+        _activeGiftSender?.id != sender.id ||
+        _activeGiftReceiver?.id != receiver.id) {
+      return;
+    }
+    const showMs = 2800;
+    _giftJackpotCoins = coins;
+    _giftJackpotToken++;
+    // The server answers a moment after the banner came up: keep it for the whole jackpot
+    _hideGiftBannerAfter(VoiceRoomGiftSceneOverlay.playsFor(gift) ? 6000 : showMs + 200);
+    _giftJackpotTimer?.cancel();
+    // Gone before the end of a long combo, so it does not look like every gift won
+    _giftJackpotTimer = Timer(const Duration(milliseconds: showMs), () {
+      _clearGiftJackpot();
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  void _clearGiftJackpot() {
+    _giftJackpotTimer?.cancel();
+    _giftJackpotTimer = null;
+    _giftJackpotCoins = 0;
+  }
+
   void _clearPlayingGift() {
+    _clearGiftJackpot();
     _activePlayingGift = null;
     _activeGiftSender = null;
     _activeGiftReceiver = null;

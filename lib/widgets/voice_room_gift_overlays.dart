@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
 import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
+import 'voice_room_gift_jackpot_label.dart';
 
 /// Compact left-side gift banner with a slanted right edge (live-room style).
 ///
@@ -18,12 +19,18 @@ class VoiceRoomSlantedGiftBanner extends StatefulWidget {
     required this.receiver,
     required this.gift,
     this.comboCount = 1,
+    this.jackpotCoins = 0,
+    this.jackpotToken = 0,
   });
 
   final VoiceRoomUser? sender;
   final VoiceRoomUser? receiver;
   final VoiceRoomGift gift;
   final int comboCount;
+
+  /// Shown beside the combo count when above 0; a new token plays the animation again.
+  final int jackpotCoins;
+  final int jackpotToken;
 
   @override
   State<VoiceRoomSlantedGiftBanner> createState() => _VoiceRoomSlantedGiftBannerState();
@@ -253,6 +260,13 @@ class _VoiceRoomSlantedGiftBannerState extends State<VoiceRoomSlantedGiftBanner>
             ),
           ),
         ),
+        if (widget.jackpotCoins > 0) ...[
+          SizedBox(width: 6.w),
+          VoiceRoomGiftJackpotLabel(
+            key: ValueKey('jackpot_${widget.jackpotToken}'),
+            coins: widget.jackpotCoins,
+          ),
+        ],
       ],
     );
 

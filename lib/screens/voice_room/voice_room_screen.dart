@@ -1261,6 +1261,8 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     receiver: controller.activeGiftReceiver,
                     gift: controller.activePlayingGift!,
                     comboCount: controller.activeGiftComboCount,
+                    jackpotCoins: controller.giftJackpotCoins,
+                    jackpotToken: controller.giftJackpotToken,
                   ),
                 ),
               ),
@@ -1331,7 +1333,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                 gift: controller.comboGift!,
                 sessionToken: controller.comboSessionToken,
                 onTap: () {
-                  HapticFeedback.lightImpact();
+                  // No haptic here: a vibration while sending gifts means a jackpot (gift_jackpot_haptic.dart)
                   final ok = controller.triggerComboTap();
                   if (!ok && mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(

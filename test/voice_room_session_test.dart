@@ -471,6 +471,39 @@ void main() {
     await finishToast(tester);
   });
 
+  testWidgets('a jackpot shows beside the combo count and goes away in time', (tester) async {
+    await openRoom(tester, _room());
+    Future<void> broadcast(int rebate) => answer(tester, 'voice_room:gift_broadcast', {
+          'roomId': 7,
+          'clientGiftId': socket.sentOf('voice_room:gift').last['clientGiftId'],
+          'sender': _me,
+          'receiver': socket.sentOf('voice_room:gift').last['receiver'],
+          'gift': {'id': 'gift_test', 'name': 'Rose', 'coins': 10},
+          'quantity': 1,
+          'rebateCoins': rebate,
+        });
+    await send(tester, host);
+    await broadcast(10); // the price itself is no jackpot
+    expect(find.text('JACKPOT'), findsNothing);
+
+    await send(tester, host);
+    await broadcast(19);
+    expect(controller.activeGiftComboCount, 2);
+    expect(find.text('JACKPOT'), findsOneWidget);
+    expect(find.text('+19'), findsOneWidget);
+    // The answer arrived in runAsync, so its timer runs in real time
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2850)));
+    await tester.pump();
+    expect(find.text('JACKPOT'), findsNothing);
+
+    await send(tester, host);
+    await broadcast(18);
+    await send(tester, other); // another banner does not take the jackpot over
+    await tester.pump();
+    expect(find.text('JACKPOT'), findsNothing);
+    await finishToast(tester);
+  });
+
   testWidgets('a gift refused after the guard list arrived costs no points',
       (tester) async {
     await openRoom(tester, _room());
