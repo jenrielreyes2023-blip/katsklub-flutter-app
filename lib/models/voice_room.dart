@@ -686,6 +686,8 @@ class VoiceRoomGift {
         return 'My love for you is as big as the ocean.';
       case 'gift_moonlit_waltz':
         return 'In every lifetime, I would still choose this dance with you.';
+      case 'gift_eternal_vow':
+        return 'With this rose, I give you my forever.';
       case 'gift_moonlight_blade':
         return 'Under this moon, my sword protects only you.';
       default:
@@ -906,6 +908,17 @@ class VoiceRoomGift {
       svgaUrl: '',
       filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/moonlit-waltz-film-v1.mp4',
       desc: 'An anime couple dances under a giant moon and shares a kiss, with sound',
+    ),
+    VoiceRoomGift(
+      id: 'gift_eternal_vow',
+      name: 'Eternal Vow',
+      coins: 25000.0,
+      icon: '',
+      emoji: '💍',
+      imageUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/eternal-vow-v1.webp',
+      svgaUrl: '',
+      filmUrl: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/gifts/eternal-vow-film-v1.mp4',
+      desc: 'An anime bride and groom among feathers, roses and crystals, with sound',
     ),
     VoiceRoomGift(
       id: 'gift_moonlight_blade',

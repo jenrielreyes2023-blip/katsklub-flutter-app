@@ -130,6 +130,7 @@ void main() {
       'gift_galaxy',
       'gift_blue_whale',
       'gift_moonlit_waltz',
+      'gift_eternal_vow',
       'gift_moonlight_blade',
     ]);
     expect(big.every((g) => g.filmUrl.endsWith('.mp4') && g.imageUrl.isNotEmpty), isTrue);
