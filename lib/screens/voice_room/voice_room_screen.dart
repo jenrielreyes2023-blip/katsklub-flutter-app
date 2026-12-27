@@ -270,6 +270,13 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
   final GlobalKey _chatAreaKey = GlobalKey();
 
+  /// Where the gift banner with the combo count ends, on the screen.
+  double? _giftBannerBottom() {
+    final chat = _chatAreaKey.currentContext?.findRenderObject();
+    if (chat is! RenderBox || !chat.hasSize) return null;
+    return chat.localToGlobal(Offset.zero).dy + 44.h;
+  }
+
   double? _chatBottom() {
     final box = _chatAreaKey.currentContext?.findRenderObject();
     return box is RenderBox && box.hasSize ? box.localToGlobal(Offset(0, box.size.height)).dy : null;
@@ -1244,7 +1251,31 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               ),
             ),
 
-          // Slanted gift banner, above the scenes so the sender's name stays readable
+          // Stacked non-interrupting floating image gift animations (e.g. Red Rose, Cat Fish)
+          for (final item in _activeImageGifts)
+            Positioned.fill(
+              key: ValueKey('image_gift_${item.token}'),
+              child: IgnorePointer(
+                child: VoiceRoomFloatingImageGiftOverlay(
+                  gift: item.gift,
+                  clearTop: _giftBannerBottom,
+                  onCompleted: () => _removeImageGift(item.token),
+                ),
+              ),
+            ),
+
+          // Full Screen SVGA Gift Player Animation Overlay (SVGA gifts)
+          if (controller.activePlayingGift != null &&
+              controller.activePlayingGift!.id != 'gift_rose' &&
+              controller.activePlayingGift!.svgaUrl.isNotEmpty &&
+              _svgaController != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: SVGAImage(_svgaController!),
+              ),
+            ),
+
+          // Slanted gift banner, above every gift animation so the sender's name and the combo count stay readable
           if (controller.activePlayingGift != null)
             Positioned(
               top: 0,
@@ -1265,29 +1296,6 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                     jackpotToken: controller.giftJackpotToken,
                   ),
                 ),
-              ),
-            ),
-
-          // Stacked non-interrupting floating image gift animations (e.g. Red Rose, Cat Fish)
-          for (final item in _activeImageGifts)
-            Positioned.fill(
-              key: ValueKey('image_gift_${item.token}'),
-              child: IgnorePointer(
-                child: VoiceRoomFloatingImageGiftOverlay(
-                  gift: item.gift,
-                  onCompleted: () => _removeImageGift(item.token),
-                ),
-              ),
-            ),
-
-          // Full Screen SVGA Gift Player Animation Overlay (SVGA gifts)
-          if (controller.activePlayingGift != null &&
-              controller.activePlayingGift!.id != 'gift_rose' &&
-              controller.activePlayingGift!.svgaUrl.isNotEmpty &&
-              _svgaController != null)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: SVGAImage(_svgaController!),
               ),
             ),
 

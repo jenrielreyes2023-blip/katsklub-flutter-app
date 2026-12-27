@@ -42,6 +42,8 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(find.text('+59,999'), findsOneWidget);
     expect(tester.getRect(find.byType(VoiceRoomGiftJackpotLabel)).right, lessThanOrEqualTo(360));
+    // Small gifts play from 44 below the top of the chat; the banner starts 2 below it
+    expect(tester.getSize(find.byType(VoiceRoomSlantedGiftBanner)).height, lessThanOrEqualTo(42));
     expect(tester.takeException(), isNull);
   });
 }

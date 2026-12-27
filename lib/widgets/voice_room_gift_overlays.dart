@@ -496,10 +496,14 @@ class VoiceRoomFloatingImageGiftOverlay extends StatefulWidget {
   const VoiceRoomFloatingImageGiftOverlay({
     super.key,
     required this.gift,
+    this.clearTop,
     this.onCompleted,
   });
 
   final VoiceRoomGift gift;
+
+  /// Global y the gift stays below, so it does not cover the combo count. Centred without it.
+  final double? Function()? clearTop;
   final VoidCallback? onCompleted;
 
   @override
@@ -511,6 +515,19 @@ class _VoiceRoomFloatingImageGiftOverlayState
     extends State<VoiceRoomFloatingImageGiftOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  double? _lowered;
+
+  /// How far below the centre the gift plays: under [VoiceRoomFloatingImageGiftOverlay.clearTop],
+  /// but on a short screen never down over the buttons at the bottom.
+  double _lowerBy() {
+    final box = context.findRenderObject();
+    final top = widget.clearTop?.call();
+    if (top == null || box is! RenderBox || !box.hasSize) return 0;
+    final middle = box.size.height / 2;
+    final half = 66.w; // of the gift picture at its largest
+    final wanted = top - box.localToGlobal(Offset.zero).dy + half + 6.h - middle;
+    return wanted.clamp(0.0, math.max(0.0, middle - half - 56.h));
+  }
 
   @override
   void initState() {
@@ -539,6 +556,8 @@ class _VoiceRoomFloatingImageGiftOverlayState
       animation: _controller,
       builder: (context, _) {
         final t = _controller.value;
+        // The first frame is still transparent; the places on the screen are known after it
+        if (t > 0) _lowered ??= _lowerBy();
 
         // Phase 1 (0.00 -> 0.36): Rise smoothly (+66.h -> 0) & fade in (0 -> 1)
         // Phase 2 (0.36 -> 0.44): Brief peak at top
@@ -576,7 +595,7 @@ class _VoiceRoomFloatingImageGiftOverlayState
 
         return Center(
           child: Transform.translate(
-            offset: Offset(0, dy),
+            offset: Offset(0, dy + (_lowered ?? 0)),
             child: Opacity(
               opacity: opacity.clamp(0.0, 1.0),
               child: Transform.rotate(
