@@ -129,7 +129,7 @@ void main() {
   testWidgets('tapping the Charm badge opens the levels', (tester) async {
     await pumpProfile(tester, {..._other, 'charmPoints': 479333}, 0);
     final badge = find.byType(CharmBadge).first;
-    expect(tester.widget<CharmBadge>(badge).level, 26);
+    expect(tester.widget<CharmBadge>(badge).level, 7);
     await tester.tap(badge);
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 60));

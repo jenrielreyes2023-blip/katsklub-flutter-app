@@ -302,14 +302,20 @@ class _LevelView extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            formatCount(progress.starts[level - 1]),
-            style: taskText(
-              14,
-              current ? colors.accent : colors.muted,
-              current ? FontWeight.w700 : FontWeight.w400,
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                formatCount(progress.starts[level - 1]),
+                style: taskText(
+                  14,
+                  current ? colors.accent : colors.muted,
+                  current ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
             ),
           ),
+          const SizedBox(width: 6),
           badge(level, 19),
         ],
       ),

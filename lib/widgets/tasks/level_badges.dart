@@ -4,7 +4,7 @@ import '../../models/user.dart';
 import 'embedded_images.dart';
 import 'task_page_parts.dart';
 
-/// Picture of a Charm level, 1 to 30.
+/// Picture of a Charm level. There are 30; levels above 21 are not used yet.
 ImageProvider charmBadgeImage(int level) {
   if (level <= 20) return AssetImage(User.getCharmBadgeAsset(level));
   return charmBadgeImages[level.clamp(21, 30) - 21];

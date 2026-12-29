@@ -1,12 +1,12 @@
 import 'dart:math' as math;
 
 /// Charm needed for each level, starting at level 1. Charm comes from the
-/// gifts someone receives and shows how popular they are.
+/// gifts someone receives and shows how popular they are. Same steps as WePlay,
+/// except that level 1 starts at 0 so that everyone has a badge.
 const List<int> charmLevelStarts = [
-  0, 100, 300, 600, 1000, 2000, 3500, 5500, 8000, 11000, //
-  15000, 20000, 26000, 33000, 41000, 50000, 60000, 72000, 85000, 100000,
-  130000, 160000, 210000, 270000, 350000, 450000, 560000, 700000, 900000,
-  1200000,
+  0, 4000, 12000, 30000, 80000, 160000, 300000, 500000, 1000000, 2000000, //
+  3500000, 6000000, 8500000, 12000000, 16000000, 26000000, 48000000,
+  86000000, 120000000, 240000000, 360000000,
 ];
 
 /// EXP needed for each Active level, starting at level 1. EXP comes from tasks.

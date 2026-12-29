@@ -14,7 +14,6 @@ import 'package:katsklub_flutter/models/voice_room.dart';
 import 'package:katsklub_flutter/screens/levels_screen.dart';
 import 'package:katsklub_flutter/screens/tasks_screen.dart';
 import 'package:katsklub_flutter/services/task_service.dart';
-import 'package:katsklub_flutter/widgets/tasks/embedded_images.dart';
 import 'package:katsklub_flutter/widgets/tasks/level_badges.dart';
 import 'package:katsklub_flutter/widgets/tasks/task_page_parts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,36 +67,33 @@ void main() {
   }
 
   group('levels', () {
-    test('Charm levels 1 to 20 stay as they were', () {
-      const old = {
-        0: 1, 99: 1, 100: 2, 299: 2, 300: 3, 999: 4, 1000: 5, 3499: 6, //
-        4645: 7, 7999: 8, 10999: 9, 11000: 10, 14999: 10, 15000: 11,
-        99999: 19, 100000: 20, 129999: 20,
+    test('Charm levels have the steps of WePlay', () {
+      const levels = {
+        0: 1, 1000: 1, 3999: 1, 4000: 2, 4645: 2, 12000: 3, 30000: 4, //
+        80000: 5, 141416: 5, 160000: 6, 300000: 7, 479333: 7, 500000: 8,
+        1000000: 9, 2000000: 10, 3500000: 11, 6000000: 12, 8500000: 13,
+        12000000: 14, 16000000: 15, 26000000: 16, 48000000: 17,
+        86000000: 18, 120000000: 19, 240000000: 20, 359999999: 20,
+        360000000: 21, 999999999: 21,
       };
-      old.forEach((charm, level) => expect(charmLevelFor(charm), level));
-    });
-
-    test('Charm goes on to level 30', () {
-      expect(charmLevelStarts, hasLength(30));
-      expect(charmLevelFor(130000), 21);
-      expect(charmLevelFor(479333), 26);
-      expect(charmLevelFor(1200000), 30);
-      expect(charmLevelFor(99999999), 30);
-      expect(charmBadgeImages, hasLength(10));
+      levels.forEach((charm, level) => expect(charmLevelFor(charm), level));
+      // From the screenshot: 141416 needs 18584 more for level 6
+      expect(LevelProgress(charmLevelStarts, 141416).missing, 18584);
+      expect(charmLevelStarts, hasLength(21));
     });
 
     test('nobody has a fixed level any more', () {
       final user = User.fromJson(
         const {'id': '2', 'username': 'jayriel', 'charmPoints': 479333},
       );
-      expect(user.charmLevel, 26);
+      expect(user.charmLevel, 7);
     });
 
     test('a room event without points still shows its level', () {
       VoiceRoomUser user(Map<String, dynamic> json) =>
           VoiceRoomUser.fromJson({'id': 9, 'username': 'x', ...json});
       expect(user({'charmLevel': 12}).charmLevel, 12);
-      expect(user({'charmLevel': 20, 'charmPoints': 479333}).charmLevel, 26);
+      expect(user({'charmLevel': 20, 'charmPoints': 479333}).charmLevel, 7);
       expect(user({}).charmLevel, 1);
     });
 
