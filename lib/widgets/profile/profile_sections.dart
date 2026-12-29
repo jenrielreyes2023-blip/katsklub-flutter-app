@@ -1,12 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../config/api_config.dart';
 import '../../models/post.dart';
 import '../../models/user.dart';
-import '../../models/voice_room.dart';
 import '../../screens/webview_screen.dart';
 import '../../widgets/profile_music_badge.dart';
 import 'profile_achievements.dart';
@@ -128,15 +126,11 @@ class ProfileBio extends StatelessWidget {
     super.key,
     required this.user,
     required this.isOwnProfile,
-    this.activeVoiceRoom,
-    this.onOpenVoiceRoom,
     this.isTabActive = true,
   });
 
   final User user;
   final bool isOwnProfile;
-  final VoiceRoom? activeVoiceRoom;
-  final VoidCallback? onOpenVoiceRoom;
   final bool isTabActive;
 
   @override
@@ -167,8 +161,7 @@ class ProfileBio extends StatelessWidget {
         ),
     ];
 
-    final hasContent = activeVoiceRoom != null ||
-        achievementKeys.isNotEmpty ||
+    final hasContent = achievementKeys.isNotEmpty ||
         hasRoleTitle ||
         user.hasProfileMusic ||
         secondaryLines.isNotEmpty ||
@@ -182,27 +175,10 @@ class ProfileBio extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (achievementKeys.isNotEmpty || activeVoiceRoom != null) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (achievementKeys.isNotEmpty)
-                  Expanded(
-                    child: ProfileAchievementPillGroup(
-                      achievementKeys: achievementKeys,
-                    ),
-                  )
-                else
-                  const Spacer(),
-                if (activeVoiceRoom != null) ...[
-                  if (achievementKeys.isNotEmpty) const SizedBox(width: 8),
-                  _buildClubhousePill(context, activeVoiceRoom!),
-                ],
-              ],
-            ),
-          ],
+          if (achievementKeys.isNotEmpty)
+            ProfileAchievementPillGroup(achievementKeys: achievementKeys),
           if (hasRoleTitle || user.hasProfileMusic) ...[
-            if (achievementKeys.isNotEmpty || activeVoiceRoom != null)
+            if (achievementKeys.isNotEmpty)
               const SizedBox(height: 5),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -355,36 +331,6 @@ class ProfileBio extends StatelessWidget {
               }).toList(),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildClubhousePill(BuildContext context, VoiceRoom room) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        HapticFeedback.lightImpact();
-        ProfileMusicBadge.pauseAll();
-        onOpenVoiceRoom?.call();
-      },
-      child: Stack(
-        alignment: Alignment.centerRight,
-        children: [
-          Image.asset(
-            'assets/klubhouse/klubhouse-lv01-gray.png',
-            height: 15.h,
-            fit: BoxFit.contain,
-          ),
-          if (room.isLocked)
-            Positioned(
-              right: 4.w,
-              child: Icon(
-                Icons.lock_rounded,
-                size: 8.r,
-                color: Colors.white,
-              ),
-            ),
         ],
       ),
     );

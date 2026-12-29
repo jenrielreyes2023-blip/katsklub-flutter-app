@@ -720,6 +720,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                             isOwnProfile ? _handleChangeCoverPhoto : null,
                         onViewCover: _handleViewCoverPhoto,
                         extraHeaderAction: widget.extraHeaderAction,
+                        voiceRoom: _activeVoiceRoom,
+                        onOpenVoiceRoom: _openVoiceRoom,
                       )),
                     ),
                     AnchoredSliverToBoxAdapter(
@@ -745,12 +747,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                               builder: (context, _) => ProfileBio(
                                 user: _profileUser,
                                 isOwnProfile: isOwnProfile,
-                                activeVoiceRoom: _activeVoiceRoom,
                                 isTabActive: widget.isTabActive &&
                                     _tabController.index == 0,
-                                onOpenVoiceRoom: _activeVoiceRoom == null
-                                    ? null
-                                    : () => _openVoiceRoom(_activeVoiceRoom!),
                               ),
                             ),
                             const SizedBox(height: 8),

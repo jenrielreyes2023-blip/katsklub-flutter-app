@@ -1,3 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:katsklub_flutter/widgets/profile/klubhouse_house.dart';
+import 'package:katsklub_flutter/widgets/profile/profile_achievements.dart';
+import 'package:katsklub_flutter/widgets/profile/profile_hero_header.dart';
+import 'package:katsklub_flutter/widgets/profile/profile_sections.dart';
+import 'package:katsklub_flutter/widgets/tasks/embedded_images.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -71,8 +78,7 @@ void main() {
       addTearDown(tester.view.reset);
       final client = MockClient((_) async => http.Response('{}', 404));
       await http.runWithClient(() async {
-        Rect avatar() =>
-            tester.getRect(find.byType(UserAvatarWithFrame).first);
+        Rect avatar() => tester.getRect(find.byType(UserAvatarWithFrame).first);
         double belowHeader() =>
             tester.getTopLeft(find.byType(CustomScrollView).first).dy +
             tester
@@ -180,5 +186,71 @@ void main() {
     expect(tester.getRect(find.byType(CharmPill)).right, lessThan(320));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('a Klubhouse that loads late moves nothing on the profile',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final answer = Completer<http.Response>();
+    final client = MockClient(
+      (request) => request.url.path.contains('/api/voice-rooms/user/')
+          ? answer.future
+          : Future.value(http.Response('{}', 404)),
+    );
+    await http.runWithClient(() async {
+      await pumpProfile(
+        tester,
+        {
+          ..._other,
+          'gender': 'Female',
+          'achievements': ['stars_catcher', 'soulmate', 'richie_rich'],
+        },
+        0,
+      );
+      List<Rect> places() => [
+            tester.getRect(find.byType(ProfileAvatar)),
+            tester.getRect(find.byType(ProfileAchievementPillGroup)),
+            tester.getRect(find.byType(ProfileTabBar, skipOffstage: false)),
+          ];
+      final before = places();
+      expect(find.byType(KlubhouseHouse), findsNothing);
+
+      answer.complete(
+        http.Response(
+          jsonEncode({
+            'ok': true,
+            'hasRoom': true,
+            'room': {'id': 3, 'title': 'Tambayan'},
+          }),
+          200,
+        ),
+      );
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final house = tester.getRect(find.byType(KlubhouseHouse));
+      expect(places(), before);
+      expect(find.byType(KlubhouseHouse).hitTestable(), findsOneWidget);
+      expect(house.top, greaterThan(before[0].bottom - 5));
+      expect(house.center.dx, closeTo(before[0].center.dx, 1));
+      expect(house.bottom, lessThanOrEqualTo(before[1].top + 5));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 11));
+    }, () => client);
+  });
+
+  test('the house colour follows the gender, but not a hidden one', () {
+    MemoryImage house(String? gender, {bool show = true}) =>
+        KlubhouseHouse.imageFor(
+          User.fromJson({..._me, 'gender': gender, 'profileShowGender': show}),
+        );
+    expect(house('Male'), same(klubhouseImages[0]));
+    expect(house('Female'), same(klubhouseImages[1]));
+    for (final other in ['Non-binary', 'Prefer not to say', '', null]) {
+      expect(house(other), same(klubhouseImages[2]));
+    }
+    expect(house('Male', show: false), same(klubhouseImages[2]));
   });
 }

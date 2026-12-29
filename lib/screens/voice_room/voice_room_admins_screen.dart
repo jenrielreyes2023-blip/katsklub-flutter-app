@@ -503,7 +503,7 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                                 ),
                                               ),
                                               SizedBox(height: 2.5.h),
-                                              CharmBadge(level: admin.charmLevel, height: 11.h),
+                                              CharmBadge(level: admin.charmLevel, height: 9.5.r),
                                             ],
                                           ),
                                         ),

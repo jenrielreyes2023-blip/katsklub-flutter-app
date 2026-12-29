@@ -450,7 +450,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
 
                           // Row 2: Charm Level badge directly below Name
                           SizedBox(height: 4.h),
-                          CharmBadge(level: widget.user.charmLevel, height: 13.h),
+                          CharmBadge(level: widget.user.charmLevel, height: 10.r),
 
                           // Row 3: Place / Location directly below Charm Level
                           SizedBox(height: 4.h),

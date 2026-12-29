@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/daily_reward_item.dart';
 import '../../models/story.dart';
 import '../../models/user.dart';
+import '../../models/voice_room.dart';
 import '../../providers/theme_provider.dart';
 import '../../screens/levels_screen.dart';
 import '../../screens/shop_screen.dart';
@@ -20,6 +21,7 @@ import '../../widgets/remote_themed_icon.dart';
 import '../../widgets/special_name_text.dart';
 import '../../widgets/tasks/level_badges.dart';
 import '../../widgets/user_avatar_with_frame.dart';
+import 'klubhouse_house.dart';
 
 class TopInsetClipper extends CustomClipper<Rect> {
   const TopInsetClipper({required this.topInset});
@@ -66,6 +68,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
     this.onViewCover,
     this.isUpdatingCover = false,
     this.extraHeaderAction,
+    this.voiceRoom,
+    this.onOpenVoiceRoom,
   });
 
   static const String _backSvg =
@@ -107,6 +111,10 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback? onViewCover;
   final bool isUpdatingCover;
   final Widget? extraHeaderAction;
+
+  /// The Klubhouse of this person, if there is one.
+  final VoiceRoom? voiceRoom;
+  final ValueChanged<VoiceRoom>? onOpenVoiceRoom;
   Widget? _cachedStaticCover;
   String? _cachedStaticCoverKey;
 
@@ -237,6 +245,13 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
         .clamp(0.0, coverHeight * 0.4);
     final avatarTop = anchorY - overlap;
     final identityTop = anchorY - 20.h;
+    // Uses free space below the avatar, so showing it later moves nothing
+    final houseSize = 27.r;
+    final houseTop = anchorY +
+        math.min(
+          avatarSize - overlap + 7.r,
+          belowCover + bottomPad - houseSize - 2,
+        );
     final double coverBottomSolidHeight =
         math.min(20.h + 2.0, coverVisibleHeight * 0.28);
     final double coverBottomFadeHeight =
@@ -598,6 +613,23 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
             ),
           ),
 
+          if (voiceRoom case final room? when heroContentOpacity > 0.15)
+            Positioned(
+              right: 16.w,
+              top: houseTop - 4,
+              width: avatarSize,
+              height: houseSize + 8,
+              child: Opacity(
+                opacity: heroContentOpacity,
+                child: KlubhouseHouse(
+                  user: user,
+                  room: room,
+                  size: houseSize,
+                  onTap: () => onOpenVoiceRoom?.call(room),
+                ),
+              ),
+            ),
+
           // 5. Floating -> Pinned Top Bar (TikTok style over slim cover photo)
           Positioned(
             top: 0,
@@ -864,7 +896,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.overlap != overlap ||
         oldDelegate.belowCover != belowCover ||
         oldDelegate.bottomPad != bottomPad ||
-        oldDelegate.extraHeaderAction != extraHeaderAction;
+        oldDelegate.extraHeaderAction != extraHeaderAction ||
+        oldDelegate.voiceRoom != voiceRoom;
   }
 }
 

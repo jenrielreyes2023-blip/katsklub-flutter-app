@@ -733,7 +733,7 @@ class _UserChatBubble extends StatelessWidget {
                 ),
               ],
               SizedBox(width: 4.w),
-              CharmBadge(level: msg.sender.charmLevel, height: 11.5.h),
+              CharmBadge(level: msg.sender.charmLevel, height: 9.5.r),
             ],
           ),
           SizedBox(height: 3.h),

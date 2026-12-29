@@ -678,7 +678,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                                       ),
                                     ),
                                   if (showCharmBadge)
-                                    CharmBadge(level: u.charmLevel, height: 12.h),
+                                    CharmBadge(level: u.charmLevel, height: 9.5.r),
                                   if (!entry.isHost &&
                                       !entry.isAdmin &&
                                       entry.seatIndex == null &&
@@ -998,7 +998,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          CharmBadge(level: u.charmLevel, height: 12.h),
+                                          CharmBadge(level: u.charmLevel, height: 9.5.r),
                                         ],
                                       ),
                                     ],
@@ -1087,7 +1087,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                         ],
                       ),
                       SizedBox(height: 3.h),
-                      CharmBadge(level: myRoomUser.charmLevel, height: 12.h),
+                      CharmBadge(level: myRoomUser.charmLevel, height: 9.5.r),
                     ],
                   ),
                 ),
@@ -1257,7 +1257,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                         Row(
                           children: [
                             if (showCharmBadge) ...[
-                              CharmBadge(level: u.charmLevel, height: 12.h),
+                              CharmBadge(level: u.charmLevel, height: 9.5.r),
                               SizedBox(width: 4.w),
                             ],
                             Flexible(
