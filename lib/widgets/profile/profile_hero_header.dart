@@ -506,42 +506,25 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                             color: Color(0xFF1D9BF0),
                           ),
                         ],
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => LevelsScreen(user: user),
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(5, 4, 8, 4),
-                            child: CharmPill(
-                              level: user.charmLevel,
-                              points: user.charmPoints,
-                              height: 16.5.h,
-                            ),
-                          ),
-                        ),
                       ],
                     ),
-                    if (usernameText.isNotEmpty) ...[
-                      SizedBox(height: 1.h),
-                      Text(
-                        '@$usernameText',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          fontSize: 12.sp,
-                          fontWeight: FontWeight.w500,
-                          color: isDark
-                              ? const Color(0xFF9CA3AF)
-                              : const Color(0xFF6B7280),
-                          height: 1.2,
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => LevelsScreen(user: user),
                         ),
                       ),
-                    ],
-                    SizedBox(height: 7.h),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(0, 5, 12, 5),
+                        child: CharmPill(
+                          level: user.charmLevel,
+                          points: user.charmPoints,
+                          height: 12.h,
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 3.h),
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
