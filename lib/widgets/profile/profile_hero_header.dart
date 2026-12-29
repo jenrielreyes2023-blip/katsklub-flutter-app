@@ -520,7 +520,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                         child: CharmPill(
                           level: user.charmLevel,
                           points: user.charmPoints,
-                          height: 12.h,
+                          height: 9.5.r,
                         ),
                       ),
                     ),
