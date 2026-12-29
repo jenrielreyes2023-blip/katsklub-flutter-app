@@ -19,6 +19,7 @@ import 'services/global_audio_player_service.dart';
 import 'services/pixel_buddy_settings.dart';
 import 'utils/update_checker.dart';
 import 'utils/app_route_observer.dart';
+import 'utils/screen_scale.dart';
 import 'providers/theme_provider.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -215,7 +216,7 @@ class _KatsKlubAppState extends State<KatsKlubApp> with WidgetsBindingObserver {
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {
           return ScreenUtilInit(
-            designSize: const Size(360, 690),
+            designSize: designSizeFor(MediaQuery.sizeOf(context)),
             minTextAdapt: true,
             splitScreenMode: true,
             fontSizeResolver: (fontSize, instance) {
