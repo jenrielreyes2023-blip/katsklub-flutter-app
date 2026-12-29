@@ -5,6 +5,7 @@ import '../models/user.dart';
 import '../screens/top_users_screen.dart';
 import '../screens/user_profile_screen.dart';
 import '../services/feed_service.dart';
+import 'tasks/level_badges.dart';
 import 'loading_skeletons.dart';
 import 'special_name_text.dart';
 
@@ -170,14 +171,8 @@ class _TopUsersHomeCardState extends State<TopUsersHomeCard>
     }
   }
 
-  Widget _buildCharmLevelBadge(int level) {
-    return Image.asset(
-      User.getCharmBadgeAsset(level),
-      height: 14,
-      cacheHeight: 42,
-      fit: BoxFit.contain,
-    );
-  }
+  Widget _buildCharmLevelBadge(int level) =>
+      CharmBadge(level: level, height: 14);
 
   Widget _buildSkeletonContent(BuildContext context, bool isDark) {
     return SkeletonPulse(

@@ -6,6 +6,7 @@ import '../models/user.dart';
 import '../services/feed_service.dart';
 import '../widgets/special_name_text.dart';
 import '../widgets/loading_skeletons.dart';
+import '../widgets/tasks/level_badges.dart';
 import 'user_profile_screen.dart';
 
 class TopUser {
@@ -227,13 +228,8 @@ class _TopUsersScreenState extends State<TopUsersScreen>
     );
   }
 
-  Widget _buildCharmLevelBadge(int level) {
-    return Image.asset(
-      User.getCharmBadgeAsset(level),
-      height: 14,
-      fit: BoxFit.contain,
-    );
-  }
+  Widget _buildCharmLevelBadge(int level) =>
+      CharmBadge(level: level, height: 14);
 
   Color _getRankColor(int rank) {
     switch (rank) {

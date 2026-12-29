@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../models/voice_room.dart';
 import '../services/voice_room_controller.dart';
+import 'tasks/level_badges.dart';
 import 'custom_icons.dart';
 import 'special_name_text.dart';
 
@@ -732,14 +733,7 @@ class _UserChatBubble extends StatelessWidget {
                 ),
               ],
               SizedBox(width: 4.w),
-              Image.asset(
-                msg.sender.charmBadgeAsset,
-                height: 11.5.h,
-                cacheHeight: 36,
-                gaplessPlayback: true,
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-              ),
+              CharmBadge(level: msg.sender.charmLevel, height: 11.5.h),
             ],
           ),
           SizedBox(height: 3.h),

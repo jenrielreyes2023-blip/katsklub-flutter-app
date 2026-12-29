@@ -7,6 +7,7 @@ import '../models/voice_room.dart';
 import '../screens/user_profile_screen.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
+import 'tasks/level_badges.dart';
 import 'profile_cover_media.dart';
 import 'special_name_text.dart';
 import 'user_avatar_with_frame.dart';
@@ -449,13 +450,7 @@ class _VoiceRoomProfileCardState extends State<VoiceRoomProfileCard> {
 
                           // Row 2: Charm Level badge directly below Name
                           SizedBox(height: 4.h),
-                          Image.asset(
-                            widget.user.charmBadgeAsset,
-                            height: 13.h,
-                            cacheHeight: 39,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                          ),
+                          CharmBadge(level: widget.user.charmLevel, height: 13.h),
 
                           // Row 3: Place / Location directly below Charm Level
                           SizedBox(height: 4.h),

@@ -8,8 +8,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:katsklub_flutter/models/user.dart';
 import 'package:katsklub_flutter/providers/theme_provider.dart';
+import 'package:katsklub_flutter/screens/levels_screen.dart';
 import 'package:katsklub_flutter/screens/profile_screen.dart';
 import 'package:katsklub_flutter/services/auth_service.dart';
+import 'package:katsklub_flutter/widgets/tasks/level_badges.dart';
 import 'package:katsklub_flutter/widgets/user_avatar_with_frame.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -122,5 +124,19 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 11));
     }, () => client);
+  });
+
+  testWidgets('tapping the Charm badge opens the levels', (tester) async {
+    await pumpProfile(tester, {..._other, 'charmPoints': 479333}, 0);
+    final badge = find.byType(CharmBadge).first;
+    expect(tester.widget<CharmBadge>(badge).level, 26);
+    await tester.tap(badge);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.byType(LevelsScreen), findsOneWidget);
+    expect(find.text('479,333 Charm'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
   });
 }

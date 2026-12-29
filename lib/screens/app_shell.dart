@@ -25,6 +25,7 @@ import 'user_profile_screen.dart';
 import 'notifications_screen.dart';
 import 'post_detail_screen.dart';
 import '../services/push_notification_service.dart';
+import '../services/task_service.dart';
 import '../services/tencent_chat_service.dart';
 import '../services/trtc_call_service.dart';
 import '../services/jackaroo_invite_service.dart';
@@ -46,6 +47,9 @@ class AppShell extends StatefulWidget {
 
   static final ValueNotifier<int> activeTabNotifier = ValueNotifier<int>(0);
   static final ValueNotifier<int> refreshFeedNotifier = ValueNotifier<int>(0);
+
+  /// Shows the Home tab as it is, without reloading the feed.
+  static void openHomeTab() => activeTabNotifier.value = 0;
 
   static void navigateToHomeFeed() {
     activeTabNotifier.value = 0;
@@ -73,6 +77,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _currentUser = widget.user;
+    TaskService.clear();
     normalVideoOverlayController.addListener(_syncNormalVideoOverlayHistory);
     AppShell.activeTabNotifier.addListener(_handleActiveTabChanged);
     AppShell.refreshFeedNotifier.addListener(_handleRefreshFeedChanged);
@@ -120,6 +125,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.user.id != widget.user.id) {
       MessagesInboxScreen.clearCache();
+      TaskService.clear();
       setState(() {
         _currentUser = widget.user;
         _selectedIndex = 0;
@@ -410,6 +416,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _mountedTabs.add(index);
       _selectedIndex = index;
     });
+    // Kept in step, or asking for the tab it still holds would do nothing
+    AppShell.activeTabNotifier.value = index;
   }
 
   void _openMessagesPage() {

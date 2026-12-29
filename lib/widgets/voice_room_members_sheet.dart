@@ -7,6 +7,7 @@ import '../models/voice_room.dart';
 import '../providers/theme_provider.dart';
 import '../screens/user_profile_screen.dart';
 import '../services/voice_room_controller.dart';
+import 'tasks/level_badges.dart';
 import 'smooth_bottom_sheet.dart';
 import 'special_name_text.dart';
 
@@ -677,13 +678,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                                       ),
                                     ),
                                   if (showCharmBadge)
-                                    Image.asset(
-                                      u.charmBadgeAsset,
-                                      height: 12.h,
-                                      cacheHeight: 36,
-                                      fit: BoxFit.contain,
-                                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                                    ),
+                                    CharmBadge(level: u.charmLevel, height: 12.h),
                                   if (!entry.isHost &&
                                       !entry.isAdmin &&
                                       entry.seatIndex == null &&
@@ -1003,13 +998,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          Image.asset(
-                                            u.charmBadgeAsset,
-                                            height: 12.h,
-                                            cacheHeight: 36,
-                                            fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                                          ),
+                                          CharmBadge(level: u.charmLevel, height: 12.h),
                                         ],
                                       ),
                                     ],
@@ -1098,13 +1087,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                         ],
                       ),
                       SizedBox(height: 3.h),
-                      Image.asset(
-                        myRoomUser.charmBadgeAsset,
-                        height: 12.h,
-                        cacheHeight: 36,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                      ),
+                      CharmBadge(level: myRoomUser.charmLevel, height: 12.h),
                     ],
                   ),
                 ),
@@ -1274,13 +1257,7 @@ class _VoiceRoomMembersSheetState extends State<VoiceRoomMembersSheet> {
                         Row(
                           children: [
                             if (showCharmBadge) ...[
-                              Image.asset(
-                                u.charmBadgeAsset,
-                                height: 12.h,
-                                cacheHeight: 36,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                              ),
+                              CharmBadge(level: u.charmLevel, height: 12.h),
                               SizedBox(width: 4.w),
                             ],
                             Flexible(

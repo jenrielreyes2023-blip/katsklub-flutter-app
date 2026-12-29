@@ -57,7 +57,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
       'items': [
         {
           'question': 'What are Charm Points?',
-          'answer': 'Charm Points are rewards earned by interacting, receiving likes, and playing games on KatsKlub. You can use Charm Points to unlock new postcard themes in the Shop.'
+          'answer': 'Charm shows how popular you are. You get 1 Charm for every 5 coins of a gift you receive in a voice room. Tap the badge next to a name on a profile to see all the levels.'
         },
         {
           'question': 'How do I buy a postcard theme?',

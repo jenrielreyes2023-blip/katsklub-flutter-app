@@ -10,6 +10,7 @@ import '../../services/voice_room_controller.dart';
 import '../../widgets/special_name_text.dart';
 import '../../widgets/voice_room_gift_sheet.dart';
 import '../../widgets/voice_room_profile_card.dart';
+import '../../widgets/tasks/level_badges.dart';
 
 class VoiceRoomAdminsScreen extends StatefulWidget {
   final VoiceRoom room;
@@ -219,27 +220,6 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
           color: const Color(0xFF4B5563),
           fontSize: 12.sp,
           fontWeight: FontWeight.w400,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCharmFallbackBadge(int charmLevel) {
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.h),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFF472B6), Color(0xFFEC4899)],
-        ),
-        borderRadius: BorderRadius.circular(6.r),
-      ),
-      child: Text(
-        'Lv.$charmLevel',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: 7.5.sp,
-          fontWeight: FontWeight.w400,
-          height: 1.1,
         ),
       ),
     );
@@ -523,15 +503,7 @@ class _VoiceRoomAdminsScreenState extends State<VoiceRoomAdminsScreen> {
                                                 ),
                                               ),
                                               SizedBox(height: 2.5.h),
-                                              Image.asset(
-                                                admin.charmBadgeAsset,
-                                                height: 11.h,
-                                                cacheHeight: 33,
-                                                fit: BoxFit.contain,
-                                                errorBuilder: (_, __, ___) =>
-                                                    _buildCharmFallbackBadge(
-                                                        admin.charmLevel),
-                                              ),
+                                              CharmBadge(level: admin.charmLevel, height: 11.h),
                                             ],
                                           ),
                                         ),

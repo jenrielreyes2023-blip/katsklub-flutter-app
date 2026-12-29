@@ -11,9 +11,11 @@ import 'dart:math' as math;
 import '../config/api_config.dart';
 import '../models/post.dart';
 import '../models/story.dart';
+import '../models/task_status.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
+import '../services/task_service.dart';
 import '../utils/motion_prefs.dart';
 import '../utils/shimmer_clock.dart';
 import '../widgets/comments_modal.dart';
@@ -26,6 +28,7 @@ import '../widgets/remote_themed_icon.dart';
 import '../widgets/share_post_sheet.dart';
 import '../widgets/story_avatar.dart';
 import '../widgets/suggestions_rail.dart';
+import '../widgets/tasks/task_page_parts.dart';
 import '../widgets/user_avatar_with_frame.dart';
 import 'create_story_screen.dart';
 import 'image_viewer_screen.dart';
@@ -33,6 +36,7 @@ import 'notifications_screen.dart';
 import 'post_detail_screen.dart';
 import 'repost_post_screen.dart';
 import 'story_viewer_screen.dart';
+import 'tasks_screen.dart';
 import 'user_profile_screen.dart';
 import 'user_relations_screen.dart';
 import 'vertical_gallery_screen.dart';
@@ -1721,6 +1725,7 @@ class _HomeScreenState extends State<HomeScreen>
       _isHomeMenuOpen = true;
     });
     _isHeaderVisibleNotifier.value = true;
+    unawaited(TaskService().load().then<void>((_) {}, onError: (_) {}));
 
     await showModalBottomSheet<void>(
       context: context,
@@ -1921,6 +1926,24 @@ class _HomeMenuSheet extends StatelessWidget {
                       },
                     ),
                     Divider(height: 1, thickness: 0.5, indent: 14.w, color: dividerColor),
+                    ValueListenableBuilder<TaskStatus?>(
+                      valueListenable: TaskService.statusNotifier,
+                      builder: (context, status, _) => _HomeMenuItem(
+                        label: 'Tasks',
+                        paw: true,
+                        dot: status?.hasClaim ?? false,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => TasksScreen(user: user),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Divider(height: 1, thickness: 0.5, indent: 14.w, color: dividerColor),
                     _HomeMenuItem(
                       label: 'Mini-Games',
                       icon: Icons.videogame_asset_outlined,
@@ -2021,15 +2044,23 @@ class _HomeMenuSheet extends StatelessWidget {
 class _HomeMenuItem extends StatelessWidget {
   const _HomeMenuItem({
     required this.label,
-    required this.icon,
+    this.icon,
     required this.onTap,
     this.color,
+    this.paw = false,
+    this.dot = false,
   });
 
   final String label;
-  final IconData icon;
+  final IconData? icon;
   final VoidCallback onTap;
   final Color? color;
+
+  /// A paw print instead of [icon].
+  final bool paw;
+
+  /// Something is ready to claim.
+  final bool dot;
 
   @override
   Widget build(BuildContext context) {
@@ -2058,7 +2089,11 @@ class _HomeMenuItem extends StatelessWidget {
                   ),
                 ),
               ),
-              Icon(icon, color: resolvedColor, size: 18.5.r),
+              if (dot) ...[const ClaimDot(), SizedBox(width: 8.w)],
+              if (paw)
+                PawIcon(size: 18.5.r, color: resolvedColor)
+              else
+                Icon(icon, color: resolvedColor, size: 18.5.r),
             ],
           ),
         ),

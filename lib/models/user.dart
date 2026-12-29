@@ -1,3 +1,5 @@
+import 'levels.dart';
+
 class User {
   const User({
     this.id,
@@ -42,6 +44,7 @@ class User {
     this.featuredPhotos = const [],
     this.pinnedPostId,
     this.charmPoints = 0,
+    this.exp = 0,
     this.recentVisitors = const [],
     this.newVisitorsCount = 0,
     this.profileMusicUrl,
@@ -93,6 +96,9 @@ class User {
   final List<FeaturedPhoto> featuredPhotos;
   final int? pinnedPostId;
   final int charmPoints;
+
+  /// From tasks; gives the Active level.
+  final int exp;
   final List<ProfileVisitorInfo> recentVisitors;
   final int newVisitorsCount;
   final String? profileMusicUrl;
@@ -182,6 +188,7 @@ class User {
       featuredPhotos: _readFeaturedPhotos(json['featuredPhotos'] ?? json['featured_photos']),
       pinnedPostId: json['pinnedPostId'] != null ? _readInt(json['pinnedPostId']) : (json['pinned_post_id'] != null ? _readInt(json['pinned_post_id']) : null),
       charmPoints: _readInt(json['charmPoints'] ?? json['charm_points']),
+      exp: _readInt(json['exp']),
       recentVisitors: (json['recentVisitors'] as List?)
               ?.map((item) => ProfileVisitorInfo.fromJson(item as Map<String, dynamic>))
               .toList() ??
@@ -214,34 +221,9 @@ class User {
     return 'KatsKlub user';
   }
 
-  int get charmLevel {
-    if (username?.toLowerCase() == 'jayriel' || id == '2') {
-      return 20;
-    }
-    if (charmPoints < 100) return 1;
-    if (charmPoints < 300) return 2;
-    if (charmPoints < 600) return 3;
-    if (charmPoints < 1000) return 4;
-    if (charmPoints < 2000) return 5;
-    if (charmPoints < 3500) return 6;
-    if (charmPoints < 5500) return 7;
-    if (charmPoints < 8000) return 8;
-    if (charmPoints < 11000) return 9;
-    if (charmPoints < 15000) return 10;
-    if (charmPoints < 20000) return 11;
-    if (charmPoints < 26000) return 12;
-    if (charmPoints < 33000) return 13;
-    if (charmPoints < 41000) return 14;
-    if (charmPoints < 50000) return 15;
-    if (charmPoints < 60000) return 16;
-    if (charmPoints < 72000) return 17;
-    if (charmPoints < 85000) return 18;
-    if (charmPoints < 100000) return 19;
-    return 20;
-  }
+  int get charmLevel => charmLevelFor(charmPoints);
 
-  String get charmBadgeAsset => getCharmBadgeAsset(charmLevel);
-
+  /// Levels 1 to 20 only; use CharmBadge to show any level.
   static String getCharmBadgeAsset(int level) {
     final lvl = level.clamp(1, 20);
     final formatted = lvl.toString().padLeft(2, '0');
@@ -426,6 +408,7 @@ class User {
       featuredPhotos: nextFeaturedPhotos,
       pinnedPostId: nextPinnedPostId,
       charmPoints: nextCharmPoints,
+      exp: exp,
       recentVisitors: nextRecentVisitors,
       newVisitorsCount: nextNewVisitorsCount,
       profileMusicUrl: profileMusicUrl ?? this.profileMusicUrl,

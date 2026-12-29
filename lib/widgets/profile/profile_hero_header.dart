@@ -7,6 +7,7 @@ import '../../models/daily_reward_item.dart';
 import '../../models/story.dart';
 import '../../models/user.dart';
 import '../../providers/theme_provider.dart';
+import '../../screens/levels_screen.dart';
 import '../../screens/shop_screen.dart';
 import '../../services/daily_rewards_service.dart';
 import '../../services/feed_service.dart';
@@ -17,6 +18,7 @@ import '../../widgets/presence_avatar_dot.dart';
 import '../../widgets/profile_cover_media.dart';
 import '../../widgets/remote_themed_icon.dart';
 import '../../widgets/special_name_text.dart';
+import '../../widgets/tasks/level_badges.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 
 class TopInsetClipper extends CustomClipper<Rect> {
@@ -504,11 +506,20 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                             color: Color(0xFF1D9BF0),
                           ),
                         ],
-                        const SizedBox(width: 5),
-                        Image.asset(
-                          User.getCharmBadgeAsset(user.charmLevel),
-                          height: 15.h,
-                          fit: BoxFit.contain,
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => LevelsScreen(user: user),
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(5, 4, 8, 4),
+                            child: CharmBadge(
+                              level: user.charmLevel,
+                              height: 15.h,
+                            ),
+                          ),
                         ),
                       ],
                     ),
