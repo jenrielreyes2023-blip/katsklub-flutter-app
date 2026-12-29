@@ -13,6 +13,7 @@ import 'package:katsklub_flutter/services/feed_service.dart';
 import 'package:katsklub_flutter/widgets/post_card.dart';
 import 'package:katsklub_flutter/widgets/profile/profile_achievements.dart';
 import 'package:katsklub_flutter/widgets/profile/profile_sections.dart';
+import 'package:katsklub_flutter/widgets/profile/profile_slivers.dart';
 import 'package:katsklub_flutter/widgets/profile_effect_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,9 +24,15 @@ class _FakePostsApi {
   bool failing = false;
   int total = 5;
   Set<int> reels = {};
+  Set<int> discussions = {};
+  int playlistRequests = 0;
   final List<int> requestedOffsets = [];
 
   late final http.Client client = MockClient((request) async {
+    if (request.url.path.contains('playlist')) {
+      playlistRequests++;
+      return http.Response('[]', 200);
+    }
     if (!request.url.path.endsWith('/api/users/alice/posts')) {
       return http.Response('{}', 404);
     }
@@ -41,6 +48,7 @@ class _FakePostsApi {
               'id': 'p$i',
               'text': 'post number $i',
               'isReel': reels.contains(i),
+              'isDiscussion': discussions.contains(i),
               'authorUsername': 'alice',
               'authorFullName': 'Alice',
               'imageUrls': ['https://example.test/$i.jpg'],
@@ -229,6 +237,193 @@ void main() {
     expect(api.requestedOffsets, [0]);
     expect(find.text('No posts yet'), findsNothing);
     expect(find.textContaining("Couldn't load posts"), findsOneWidget);
+  });
+
+  group('switching tabs', () {
+    final tabs = find.descendant(
+      of: find.byType(ProfileTabBar),
+      matching: find.byType(Tab),
+    );
+    double barTop(WidgetTester tester) =>
+        tester.getTopLeft(find.byType(ProfileTabBar)).dy;
+
+    Future<ScrollController> open(WidgetTester tester, _FakePostsApi api) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await _pumpProfile(tester, api);
+      return _scrollController(tester);
+    }
+
+    // Every frame of the switch, not only where it ends
+    Future<void> tapTab(WidgetTester tester, int tab, {double? bar}) async {
+      await tester.tap(tabs.at(tab));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(i == 0 ? Duration.zero : const Duration(milliseconds: 16));
+        if (bar != null) expect(barTop(tester), closeTo(bar, .5), reason: 'frame $i');
+      }
+    }
+
+    _FakePostsApi api() => _FakePostsApi()
+      ..total = 20
+      ..reels = {17, 18, 19}
+      ..discussions = {14, 15, 16};
+
+    testWidgets('keeps the pinned tab bar and every tab position',
+        (tester) async {
+      final controller = await open(tester, api());
+      controller.jumpTo(1800);
+      await _settle(tester);
+      final bar = barTop(tester);
+      final card = tester.state(find.byType(PostCard).first);
+      final cardTop = tester.getTopLeft(find.byType(PostCard).first).dy;
+
+      for (final tab in [1, 2, 3]) {
+        await tapTab(tester, tab, bar: bar);
+        expect(controller.offset, lessThan(1800));
+        await tapTab(tester, 0, bar: bar);
+        expect(controller.offset, closeTo(1800, .5));
+        expect(tester.state(find.byType(PostCard).first), same(card));
+        expect(tester.getTopLeft(find.byType(PostCard).first).dy,
+            closeTo(cardTop, .5));
+      }
+    });
+
+    testWidgets('moves nothing while the header is visible', (tester) async {
+      final controller = await open(tester, api());
+      controller.jumpTo(100);
+      await _settle(tester);
+      final bar = barTop(tester);
+      for (final tab in [1, 2, 3, 0]) {
+        await tapTab(tester, tab, bar: bar);
+        expect(controller.offset, 100);
+      }
+    });
+
+    testWidgets('stops a fling and can still scroll afterwards',
+        (tester) async {
+      final controller = await open(tester, api());
+      controller.jumpTo(1200);
+      await _settle(tester);
+      final bar = barTop(tester);
+      await tester.fling(
+          find.byType(CustomScrollView).first, const Offset(0, -300), 3000);
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(controller.position.isScrollingNotifier.value, isTrue);
+      tester.widget<ProfileTabBar>(find.byType(ProfileTabBar))
+          .controller
+          .animateTo(1);
+      final reels = <double>{};
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(barTop(tester), closeTo(bar, .5));
+        reels.add(controller.offset);
+      }
+      expect(reels, hasLength(1));
+      await tester.drag(
+          find.byType(CustomScrollView).first, const Offset(0, 900));
+      await _settle(tester);
+      expect(controller.offset, 0);
+      expect(barTop(tester), greaterThan(bar + 100));
+    });
+
+    testWidgets('hidden tabs are not visible or tappable', (tester) async {
+      await open(tester, api());
+      await tapTab(tester, 1);
+      expect(find.byType(PostCard), findsNothing);
+      expect(find.byType(PostCard, skipOffstage: false), findsWidgets);
+      expect(find.byType(ReelCoverTile), findsNWidgets(3));
+      expect(find.byType(PostCard, skipOffstage: false).hitTestable(),
+          findsNothing);
+    });
+
+    testWidgets('a hidden tab shows changes once it is opened again',
+        (tester) async {
+      await open(tester, api());
+      final post = tester.widget<PostCard>(find.byType(PostCard).first).post;
+      await tapTab(tester, 2);
+      FeedService.notifyPostUpdated(post.copyWith(likeCount: 9));
+      await _settle(tester);
+      await tapTab(tester, 0);
+      expect(
+          tester.widget<PostCard>(find.byType(PostCard).first).post.likeCount, 9);
+    });
+
+    testWidgets('music keeps its content while it checks again',
+        (tester) async {
+      final fake = api();
+      await http.runWithClient(() async {
+        await open(tester, fake);
+        await tapTab(tester, 2);
+        await _settle(tester);
+        final before = fake.playlistRequests;
+        await tapTab(tester, 0);
+        await tester.tap(tabs.at(2));
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(find.text('Loading playlists...'), findsNothing);
+        }
+        expect(before, greaterThan(0));
+        expect(fake.playlistRequests, greaterThan(before));
+      }, () => fake.client);
+    });
+
+    testWidgets('a videos detector hears that its tab was hidden',
+        (tester) async {
+      final seen = <double>[];
+      Widget page(bool active) => MaterialApp(
+            home: CustomScrollView(slivers: [
+              ProfileTabSliver(
+                active: active,
+                pinnedExtent: 100,
+                sliver: SliverToBoxAdapter(
+                  child: VisibilityDetector(
+                    key: const ValueKey('video'),
+                    onVisibilityChanged: (info) =>
+                        seen.add(info.visibleFraction),
+                    child: const SizedBox(height: 100),
+                  ),
+                ),
+              ),
+            ]),
+          );
+      await tester.pumpWidget(page(true));
+      await tester.pump();
+      await tester.pumpWidget(page(false));
+      await tester.pump();
+      await tester.pump();
+      expect(seen, [1, 0]);
+      await tester.pumpWidget(page(true));
+      await tester.pump();
+      await tester.pump();
+      expect(seen, [1, 0, 1]);
+    });
+
+    testWidgets('a box above that grows late does not move the screen',
+        (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Widget page(double height) => MaterialApp(
+            home: CustomScrollView(controller: controller, slivers: [
+              AnchoredSliverToBoxAdapter(child: SizedBox(height: height)),
+              SliverList.builder(
+                itemCount: 60,
+                itemBuilder: (_, i) => SizedBox(height: 50, child: Text('row $i')),
+              ),
+            ]),
+          );
+      await tester.pumpWidget(page(200));
+      controller.jumpTo(700);
+      await tester.pump();
+      final before = tester.getTopLeft(find.text('row 12')).dy;
+      await tester.pumpWidget(page(346));
+      expect(tester.getTopLeft(find.text('row 12')).dy, before);
+      expect(controller.offset, 846);
+      controller.jumpTo(0);
+      await tester.pump();
+      await tester.pumpWidget(page(200));
+      expect(controller.offset, 0);
+    });
   });
 
   testWidgets('private account text is readable in dark mode', (tester) async {

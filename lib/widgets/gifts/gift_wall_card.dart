@@ -108,6 +108,8 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final wall = this.wall;
+    // The card is as wide as the screen without its margins
+    final unit = (MediaQuery.sizeOf(context).width - 32) / 361;
     return Semantics(
       button: true,
       label: wall == null
@@ -145,9 +147,14 @@ class _Card extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               child: AspectRatio(
                 aspectRatio: 361 / 96,
-                child: LayoutBuilder(
-                  builder: (context, box) =>
-                      _Banner(wall: wall, unit: box.maxWidth / 361),
+                // Not a LayoutBuilder: every frame of the sliding gifts inside
+                // one would also lay out and repaint everything around it
+                child: FittedBox(
+                  child: SizedBox(
+                    width: 361 * unit,
+                    height: 96 * unit,
+                    child: _Banner(wall: wall, unit: unit),
+                  ),
                 ),
               ),
             ),

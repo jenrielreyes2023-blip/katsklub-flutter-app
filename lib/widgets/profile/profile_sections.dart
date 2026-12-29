@@ -11,6 +11,9 @@ import '../../screens/webview_screen.dart';
 import '../../widgets/profile_music_badge.dart';
 import 'profile_achievements.dart';
 
+/// A tab with an icon and a label (72) plus the line below it.
+const double kProfileTabBarHeight = 73;
+
 class ProfileTabBar extends StatelessWidget {
   const ProfileTabBar({super.key, required this.controller});
 
@@ -32,52 +35,35 @@ class ProfileTabBar extends StatelessWidget {
         ? const Color(0xFFB0B3B8)
         : const Color(0xFF65676B);
 
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        return Container(
-          color: Theme.of(context).colorScheme.surface,
-          child: TabBar(
-            controller: controller,
-            indicatorColor: selectedColor,
-            indicatorWeight: 1,
-            labelColor: selectedColor,
-            unselectedLabelColor: unselectedColor,
-            labelStyle: TextStyle(fontFamily: 'SF Pro Rounded', fontSize: 12.5.sp, fontWeight: FontWeight.w700),
-            unselectedLabelStyle: TextStyle(fontFamily: 'SF Pro Rounded', fontSize: 12.5.sp, fontWeight: FontWeight.w700),
-            tabs: [
-              Tab(
-                icon: ProfileTabSvgIcon(
-                  svg: _postsSvg,
-                  color: controller.index == 0 ? selectedColor : unselectedColor,
-                ),
-                text: 'Posts',
-              ),
-              Tab(
-                icon: ProfileTabSvgIcon(
-                  svg: _reelsSvg,
-                  color: controller.index == 1 ? selectedColor : unselectedColor,
-                ),
-                text: 'Reels',
-              ),
-              Tab(
-                icon: ProfileTabSvgIcon(
-                  svg: _musicSvg,
-                  color: controller.index == 2 ? selectedColor : unselectedColor,
-                ),
-                text: 'Music',
-              ),
-              Tab(
-                icon: ProfileTabSvgIcon(
-                  svg: _othersSvg,
-                  color: controller.index == 3 ? selectedColor : unselectedColor,
-                ),
-                text: 'Others',
-              ),
-            ],
+    return Container(
+      color: Theme.of(context).colorScheme.surface,
+      child: TabBar(
+        controller: controller,
+        indicatorColor: selectedColor,
+        indicatorWeight: 1,
+        labelColor: selectedColor,
+        unselectedLabelColor: unselectedColor,
+        labelStyle: TextStyle(fontFamily: 'SF Pro Rounded', fontSize: 12.5.sp, fontWeight: FontWeight.w700),
+        unselectedLabelStyle: TextStyle(fontFamily: 'SF Pro Rounded', fontSize: 12.5.sp, fontWeight: FontWeight.w700),
+        tabs: [
+          Tab(
+            icon: ProfileTabSvgIcon(svg: _postsSvg),
+            text: 'Posts',
           ),
-        );
-      },
+          Tab(
+            icon: ProfileTabSvgIcon(svg: _reelsSvg),
+            text: 'Reels',
+          ),
+          Tab(
+            icon: ProfileTabSvgIcon(svg: _musicSvg),
+            text: 'Music',
+          ),
+          Tab(
+            icon: ProfileTabSvgIcon(svg: _othersSvg),
+            text: 'Others',
+          ),
+        ],
+      ),
     );
   }
 }
@@ -86,11 +72,9 @@ class ProfileTabSvgIcon extends StatelessWidget {
   const ProfileTabSvgIcon({
     super.key,
     required this.svg,
-    required this.color,
   });
 
   final String svg;
-  final Color color;
 
   // Parsed once per unique svg string; the tint is applied via ColorFiltered
   // at paint time so rebuilds never re-parse the SVG XML.
@@ -103,7 +87,11 @@ class ProfileTabSvgIcon extends StatelessWidget {
       () => SvgPicture.string(svg, width: 22, height: 22),
     );
     return ColorFiltered(
-      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      // The tab bar fades this color together with the label and the line
+      colorFilter: ColorFilter.mode(
+        IconTheme.of(context).color ?? const Color(0xFF65676B),
+        BlendMode.srcIn,
+      ),
       child: base,
     );
   }
@@ -115,10 +103,10 @@ class ProfileTabBarHeaderDelegate extends SliverPersistentHeaderDelegate {
   final Widget child;
 
   @override
-  double get minExtent => 72;
+  double get minExtent => kProfileTabBarHeight;
 
   @override
-  double get maxExtent => 72;
+  double get maxExtent => kProfileTabBarHeight;
 
   @override
   Widget build(

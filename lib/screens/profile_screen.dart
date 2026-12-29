@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'dart:async';
@@ -49,6 +50,7 @@ import 'package:image_picker/image_picker.dart';
 import '../utils/animated_image_utils.dart';
 import '../widgets/profile/profile_hero_header.dart';
 import '../widgets/profile/profile_sections.dart';
+import '../widgets/profile/profile_slivers.dart';
 import '../widgets/profile/profile_sheets.dart';
 import '../widgets/profile/profile_visitors_preview.dart';
 export '../widgets/profile/profile_sheets.dart' show showProfileAboutSheet;
@@ -108,6 +110,21 @@ class _ProfileScreenState extends State<ProfileScreen>
     return false;
   }
   late TabController _tabController;
+  late final ProfileTabBar _tabBar = ProfileTabBar(controller: _tabController);
+  final GlobalKey _tabBarKey = GlobalKey();
+  static const int _kMusicTab = 2;
+  int _shownTab = 0;
+  // Tabs that were opened stay alive; the others are not built at all.
+  final Set<int> _openedTabs = {0};
+  int? _firstOpenedTab;
+  // How far each tab was scrolled past the point where the tab bar is pinned.
+  final Map<int, double> _tabScrollOffsets = {};
+  // A hidden tab keeps its last content until it is shown again.
+  final Map<int, (int, Widget)> _tabContents = {};
+  int _contentVersion = 0;
+  int _musicRefreshToken = 0;
+  // Same post, same widget: a rebuild of the profile skips unchanged cards.
+  Expando<PostCard> _postCards = Expando<PostCard>();
   List<Post> _profilePostsValue = [];
   List<Post> _cachedProfilePosts = const [];
   List<Post> _cachedDiscussionPosts = const [];
@@ -282,13 +299,14 @@ class _ProfileScreenState extends State<ProfileScreen>
       topInsetBuilder: () =>
           (mounted ? MediaQuery.paddingOf(context).top : 0.0) +
           _kProfileToolbarHeight +
-          72,
+          kProfileTabBarHeight,
     );
     _headerEffectActiveNotifier.value = widget.isTabActive;
     if (AuthService.currentMemoryUser == null) {
       _authService.getSavedUser().then((saved) {
         if (saved != null && mounted) {
-          setState(() {});
+          // The cards read the signed-in user while building
+          setState(() => _postCards = Expando<PostCard>());
         }
       });
     }
@@ -365,6 +383,11 @@ class _ProfileScreenState extends State<ProfileScreen>
         _reelsSuggestionsRequested = false;
         _followSuggestions = [];
         _reelsSuggestions = [];
+        _openedTabs
+          ..clear()
+          ..add(_shownTab);
+        _tabContents.clear();
+        _tabScrollOffsets.clear();
       }
       if (widget.isTabActive) {
         _triggerInitialLoads();
@@ -519,13 +542,46 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _handleTabChanged() {
-    if (_tabController.indexIsChanging) {
-      setState(() {});
+    final index = _tabController.index;
+    if (index != _shownTab) {
+      _keepTabBarInPlace(from: _shownTab, to: index);
+      _shownTab = index;
+      _firstOpenedTab = _openedTabs.add(index) ? index : null;
+      if (index == _kMusicTab) {
+        // Shows the playlists it already has while it checks for changes
+        _musicRefreshToken++;
+        _tabContents.remove(_kMusicTab);
+      }
     }
-    if (_tabController.index == 1) {
-      _maybeLoadReelsSuggestionsIfEmpty();
-    }
+    // Loading more waits for the tab animation, so they don't share frames
+    if (_tabController.indexIsChanging) return;
+    if (index == 1) _maybeLoadReelsSuggestionsIfEmpty();
     _schedulePostsFill();
+  }
+
+  /// All tabs share one scroll view. While the tab bar is pinned it stays
+  /// pinned, and each tab opens where it was left. While the header is still
+  /// visible nothing moves.
+  void _keepTabBarInPlace({required int from, required int to}) {
+    final tabBar = _tabBarKey.currentContext?.findRenderObject();
+    if (!_scrollController.hasClients || tabBar is! RenderSliver) return;
+    final position = _scrollController.position;
+    final pinnedAt = tabBar.constraints.precedingScrollExtent -
+        MediaQuery.paddingOf(context).top -
+        _kProfileToolbarHeight;
+    final past = position.pixels - pinnedAt;
+    if (past < -0.5) {
+      _tabScrollOffsets.clear();
+      return;
+    }
+    _tabScrollOffsets[from] = math.max(0.0, past);
+    // Stops a fling that belongs to the tab that is going away
+    position.jumpTo(position.pixels);
+    // The next layout, with the new tab, uses this without a frame in between
+    position.correctPixels(pinnedAt + (_tabScrollOffsets[to] ?? 0));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _handleScroll();
+    });
   }
 
   void _handleScroll() {
@@ -566,8 +622,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   Widget build(BuildContext context) {
     final isOwnProfile = this.isOwnProfile;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final profilePosts = _cachedProfilePosts;
-    final discussionPosts = _cachedDiscussionPosts;
+    _contentVersion++;
     final displayedPostCount = _profilePostCount ??
         (_isLoadingProfilePosts && _profilePosts.isEmpty
             ? null
@@ -616,6 +671,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   _loadProfilePosts(),
                   _loadStories(),
                   _loadActiveVoiceRoom(),
+                  if (_openedTabs.contains(_kMusicTab)) _refreshMusic(),
                   if (_giftWallKey.currentState case final wall?) wall.reload(),
                 ]);
                 await Future.delayed(const Duration(milliseconds: 300));
@@ -624,10 +680,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                 onNotification: (notification) =>
                     _handleProfileScrollNotification(
                   notification,
-                  _snapCandidatePosts(
-                    profilePosts: profilePosts,
-                    discussionPosts: discussionPosts,
-                  ),
+                  _snapCandidatePosts(),
                 ),
                 child: CustomScrollView(
                   controller: _scrollController,
@@ -669,7 +722,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         extraHeaderAction: widget.extraHeaderAction,
                       )),
                     ),
-                    SliverToBoxAdapter(
+                    AnchoredSliverToBoxAdapter(
                       child: RepaintBoundary(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -687,15 +740,18 @@ class _ProfileScreenState extends State<ProfileScreen>
                               ),
                               const SizedBox(height: 10),
                             ],
-                            ProfileBio(
-                              user: _profileUser,
-                              isOwnProfile: isOwnProfile,
-                              activeVoiceRoom: _activeVoiceRoom,
-                              isTabActive: widget.isTabActive &&
-                                  _tabController.index == 0,
-                              onOpenVoiceRoom: _activeVoiceRoom == null
-                                  ? null
-                                  : () => _openVoiceRoom(_activeVoiceRoom!),
+                            ListenableBuilder(
+                              listenable: _tabController,
+                              builder: (context, _) => ProfileBio(
+                                user: _profileUser,
+                                isOwnProfile: isOwnProfile,
+                                activeVoiceRoom: _activeVoiceRoom,
+                                isTabActive: widget.isTabActive &&
+                                    _tabController.index == 0,
+                                onOpenVoiceRoom: _activeVoiceRoom == null
+                                    ? null
+                                    : () => _openVoiceRoom(_activeVoiceRoom!),
+                              ),
                             ),
                             const SizedBox(height: 8),
                             ProfileMetadataRow(user: _profileUser),
@@ -730,15 +786,19 @@ class _ProfileScreenState extends State<ProfileScreen>
                       ),
                     ),
                     SliverPersistentHeader(
+                      key: _tabBarKey,
                       pinned: true,
-                      delegate: ProfileTabBarHeaderDelegate(
-                        child: ProfileTabBar(controller: _tabController),
+                      delegate: ProfileTabBarHeaderDelegate(child: _tabBar),
+                    ),
+                    for (var tab = 0; tab < _tabController.length; tab++)
+                      ListenableBuilder(
+                        key: ValueKey('profile_tab_$tab'),
+                        listenable: _tabController,
+                        builder: (context, _) => _buildTabSliver(
+                          tab,
+                          pinnedBarHeight + kProfileTabBarHeight,
+                        ),
                       ),
-                    ),
-                    _buildSelectedTabSliver(
-                      profilePosts: profilePosts,
-                      discussionPosts: discussionPosts,
-                    ),
                   ],
                 ),
               ),
@@ -831,10 +891,29 @@ class _ProfileScreenState extends State<ProfileScreen>
     Navigator.of(context).maybePop();
   }
 
-  Widget _buildSelectedTabSliver({
-    required List<Post> profilePosts,
-    required List<Post> discussionPosts,
-  }) {
+  Future<void> _refreshMusic() async {
+    setState(() => _musicRefreshToken++);
+  }
+
+  Widget _buildTabSliver(int tab, double pinnedExtent) {
+    final active = _tabController.index == tab;
+    if (!_openedTabs.contains(tab)) {
+      return const SliverToBoxAdapter();
+    }
+    var content = _tabContents[tab];
+    if (content == null || (active && content.$1 != _contentVersion)) {
+      content = (_contentVersion, _buildTabContent(tab));
+      _tabContents[tab] = content;
+    }
+    return ProfileTabSliver(
+      active: active,
+      pinnedExtent: pinnedExtent,
+      precache: !(_tabController.indexIsChanging && _firstOpenedTab == tab),
+      sliver: TickerMode(enabled: active, child: content.$2),
+    );
+  }
+
+  Widget _buildTabContent(int tab) {
     final isOwnProfile = this.isOwnProfile;
     final isLockedPrivate =
         _profileUser.isPrivate && !isOwnProfile && !_profileUser.isFollowing;
@@ -853,24 +932,25 @@ class _ProfileScreenState extends State<ProfileScreen>
       );
     }
 
-    switch (_tabController.index) {
+    switch (tab) {
       case 1:
         return _buildReelsGridSliver();
-      case 2:
+      case _kMusicTab:
         return SliverToBoxAdapter(
           child: ProfileMusicPanel(
             username: _profileUser.username?.trim() ?? '',
             canManagePlaylists: isOwnProfile,
+            refreshToken: _musicRefreshToken,
           ),
         );
       case 3:
         return _buildPostListSliver(
-          posts: discussionPosts,
+          posts: _cachedDiscussionPosts,
           emptyMessage: 'No discussions yet',
         );
       default:
         return _buildPostListSliver(
-          posts: profilePosts,
+          posts: _cachedProfilePosts,
           emptyMessage: 'No posts yet',
         );
     }
@@ -963,15 +1043,12 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
-  List<Post> _snapCandidatePosts({
-    required List<Post> profilePosts,
-    required List<Post> discussionPosts,
-  }) {
+  List<Post> _snapCandidatePosts() {
     if (_tabController.index == 0) {
-      return profilePosts;
+      return _cachedProfilePosts;
     }
     if (_tabController.index == 3) {
-      return discussionPosts;
+      return _cachedDiscussionPosts;
     }
     return const <Post>[];
   }
@@ -1286,11 +1363,12 @@ class _ProfileScreenState extends State<ProfileScreen>
   /// empty (or too short to scroll) while matching posts sit on later pages.
   /// Keeps loading until the tab is filled or there is nothing left.
   void _schedulePostsFill() {
-    if (_tabController.index == 2) return;
+    if (_tabController.index == _kMusicTab) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           !widget.isTabActive ||
-          _tabController.index == 2 ||
+          _tabController.index == _kMusicTab ||
+          _tabController.indexIsChanging ||
           _isLoadingProfilePosts ||
           _postsLoadFailed ||
           !_scrollController.hasClients ||
@@ -1359,7 +1437,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _postCard(Post post) {
-    return PostCard(
+    return _postCards[post] ??= PostCard(
       key: ValueKey<String>('profile-post-card-${post.id}'),
       post: post,
       onOpenPost: _openPost,

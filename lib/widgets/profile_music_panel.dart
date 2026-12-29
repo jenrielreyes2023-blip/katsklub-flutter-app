@@ -12,11 +12,15 @@ class ProfileMusicPanel extends StatefulWidget {
   const ProfileMusicPanel({
     required this.username,
     required this.canManagePlaylists,
+    this.refreshToken = 0,
     super.key,
   });
 
   final String username;
   final bool canManagePlaylists;
+
+  /// A new value checks for changes while the current playlists stay visible.
+  final int refreshToken;
 
   @override
   State<ProfileMusicPanel> createState() => _ProfileMusicPanelState();
@@ -29,6 +33,8 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
   List<Playlist> _suggestedPlaylists = const <Playlist>[];
   final Set<int> _cloningPlaylistIds = {};
   bool _isLoading = true;
+  // Whose playlists are on screen; null until the first load worked
+  String? _loadedUsername;
   String? _errorMessage;
 
   @override
@@ -41,6 +47,9 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
   void didUpdateWidget(ProfileMusicPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.username != widget.username) {
+      _loadedUsername = null;
+      _loadPlaylists();
+    } else if (oldWidget.refreshToken != widget.refreshToken) {
       _loadPlaylists();
     }
   }
@@ -56,10 +65,12 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+    if (_loadedUsername != username) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
 
     try {
       final playlists = await _musicService.getUserPlaylists(username);
@@ -81,11 +92,15 @@ class _ProfileMusicPanelState extends State<ProfileMusicPanel> {
         _playlists = playlists;
         _suggestedPlaylists = suggestions;
         _isLoading = false;
+        _errorMessage = null;
+        _loadedUsername = username;
       });
     } catch (_) {
       if (!mounted || widget.username.trim() != username) {
         return;
       }
+      // Keeps what is on screen when a refresh fails
+      if (_loadedUsername == username) return;
 
       setState(() {
         _playlists = const <Playlist>[];

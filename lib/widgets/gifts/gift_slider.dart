@@ -69,15 +69,20 @@ class _GiftSliderState extends State<GiftSlider>
       return;
     }
     _timer = Timer.periodic(GiftSlider.pause + _slide.duration!, (_) {
-      // Nothing to see while the card is scrolled far away
-      final position = Scrollable.maybeOf(context)?.position;
-      if (position != null &&
-          position.axis == Axis.vertical &&
-          position.pixels > position.viewportDimension * 1.5) {
-        return;
-      }
+      if (!_canBeSeen) return;
       if (!_slide.isAnimating) _slide.forward(from: 0);
     });
+  }
+
+  /// False while the page scrolls or the card is scrolled off the screen.
+  bool get _canBeSeen {
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position == null) return true;
+    final box = context.findRenderObject();
+    if (position.isScrollingNotifier.value || box is! RenderBox) return false;
+    final top = box.localToGlobal(Offset.zero).dy;
+    return top + box.size.height > 0 &&
+        top < MediaQuery.sizeOf(context).height;
   }
 
   @override
@@ -122,25 +127,28 @@ class _GiftSliderState extends State<GiftSlider>
         scale: 1 - .2 * math.min(distance, 1.6),
         child: Opacity(
           opacity: opacity,
-          child: Container(
-            width: 64 * unit,
-            height: 64 * unit,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(13 * unit),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0x66030719),
-                  blurRadius: 8 * unit,
-                  offset: Offset(0, 2 * unit),
-                ),
-              ],
-            ),
-            child: GiftPicture(
-              gift: gifts[(_front + place) % gifts.length],
-              size: 54 * unit,
+          // Painted once; the slide only moves, scales and fades it
+          child: RepaintBoundary(
+            child: Container(
+              width: 64 * unit,
+              height: 64 * unit,
               alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(13 * unit),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0x66030719),
+                    blurRadius: 8 * unit,
+                    offset: Offset(0, 2 * unit),
+                  ),
+                ],
+              ),
+              child: GiftPicture(
+                gift: gifts[(_front + place) % gifts.length],
+                size: 54 * unit,
+                alignment: Alignment.center,
+              ),
             ),
           ),
         ),

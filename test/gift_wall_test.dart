@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -123,6 +124,52 @@ void main() {
     expect(find.text('Received'), findsNothing);
     expect(find.text('Sent'), findsNothing);
     expect(asked.any((u) => u.path == '/api/me/gifts'), isFalse);
+  });
+
+  testWidgets('sliding gifts repaint only themselves and rest off screen',
+      (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await show(
+      tester,
+      Scaffold(
+        body: SingleChildScrollView(
+          controller: controller,
+          child: Column(children: [
+            const Text('bio'),
+            GiftWallCard(
+              user: user,
+              isOwnProfile: true,
+              service: service((_) => {'wall': _wall()}),
+            ),
+            const SizedBox(height: 4000),
+          ]),
+        ),
+      ),
+    );
+    final slider = tester.renderObject(find.byType(GiftSlider));
+    final bio = tester.renderObject(find.text('bio'));
+    Future<(int, int)> paints() async {
+      var sliders = 0, bios = 0;
+      debugOnProfilePaint = (object) {
+        if (object == bio) bios++;
+        if (object.parent == slider) sliders++;
+      };
+      for (var i = 0; i < 400; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      debugOnProfilePaint = null;
+      return (sliders, bios);
+    }
+
+    final (sliders, bios) = await paints();
+    expect(sliders, greaterThan(20));
+    expect(bios, 0);
+
+    controller.jumpTo(700);
+    await tester.pump(const Duration(seconds: 1));
+    expect((await paints()).$1, 0);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('visitors see no card when there is nothing to show', (tester) async {
