@@ -25,6 +25,7 @@ import '../widgets/profile_music_panel.dart';
 import '../widgets/profile_music_badge.dart';
 import '../widgets/user_avatar_with_frame.dart';
 import '../widgets/featured_photos_section.dart';
+import '../widgets/gifts/gift_wall_card.dart';
 import '../widgets/feed_momentum_scroll_physics.dart';
 import '../widgets/media_post_snap_coordinator.dart';
 import '../widgets/profile_effect_widget.dart';
@@ -171,6 +172,7 @@ class _ProfileScreenState extends State<ProfileScreen>
   static const Duration _kLoadMoreRetryDelay = Duration(seconds: 5);
 
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey<GiftWallCardState> _giftWallKey = GlobalKey<GiftWallCardState>();
   final ValueNotifier<bool> _headerEffectActiveNotifier = ValueNotifier<bool>(true);
   final ValueNotifier<bool> _isTopBarCollapsedNotifier = ValueNotifier<bool>(false);
   late final ValueNotifier<VisitorsPreview> _visitorsNotifier =
@@ -614,6 +616,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   _loadProfilePosts(),
                   _loadStories(),
                   _loadActiveVoiceRoom(),
+                  if (_giftWallKey.currentState case final wall?) wall.reload(),
                 ]);
                 await Future.delayed(const Duration(milliseconds: 300));
               },
@@ -715,6 +718,11 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 });
                                 widget.onUserUpdated?.call(updatedUser);
                               },
+                            ),
+                            GiftWallCard(
+                              key: _giftWallKey,
+                              user: _profileUser,
+                              isOwnProfile: isOwnProfile,
                             ),
                             const SizedBox(height: 12),
                           ],

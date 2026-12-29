@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/user.dart';
 import '../services/wallet_service.dart';
+import 'gift_wall_screen.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({required this.user, super.key});
@@ -232,11 +233,28 @@ class _WalletScreenState extends State<WalletScreen> {
           ),
         ],
         const SizedBox(height: 24),
-        Text(
-          'Transactions',
-          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: titleColor),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Transactions',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: titleColor),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => GiftWallScreen(
+                    user: widget.user,
+                    isOwner: true,
+                    initialTab: GiftWallScreen.sentTab,
+                  ),
+                ),
+              ),
+              child: const Text('Gift history'),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
         if (_transactions.isEmpty)
           Container(
             padding: const EdgeInsets.all(24),
