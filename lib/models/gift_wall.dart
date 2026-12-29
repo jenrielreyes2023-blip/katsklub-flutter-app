@@ -66,10 +66,15 @@ class GiftWall {
 
   int get pieces => gifts.fold(0, (sum, gift) => sum + gift.count);
 
+  /// Different gifts of the app that were received at least once.
+  int get kinds => VoiceRoomGift.availableGifts
+      .where((gift) => countOf(gift.id) > 0)
+      .length;
+
   int starsFor(int count) => starSteps.where((step) => count >= step).length;
 
-  /// Stars of the gifts the app has now. Gifts that are no longer sold keep
-  /// their place in the count, but have no place on the shelves.
+  /// Stars of the gifts the app has now. Gifts that are no longer sold only
+  /// stay in the history.
   int get stars => [
         for (final gift in VoiceRoomGift.availableGifts)
           starsFor(countOf(gift.id)),
@@ -93,7 +98,7 @@ class GiftWall {
       ].take(max).toList();
 
   /// Received gifts first, the most precious in front.
-  List<VoiceRoomGift> get shelves {
+  List<VoiceRoomGift> get sorted {
     final received = [
       for (final gift in VoiceRoomGift.availableGifts)
         if (countOf(gift.id) > 0) gift,

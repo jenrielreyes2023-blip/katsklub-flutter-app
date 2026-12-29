@@ -292,11 +292,13 @@ class TaskProgressBar extends StatelessWidget {
     required this.value,
     required this.height,
     required this.track,
+    this.color,
   });
 
   final double value;
   final double height;
   final Color track;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -312,7 +314,7 @@ class TaskProgressBar extends StatelessWidget {
                 widthFactor: value.clamp(0.0, 1.0),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: TaskColors.of(context).accent,
+                    color: color ?? TaskColors.of(context).accent,
                     borderRadius: BorderRadius.circular(height / 2),
                   ),
                 ),
