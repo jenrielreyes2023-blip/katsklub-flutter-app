@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:katsklub_flutter/models/levels.dart';
 import 'package:katsklub_flutter/models/user.dart';
 import 'package:katsklub_flutter/providers/theme_provider.dart';
 import 'package:katsklub_flutter/screens/levels_screen.dart';
@@ -110,12 +111,14 @@ void main() {
     addTearDown(tester.view.reset);
     final client = MockClient((_) async => http.Response('{}', 404));
     await http.runWithClient(() async {
+      // Not 0, so the only zeros are the follower counts
+      final me = {..._me, 'charmPoints': 5};
       Color? color(String text) =>
           tester.widget<Text>(find.text(text).first).style?.color;
 
-      await pumpProfile(tester, _me, 0);
+      await pumpProfile(tester, me, 0);
       final followersBefore = color('0');
-      await pumpProfile(tester, _me, 0, brightness: Brightness.dark);
+      await pumpProfile(tester, me, 0, brightness: Brightness.dark);
 
       final dark = Theme.of(tester.element(find.byType(ProfileScreen)));
       expect(dark.brightness, Brightness.dark);
@@ -138,5 +141,44 @@ void main() {
     expect(find.text('479,333 Charm'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the Charm icon changes every three levels', (tester) async {
+    final icons = <ImageProvider>[];
+    for (var level = 1; level <= charmLevelStarts.length; level++) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(child: CharmBadge(level: level, height: 14)),
+        ),
+      );
+      icons.add(tester.widget<Image>(find.byType(Image)).image);
+      expect(find.text('$level'), findsNWidgets(2));
+    }
+    expect(icons.toSet(), hasLength(7));
+    for (var i = 0; i < icons.length; i++) {
+      expect(icons[i], same(icons[i ~/ 3 * 3]), reason: 'level ${i + 1}');
+    }
+  });
+
+  testWidgets('the longest Charm fits next to a long name on a small phone',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpProfile(
+      tester,
+      {
+        ..._other,
+        'fullName': 'Maria Cristina Dela Cruz Santos',
+        'isVerified': true,
+        'charmPoints': 999999999,
+      },
+      0,
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('999999999'), findsOneWidget);
+    expect(tester.getRect(find.byType(CharmPill)).right, lessThan(320));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 11));
   });
 }

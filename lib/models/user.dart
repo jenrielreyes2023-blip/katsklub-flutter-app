@@ -223,13 +223,6 @@ class User {
 
   int get charmLevel => charmLevelFor(charmPoints);
 
-  /// Levels 1 to 20 only; use CharmBadge to show any level.
-  static String getCharmBadgeAsset(int level) {
-    final lvl = level.clamp(1, 20);
-    final formatted = lvl.toString().padLeft(2, '0');
-    return 'assets/vip-charm/charm-$formatted.png';
-  }
-
   String? get handle {
     if (!_hasValue(username)) {
       return null;

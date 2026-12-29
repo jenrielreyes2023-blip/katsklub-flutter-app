@@ -515,9 +515,10 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                           ),
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(5, 4, 8, 4),
-                            child: CharmBadge(
+                            child: CharmPill(
                               level: user.charmLevel,
-                              height: 15.h,
+                              points: user.charmPoints,
+                              height: 16.5.h,
                             ),
                           ),
                         ),
