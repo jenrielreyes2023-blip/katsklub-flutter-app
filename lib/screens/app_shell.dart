@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../config/api_config.dart';
 import '../models/user.dart';
 import '../providers/theme_provider.dart';
+import '../widgets/couple/couple_sheet.dart';
 import '../widgets/remote_themed_icon.dart';
 import '../services/feed_service.dart';
 import '../services/normal_video_overlay_controller.dart';
@@ -342,6 +343,21 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           return;
         }
         _openNotifications();
+        break;
+
+      case 'couple_proposal':
+      case 'couple_accepted':
+      case 'couple_declined':
+      case 'couple_breakup':
+      case 'couple_ended':
+      case 'couple_ring':
+        final username =
+            (data['username'] ?? innerData['username'])?.toString() ?? '';
+        if (username.isEmpty) {
+          _openNotifications();
+        } else {
+          openCoupleEntry(context, username);
+        }
         break;
 
       case 'badge':

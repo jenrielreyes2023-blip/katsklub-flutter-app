@@ -8,6 +8,7 @@ import '../config/api_config.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/feed_service.dart';
+import '../widgets/couple/couple_sheet.dart';
 import '../widgets/hashtag_text.dart';
 import '../widgets/user_avatar_with_frame.dart';
 import 'hashtag_screen.dart';
@@ -674,6 +675,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ),
       );
       return;
+    }
+
+    if (_readString(notification['type'])?.startsWith('couple_') ?? false) {
+      final username = _actorUsername(notification);
+      if (username != null) {
+        unawaited(_markRead(notification));
+        await openCoupleEntry(context, username);
+        return;
+      }
     }
 
     if (await _openNotificationPost(notification)) {

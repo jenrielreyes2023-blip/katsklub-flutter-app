@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../utils/shimmer_clock.dart';
+import '../models/couple.dart';
 import '../models/post.dart';
 import '../models/user.dart';
 import '../models/story.dart';
@@ -17,7 +18,9 @@ import 'voice_room/voice_room_pin_screen.dart';
 import 'story_viewer_screen.dart';
 import '../services/feed_service.dart';
 import '../services/auth_service.dart';
+import '../services/couple_service.dart';
 import '../widgets/comments_modal.dart';
+import '../widgets/couple/couple_sheet.dart';
 import '../widgets/loading_skeletons.dart';
 import '../widgets/post_card.dart';
 import '../widgets/share_post_sheet.dart';
@@ -235,6 +238,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   final Set<String> _loadingSuggestedUsernames = {};
   List<Post> _reelsSuggestions = [];
   VoiceRoom? _activeVoiceRoom;
+  CoupleState? _couple;
+  int _coupleRequest = 0;
 
   Future<void> _loadSuggestions() async {
     try {
@@ -343,6 +348,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     _loadStories();
     _loadEquippedAdminFrame();
     _loadActiveVoiceRoom();
+    _loadCouple();
   }
 
   @override
@@ -366,6 +372,8 @@ class _ProfileScreenState extends State<ProfileScreen>
           widget.user.postCount > 0 ? widget.user.postCount : null;
       if (userChanged) {
         _visitorsRequest++;
+        _coupleRequest++;
+        _couple = null;
         _visitorsNotifier.value = VisitorsPreview.fromUser(widget.user);
         _hasLoadedInitialContent = false;
         _postsLoadGeneration++;
@@ -396,6 +404,9 @@ class _ProfileScreenState extends State<ProfileScreen>
       }
     } else if (becameActive && (!_hasStartedInitialLoad || _pendingRefresh)) {
       _triggerInitialLoads();
+    } else if (becameActive) {
+      // The partner may have answered in the meantime
+      _loadCouple();
     }
   }
 
@@ -671,6 +682,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   _loadProfilePosts(),
                   _loadStories(),
                   _loadActiveVoiceRoom(),
+                  _loadCouple(),
                   if (_openedTabs.contains(_kMusicTab)) _refreshMusic(),
                   if (_giftWallKey.currentState case final wall?) wall.reload(),
                 ]);
@@ -722,6 +734,8 @@ class _ProfileScreenState extends State<ProfileScreen>
                         extraHeaderAction: widget.extraHeaderAction,
                         voiceRoom: _activeVoiceRoom,
                         onOpenVoiceRoom: _openVoiceRoom,
+                        couple: _couple,
+                        onOpenCouple: _openCouple,
                       )),
                     ),
                     AnchoredSliverToBoxAdapter(
@@ -1288,6 +1302,26 @@ class _ProfileScreenState extends State<ProfileScreen>
         _activeVoiceRoom = null;
       });
     }
+  }
+
+  Future<void> _loadCouple() async {
+    final username = _profileUser.username?.trim() ?? '';
+    if (username.isEmpty) return;
+    final request = ++_coupleRequest;
+    try {
+      final couple = await CoupleService().load(username);
+      if (!mounted || request != _coupleRequest) return;
+      setState(() => _couple = couple);
+    } on CoupleException {
+      // The ring that is already shown stays
+    }
+  }
+
+  Future<void> _openCouple(CoupleState couple) async {
+    final username = _profileUser.username?.trim() ?? '';
+    if (username.isEmpty) return;
+    await openCoupleEntry(context, username, seed: couple);
+    if (mounted) _loadCouple();
   }
 
   Future<void> _openVoiceRoom(VoiceRoom room) async {
@@ -2247,6 +2281,8 @@ class _ProfileScreenState extends State<ProfileScreen>
           _profileUser = updatedUser;
           _isUpdatingFollow = false;
         });
+        // Proposing needs both to follow each other
+        _loadCouple();
         return;
       }
 

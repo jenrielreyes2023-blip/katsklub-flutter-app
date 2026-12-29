@@ -352,6 +352,9 @@ class _InAppNotificationBannerHostState
     } else if (type.contains('tag') || type.contains('mention')) {
       icon = Icons.local_offer_rounded;
       gradient = const [Color(0xFFF59E0B), Color(0xFFD97706)];
+    } else if (type.startsWith('couple_')) {
+      icon = Icons.favorite_rounded;
+      gradient = const [Color(0xFFF472B6), Color(0xFFDB2777)];
     } else {
       icon = Icons.notifications_rounded;
       gradient = const [Color(0xFFFF7A45), Color(0xFFEC4899)];

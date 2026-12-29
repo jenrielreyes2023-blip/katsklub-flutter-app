@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
+import '../../models/couple.dart';
 import '../../models/daily_reward_item.dart';
 import '../../models/story.dart';
 import '../../models/user.dart';
@@ -21,6 +22,7 @@ import '../../widgets/remote_themed_icon.dart';
 import '../../widgets/special_name_text.dart';
 import '../../widgets/tasks/level_badges.dart';
 import '../../widgets/user_avatar_with_frame.dart';
+import '../couple/couple_ring.dart';
 import 'klubhouse_house.dart';
 
 class TopInsetClipper extends CustomClipper<Rect> {
@@ -70,6 +72,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
     this.extraHeaderAction,
     this.voiceRoom,
     this.onOpenVoiceRoom,
+    this.couple,
+    this.onOpenCouple,
   });
 
   static const String _backSvg =
@@ -115,6 +119,10 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   /// The Klubhouse of this person, if there is one.
   final VoiceRoom? voiceRoom;
   final ValueChanged<VoiceRoom>? onOpenVoiceRoom;
+
+  /// The couple ring, once it is known.
+  final CoupleState? couple;
+  final ValueChanged<CoupleState>? onOpenCouple;
   Widget? _cachedStaticCover;
   String? _cachedStaticCoverKey;
 
@@ -252,6 +260,12 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
           avatarSize - overlap + 7.r,
           belowCover + bottomPad - houseSize - 2,
         );
+    // On the lower left edge of the avatar when proposing; full Blessing banner
+    // beside the avatar once the two are a couple.
+    final ringSize = 29.r;
+    final bannerHeight = 40.r;
+    final bannerWidth = bannerHeight * 3.45;
+    final bannerTop = math.max(pinnedBarHeight + 1.0, avatarTop - 2.r);
     final double coverBottomSolidHeight =
         math.min(20.h + 2.0, coverVisibleHeight * 0.28);
     final double coverBottomFadeHeight =
@@ -630,6 +644,38 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
               ),
             ),
 
+          if (couple case final couple?
+              when !couple.isEmpty && heroContentOpacity > 0.15)
+            couple.couple != null
+                ? Positioned(
+                    right: 16.w + avatarSize + 8.w,
+                    top: bannerTop,
+                    width: bannerWidth,
+                    height: bannerHeight,
+                    child: Opacity(
+                      opacity: heroContentOpacity,
+                      child: CoupleRingButton(
+                        state: couple,
+                        size: bannerHeight,
+                        onTap: () => onOpenCouple?.call(couple),
+                      ),
+                    ),
+                  )
+                : Positioned(
+                    right: 16.w + avatarSize - ringSize * .72,
+                    top: avatarTop + avatarSize - ringSize * 1.02,
+                    width: ringSize,
+                    height: ringSize * 1.15,
+                    child: Opacity(
+                      opacity: heroContentOpacity,
+                      child: CoupleRingButton(
+                        state: couple,
+                        size: ringSize,
+                        onTap: () => onOpenCouple?.call(couple),
+                      ),
+                    ),
+                  ),
+
           // 5. Floating -> Pinned Top Bar (TikTok style over slim cover photo)
           Positioned(
             top: 0,
@@ -897,7 +943,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.belowCover != belowCover ||
         oldDelegate.bottomPad != bottomPad ||
         oldDelegate.extraHeaderAction != extraHeaderAction ||
-        oldDelegate.voiceRoom != voiceRoom;
+        oldDelegate.voiceRoom != voiceRoom ||
+        oldDelegate.couple != couple;
   }
 }
 
