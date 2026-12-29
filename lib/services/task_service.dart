@@ -41,6 +41,9 @@ class TaskService {
     return status;
   }
 
+  Future<List<BadgeGoal>> loadBadges() async =>
+      BadgeGoal.listFrom((await _send('GET', '/api/badges'))['badges']);
+
   Future<TaskReward> claim(TaskKind kind, String key) async {
     final session = _session;
     final data = await _send('POST', '/api/tasks/claim', {

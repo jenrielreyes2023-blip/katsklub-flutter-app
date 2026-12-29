@@ -6,11 +6,13 @@ import 'package:lottie/lottie.dart';
 
 import '../config/api_config.dart';
 import '../models/user.dart';
+import '../services/auth_service.dart';
 import '../services/feed_service.dart';
 import '../widgets/hashtag_text.dart';
 import '../widgets/user_avatar_with_frame.dart';
 import 'hashtag_screen.dart';
 import 'post_detail_screen.dart';
+import 'tasks_screen.dart';
 import 'user_profile_screen.dart';
 
 String? _readString(Object? value) {
@@ -661,6 +663,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _openNotification(Map<String, dynamic> notification) async {
+    if (_readString(notification['type']) == 'badge') {
+      unawaited(_markRead(notification));
+      final user = await AuthService().getSavedUser();
+      if (user == null || !mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              TasksScreen(user: user, initialTab: TasksScreen.badgesTab),
+        ),
+      );
+      return;
+    }
+
     if (await _openNotificationPost(notification)) {
       return;
     }

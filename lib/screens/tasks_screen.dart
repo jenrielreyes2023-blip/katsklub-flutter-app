@@ -9,6 +9,7 @@ import '../models/task_status.dart';
 import '../models/user.dart';
 import '../services/task_service.dart';
 import '../widgets/daily_rewards_overlay.dart';
+import '../widgets/profile/profile_achievements.dart';
 import '../widgets/smooth_bottom_sheet.dart';
 import '../widgets/tasks/embedded_images.dart';
 import '../widgets/tasks/level_badges.dart';
@@ -23,11 +24,20 @@ import 'uno_lobby_screen.dart';
 import 'user_relations_screen.dart';
 import 'voice_room/voice_rooms_lobby_screen.dart';
 
-/// Daily and Growth tasks, with a chest for every step of today's activeness.
+/// Daily and Growth tasks, with a chest for every step of today's activeness,
+/// and the badges that can be earned.
 class TasksScreen extends StatefulWidget {
-  const TasksScreen({super.key, required this.user, this.service});
+  const TasksScreen({
+    super.key,
+    required this.user,
+    this.service,
+    this.initialTab = 0,
+  });
+
+  static const badgesTab = 2;
 
   final User user;
+  final int initialTab;
   final TaskService? service;
 
   @override
@@ -36,12 +46,19 @@ class TasksScreen extends StatefulWidget {
 
 class _TasksScreenState extends State<TasksScreen>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late final TabController _tabs = TabController(
+    length: 3,
+    vsync: this,
+    initialIndex: widget.initialTab,
+  );
   late final TaskService _service = widget.service ?? TaskService();
   Timer? _clock;
   String? _error;
   String? _claiming;
   bool _loading = false;
+  List<BadgeGoal>? _badges;
+  String? _badgesError;
+  bool _loadingBadges = false;
 
   @override
   void initState() {
@@ -49,6 +66,31 @@ class _TasksScreenState extends State<TasksScreen>
     WidgetsBinding.instance.addObserver(this);
     _clock = Timer.periodic(const Duration(seconds: 20), (_) => _tick());
     _load();
+    _tabs.addListener(_onTab);
+    _onTab();
+  }
+
+  void _onTab() {
+    if (_tabs.index == TasksScreen.badgesTab && _badges == null) _loadBadges();
+  }
+
+  Future<void> _loadBadges() async {
+    if (_loadingBadges) return;
+    _loadingBadges = true;
+    List<BadgeGoal>? badges;
+    String? error;
+    try {
+      badges = await _service.loadBadges();
+    } on TaskException catch (e) {
+      error = e.message;
+    } finally {
+      _loadingBadges = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _badges = badges ?? _badges;
+      _badgesError = error;
+    });
   }
 
   @override
@@ -76,6 +118,8 @@ class _TasksScreenState extends State<TasksScreen>
   }
 
   Future<void> _load() async {
+    // Only once the tab was opened
+    if (_badges != null) unawaited(_loadBadges());
     if (_loading) return;
     _loading = true;
     String? error;
@@ -202,7 +246,7 @@ class _TasksScreenState extends State<TasksScreen>
       valueListenable: TaskService.statusNotifier,
       builder: (context, status, _) => TaskTabPage(
         controller: _tabs,
-        tabs: const ['Daily', 'Growth'],
+        tabs: const ['Daily', 'Growth', 'Badges'],
         dots: [status?.hasDailyClaim ?? false, status?.hasGrowthClaim ?? false],
         trailing: status == null
             ? null
@@ -221,6 +265,57 @@ class _TasksScreenState extends State<TasksScreen>
         children: [
           _page(status, TaskKind.daily),
           _page(status, TaskKind.growth),
+          _badgesPage(),
+        ],
+      ),
+    );
+  }
+
+  Widget _badgesPage() {
+    final colors = TaskColors.of(context);
+    final badges = _badges;
+    if (badges == null) {
+      return _badgesError == null
+          ? Center(child: CircularProgressIndicator(color: colors.accent))
+          : _LoadError(
+              message: _badgesError!,
+              onRetry: () {
+                setState(() => _badgesError = null);
+                _loadBadges();
+              },
+            );
+    }
+    final lengths = {for (final b in badges) b.days}.toList();
+    return RefreshIndicator(
+      color: colors.accent,
+      backgroundColor: colors.page,
+      onRefresh: _loadBadges,
+      child: ListView(
+        key: const PageStorageKey<String>('badges'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        children: [
+          for (final days in lengths) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 20, 16.w, 2),
+              child: Text(
+                'Stays ${_daysText(days)} on your profile',
+                style: taskText(17, colors.text, FontWeight.w700),
+              ),
+            ),
+            for (final badge in badges.where((b) => b.days == days))
+              _BadgeRow(
+                key: ValueKey(badge.key),
+                badge: badge,
+                last: badge == badges.lastWhere((b) => b.days == days),
+                onGo: switch (_goAction(badge.go)) {
+                  final action? => () => _go(action),
+                  null => null,
+                },
+              ),
+          ],
         ],
       ),
     );
@@ -277,6 +372,91 @@ class _TasksScreenState extends State<TasksScreen>
                 null => null,
               },
             ),
+        ],
+      ),
+    );
+  }
+}
+
+String _daysText(int days) => switch (days) {
+      1 => '1 day',
+      7 => '1 week',
+      _ => '$days days',
+    };
+
+class _BadgeRow extends StatelessWidget {
+  const _BadgeRow({
+    super.key,
+    required this.badge,
+    required this.last,
+    required this.onGo,
+  });
+
+  final BadgeGoal badge;
+  final bool last;
+  final VoidCallback? onGo;
+
+  static String _left(Duration left) => left.inDays > 0
+      ? '${left.inDays}d ${left.inHours % 24}h'
+      : left.inHours > 0
+          ? '${left.inHours}h ${left.inMinutes % 60}m'
+          : '${left.inMinutes + 1}m';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TaskColors.of(context);
+    final left = badge.timeLeft(DateTime.now());
+    final unit = badge.unit.isEmpty ? '' : ' ${badge.unit}';
+    return Container(
+      margin: EdgeInsets.symmetric(horizontal: 16.w),
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(
+        border: last ? null : Border(bottom: BorderSide(color: colors.line)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  label: badge.title,
+                  image: true,
+                  child: EarnedBadge(badgeKey: badge.key, height: 32),
+                ),
+                const SizedBox(height: 7),
+                Text(badge.description, style: taskText(13.5, colors.text)),
+                const SizedBox(height: 7),
+                if (left != null)
+                  Text(
+                    'On your profile, ${_left(left)} left',
+                    style: taskText(13, colors.accent, FontWeight.w700),
+                  )
+                else ...[
+                  SizedBox(
+                    width: 170.w,
+                    child: TaskProgressBar(
+                      value: badge.target > 0
+                          ? badge.progress / badge.target
+                          : 0,
+                      height: 4,
+                      track: colors.line,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '${formatCount(badge.progress)}'
+                    ' / ${formatCount(badge.target)}$unit',
+                    style: taskText(13, colors.muted),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (left == null && onGo != null) ...[
+            SizedBox(width: 14.w),
+            TaskButton(label: 'Go', onPressed: onGo),
+          ],
         ],
       ),
     );

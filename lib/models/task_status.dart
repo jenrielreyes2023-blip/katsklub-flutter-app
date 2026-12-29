@@ -126,3 +126,52 @@ class TaskReward {
   final int coins;
   final int exp;
 }
+
+/// A badge that can be earned, and how far the person is.
+class BadgeGoal {
+  const BadgeGoal({
+    required this.key,
+    required this.title,
+    required this.description,
+    required this.unit,
+    required this.target,
+    required this.progress,
+    required this.days,
+    required this.go,
+    required this.expiresAt,
+  });
+
+  factory BadgeGoal.fromJson(Map<String, dynamic> json) => BadgeGoal(
+        key: '${json['key'] ?? ''}',
+        title: '${json['title'] ?? ''}',
+        description: '${json['description'] ?? ''}',
+        unit: '${json['unit'] ?? ''}',
+        target: _readInt(json['target']),
+        progress: _readInt(json['progress']),
+        days: _readInt(json['days']),
+        go: '${json['go'] ?? ''}',
+        expiresAt: DateTime.tryParse('${json['expiresAt']}'),
+      );
+
+  static List<BadgeGoal> listFrom(Object? value) =>
+      _readList(value, BadgeGoal.fromJson);
+
+  final String key;
+  final String title;
+  final String description;
+  final String unit;
+  final int target;
+  final int progress;
+
+  /// How long it stays on the profile.
+  final int days;
+  final String go;
+
+  /// When it leaves the profile, or null when the person does not have it.
+  final DateTime? expiresAt;
+
+  Duration? timeLeft(DateTime now) {
+    final left = expiresAt?.difference(now);
+    return left == null || left <= Duration.zero ? null : left;
+  }
+}

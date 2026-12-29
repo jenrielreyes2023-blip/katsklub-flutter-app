@@ -1,0 +1,173 @@
+{
+ "ok": true,
+ "badges": [
+  {
+   "key": "ach_streak",
+   "title": "7-Day Streak",
+   "description": "Check in 7 days in a row, without missing one",
+   "unit": "days",
+   "target": 7,
+   "progress": 0,
+   "days": 7,
+   "go": "check_in",
+   "expiresAt": null,
+   "resetsAt": null
+  },
+  {
+   "key": "ach_charm",
+   "title": "Charming",
+   "description": "Get 10,000 Charm from gifts in one week",
+   "unit": "",
+   "target": 10000,
+   "progress": 4300,
+   "days": 7,
+   "go": "voice_rooms",
+   "expiresAt": null,
+   "resetsAt": "2027-01-03T16:00:00.000Z"
+  },
+  {
+   "key": "ach_gift",
+   "title": "Gift Giver",
+   "description": "Send gifts worth 50,000 coins in one week",
+   "unit": "coins",
+   "target": 50000,
+   "progress": 12500,
+   "days": 7,
+   "go": "voice_rooms",
+   "expiresAt": null,
+   "resetsAt": "2027-01-03T16:00:00.000Z"
+  },
+  {
+   "key": "ach_sweet",
+   "title": "Sweetheart",
+   "description": "Send or get a couple gift: Eternal Vow or Moonlit Waltz",
+   "unit": "",
+   "target": 1,
+   "progress": 0,
+   "days": 7,
+   "go": "voice_rooms",
+   "expiresAt": null,
+   "resetsAt": "2027-01-03T16:00:00.000Z"
+  },
+  {
+   "key": "ach_karaoke",
+   "title": "Karaoke King",
+   "description": "Spend 10 hours on a mic in one week. Muted time does not count",
+   "unit": "min",
+   "target": 600,
+   "progress": 0,
+   "days": 7,
+   "go": "voice_rooms",
+   "expiresAt": null,
+   "resetsAt": "2027-01-03T16:00:00.000Z"
+  },
+  {
+   "key": "ach_uno",
+   "title": "UNO Winner",
+   "description": "Win 20 games of UNO in one week",
+   "unit": "",
+   "target": 20,
+   "progress": 20,
+   "days": 7,
+   "go": "uno",
+   "expiresAt": "2027-01-05T08:52:25.172Z",
+   "resetsAt": "2027-01-03T16:00:00.000Z"
+  },
+  {
+   "key": "ach_popular",
+   "title": "Popular",
+   "description": "Get 10 new followers in one week",
+   "unit": "",
+   "target": 10,
+   "progress": 0,
+   "days": 7,
+   "go": "people",
+   "expiresAt": null,
+   "resetsAt": "2027-01-03T16:00:00.000Z"
+  },
+  {
+   "key": "ach_post",
+   "title": "Post Star",
+   "description": "Get likes from 20 different people in one day",
+   "unit": "",
+   "target": 20,
+   "progress": 0,
+   "days": 1,
+   "go": "create",
+   "expiresAt": null,
+   "resetsAt": "2026-12-29T16:00:00.000Z"
+  },
+  {
+   "key": "ach_story",
+   "title": "Storyteller",
+   "description": "Add 5 stories in one day",
+   "unit": "",
+   "target": 5,
+   "progress": 0,
+   "days": 1,
+   "go": "create",
+   "expiresAt": null,
+   "resetsAt": "2026-12-29T16:00:00.000Z"
+  },
+  {
+   "key": "ach_owl",
+   "title": "Night Owl",
+   "description": "Spend 3 hours in voice rooms in one day",
+   "unit": "min",
+   "target": 180,
+   "progress": 180,
+   "days": 1,
+   "go": "voice_rooms",
+   "expiresAt": "2026-12-30T08:52:25.172Z",
+   "resetsAt": "2026-12-29T16:00:00.000Z"
+  },
+  {
+   "key": "ach_moon",
+   "title": "Moonlight",
+   "description": "Spend 2 hours in voice rooms between 12 AM and 5 AM",
+   "unit": "min",
+   "target": 120,
+   "progress": 0,
+   "days": 1,
+   "go": "voice_rooms",
+   "expiresAt": null,
+   "resetsAt": "2026-12-29T16:00:00.000Z"
+  },
+  {
+   "key": "ach_lucky",
+   "title": "Lucky Kat",
+   "description": "Get 3 JACKPOTS from gifts in one day",
+   "unit": "",
+   "target": 3,
+   "progress": 0,
+   "days": 1,
+   "go": "voice_rooms",
+   "expiresAt": null,
+   "resetsAt": "2026-12-29T16:00:00.000Z"
+  },
+  {
+   "key": "ach_buddies",
+   "title": "Best Buddies",
+   "description": "Make 3 new friends in one day: you follow each other",
+   "unit": "",
+   "target": 3,
+   "progress": 0,
+   "days": 1,
+   "go": "people",
+   "expiresAt": null,
+   "resetsAt": "2026-12-29T16:00:00.000Z"
+  },
+  {
+   "key": "ach_style",
+   "title": "Fashionista",
+   "description": "Wear a frame, a profile effect and a postcard theme together",
+   "unit": "",
+   "target": 3,
+   "progress": 0,
+   "days": 1,
+   "go": "shop",
+   "expiresAt": null,
+   "resetsAt": null
+  }
+ ]
+}

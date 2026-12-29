@@ -24,6 +24,7 @@ import 'profile_screen.dart';
 import 'user_profile_screen.dart';
 import 'notifications_screen.dart';
 import 'post_detail_screen.dart';
+import 'tasks_screen.dart';
 import '../services/push_notification_service.dart';
 import '../services/task_service.dart';
 import '../services/tencent_chat_service.dart';
@@ -341,6 +342,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           return;
         }
         _openNotifications();
+        break;
+
+      case 'badge':
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => TasksScreen(
+              user: _currentUser,
+              initialTab: TasksScreen.badgesTab,
+            ),
+          ),
+        );
         break;
 
       default:

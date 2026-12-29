@@ -41,6 +41,21 @@ const List<_AdminAchievementOption> _achievementOptions = [
   _AdminAchievementOption(key: 'samurai', label: 'Samurai Master (Animated Badge)'),
   _AdminAchievementOption(key: 'striker', label: 'Striker (Animated Badge)'),
   _AdminAchievementOption(key: 'content', label: 'Content (Animated Badge)'),
+  // Given here they stay until they are taken away; earned ones leave by themselves
+  _AdminAchievementOption(key: 'ach_streak', label: '7-Day Streak (3D)'),
+  _AdminAchievementOption(key: 'ach_charm', label: 'Charming (3D)'),
+  _AdminAchievementOption(key: 'ach_gift', label: 'Gift Giver (3D)'),
+  _AdminAchievementOption(key: 'ach_uno', label: 'UNO Winner (3D)'),
+  _AdminAchievementOption(key: 'ach_popular', label: 'Popular (3D)'),
+  _AdminAchievementOption(key: 'ach_post', label: 'Post Star (3D)'),
+  _AdminAchievementOption(key: 'ach_story', label: 'Storyteller (3D)'),
+  _AdminAchievementOption(key: 'ach_owl', label: 'Night Owl (3D)'),
+  _AdminAchievementOption(key: 'ach_buddies', label: 'Best Buddies (3D)'),
+  _AdminAchievementOption(key: 'ach_style', label: 'Fashionista (3D)'),
+  _AdminAchievementOption(key: 'ach_karaoke', label: 'Karaoke King (3D)'),
+  _AdminAchievementOption(key: 'ach_moon', label: 'Moonlight (3D)'),
+  _AdminAchievementOption(key: 'ach_sweet', label: 'Sweetheart (3D)'),
+  _AdminAchievementOption(key: 'ach_lucky', label: 'Lucky Kat (3D)'),
 ];
 
 final Map<String, _AdminAchievementOption> _achievementOptionsByKey = {

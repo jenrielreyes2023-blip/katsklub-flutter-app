@@ -159,11 +159,35 @@ const Map<String, _ProfileAchievementDefinition>
   ),
 };
 
+/// Badges people earn for a day or a week. The server decides which exist, so a
+/// new one only needs its picture at badges/<key>.webp.
+final RegExp _earnedBadgeKey = RegExp(r'^ach_[a-z0-9_]+$');
+
+/// One earned badge, moving.
+class EarnedBadge extends StatelessWidget {
+  const EarnedBadge({super.key, required this.badgeKey, this.height = 27});
+
+  final String badgeKey;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => _TimedWebpPill(
+        url: 'https://pub-fd1ebd25ee774b489fc5e915acd642a5.r2.dev/badges/'
+            '$badgeKey.webp',
+        height: height,
+        width: height * 246 / 60,
+      );
+}
+
 List<String> resolveProfileAchievements(List<String> keys) {
   final seen = <String>{};
   final resolved = <String>[];
   for (final rawKey in keys) {
     final key = rawKey.trim().toLowerCase();
+    if (_earnedBadgeKey.hasMatch(key)) {
+      if (seen.add(key)) resolved.add(key);
+      continue;
+    }
     final definition = _profileAchievementDefinitions[key];
     if (definition == null || !seen.add(key)) {
       continue;
@@ -289,10 +313,6 @@ class _ProfileAchievementPillGroupState
   @override
   Widget build(BuildContext context) {
     final achievementKeys = resolveProfileAchievements(widget.achievementKeys);
-    final achievements = achievementKeys
-        .map((key) => _profileAchievementDefinitions[key])
-        .whereType<_ProfileAchievementDefinition>()
-        .toList();
     return VisibilityDetector(
       key: _visibilityKey,
       onVisibilityChanged: (info) {
@@ -304,18 +324,21 @@ class _ProfileAchievementPillGroupState
         spacing: 4,
         runSpacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
-        children: achievements
-            .map(
-              (achievement) => RepaintBoundary(
-                child: _ProfileAchievementPill(
-                  title: achievement.title,
-                  theme: achievement.theme,
-                  sparkAnimation: _sparkAnimation,
-                  motionAnimation: _controller,
-                ),
-              ),
-            )
-            .toList(),
+        children: [
+          for (final key in achievementKeys)
+            RepaintBoundary(
+              key: ValueKey(key),
+              child: switch (_profileAchievementDefinitions[key]) {
+                final achievement? => _ProfileAchievementPill(
+                    title: achievement.title,
+                    theme: achievement.theme,
+                    sparkAnimation: _sparkAnimation,
+                    motionAnimation: _controller,
+                  ),
+                null => EarnedBadge(badgeKey: key),
+              },
+            ),
+        ],
       ),
     );
   }
