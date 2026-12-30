@@ -226,7 +226,8 @@ void main() {
 
     await tester.tap(find.text('Recent Gifts'));
     await tester.pumpAndSettle();
-    expect(find.text('No gifts exchanged yet'), findsOneWidget);
+    expect(find.text('No gifts or blessings yet'), findsOneWidget);
+    expect(find.text('Send Blessing'), findsOneWidget);
 
     await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
@@ -236,6 +237,14 @@ void main() {
     expect(find.text('Use New Rings'), findsOneWidget);
     expect(find.text('Divorce'), findsOneWidget);
     expect(find.text('Introduction'), findsOneWidget);
+
+    await tester.tap(find.text('Introduction'));
+    await tester.pumpAndSettle();
+    expect(find.text('About My Home'), findsOneWidget);
+    expect(find.text('1. How to get a Home?'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.text('4. How to increase Love Pts and Blessing Pts?'), findsOneWidget);
   });
 
   testWidgets('CoupleHomeScreen hides More and Change from visitors',

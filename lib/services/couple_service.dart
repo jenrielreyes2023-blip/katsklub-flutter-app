@@ -55,6 +55,13 @@ class CoupleService {
         {'ringKey': ring.key, 'price': ring.price},
       );
 
+  /// Sends a real Blessing Gift to the Couple Home of [username].
+  Future<void> sendBlessing(String username, CoupleBlessingGift gift) => _send(
+        'POST',
+        '/api/couple/bless',
+        {'username': username, 'giftKey': gift.key, 'price': gift.price},
+      );
+
   Future<void> updateSettings({
     String? backgroundImageDataUrl,
     String? backgroundUrl,

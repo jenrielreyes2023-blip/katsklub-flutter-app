@@ -351,6 +351,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       case 'couple_breakup':
       case 'couple_ended':
       case 'couple_ring':
+      case 'couple_blessing':
         final username =
             (data['username'] ?? innerData['username'])?.toString() ?? '';
         if (username.isEmpty) {

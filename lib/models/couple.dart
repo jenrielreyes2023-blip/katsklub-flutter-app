@@ -14,6 +14,62 @@ class CoupleRing {
   final int price;
 }
 
+class CoupleBlessingGift {
+  const CoupleBlessingGift({
+    required this.key,
+    required this.name,
+    required this.price,
+    required this.lovePts,
+    required this.blessingPts,
+  });
+
+  factory CoupleBlessingGift.fromJson(Map<String, dynamic> json) =>
+      CoupleBlessingGift(
+        key: json['key'] as String? ?? 'rose',
+        name: json['name'] as String? ?? 'Warm Rose',
+        price: (json['price'] as num?)?.toInt() ?? 50,
+        lovePts: (json['lovePts'] as num?)?.toInt() ?? 50,
+        blessingPts: (json['blessingPts'] as num?)?.toInt() ?? 50,
+      );
+
+  final String key;
+  final String name;
+  final int price;
+  final int lovePts;
+  final int blessingPts;
+
+  static const defaults = [
+    CoupleBlessingGift(
+      key: 'rose',
+      name: 'Warm Rose',
+      price: 50,
+      lovePts: 50,
+      blessingPts: 50,
+    ),
+    CoupleBlessingGift(
+      key: 'bouquet',
+      name: 'Love Bouquet',
+      price: 200,
+      lovePts: 200,
+      blessingPts: 200,
+    ),
+    CoupleBlessingGift(
+      key: 'fireworks',
+      name: 'Star Fireworks',
+      price: 1000,
+      lovePts: 1000,
+      blessingPts: 1000,
+    ),
+    CoupleBlessingGift(
+      key: 'castle',
+      name: 'Dream Castle',
+      price: 5000,
+      lovePts: 5000,
+      blessingPts: 5000,
+    ),
+  ];
+}
+
 class CoupleOwnedRing {
   const CoupleOwnedRing({
     required this.key,
@@ -167,7 +223,7 @@ class Couple {
   final bool giftsHidden;
   final CoupleBreakup? breakup;
 
-  int get blessingValue => blessing ?? since.year;
+  int get blessingValue => blessing ?? 0;
 
   /// The first day counts as one.
   int daysAt(DateTime now) {
@@ -209,27 +265,36 @@ class CoupleState {
   const CoupleState({
     required this.person,
     required this.ring,
+    this.blessingGifts = CoupleBlessingGift.defaults,
     this.couple,
     this.proposals = const [],
     this.canPropose = false,
   });
 
-  factory CoupleState.fromJson(Map<String, dynamic> json) => CoupleState(
-        person: GiftPerson.from(json['person'])!,
-        ring: CoupleRing.fromJson(json['ring'] as Map<String, dynamic>),
-        couple: json['couple'] is Map
-            ? Couple.fromJson(json['couple'] as Map<String, dynamic>)
-            : null,
-        proposals: [
-          for (final proposal in json['proposals'] as List? ?? const [])
-            CoupleProposal.fromJson(proposal as Map<String, dynamic>),
-        ],
-        canPropose: json['canPropose'] == true,
-      );
+  factory CoupleState.fromJson(Map<String, dynamic> json) {
+    final rawGifts = [
+      for (final g in json['blessingGifts'] as List? ?? const [])
+        CoupleBlessingGift.fromJson(g as Map<String, dynamic>),
+    ];
+    return CoupleState(
+      person: GiftPerson.from(json['person'])!,
+      ring: CoupleRing.fromJson(json['ring'] as Map<String, dynamic>),
+      blessingGifts: rawGifts.isNotEmpty ? rawGifts : CoupleBlessingGift.defaults,
+      couple: json['couple'] is Map
+          ? Couple.fromJson(json['couple'] as Map<String, dynamic>)
+          : null,
+      proposals: [
+        for (final proposal in json['proposals'] as List? ?? const [])
+          CoupleProposal.fromJson(proposal as Map<String, dynamic>),
+      ],
+      canPropose: json['canPropose'] == true,
+    );
+  }
 
   /// Whose profile this is.
   final GiftPerson person;
   final CoupleRing ring;
+  final List<CoupleBlessingGift> blessingGifts;
   final Couple? couple;
 
   /// The ones to answer come first.

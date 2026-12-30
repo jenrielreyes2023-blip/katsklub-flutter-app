@@ -10,7 +10,9 @@ import '../../models/gift_wall.dart';
 import '../../screens/user_profile_screen.dart';
 import '../../services/couple_service.dart';
 import '../gifts/gift_parts.dart';
+import '../smooth_bottom_sheet.dart';
 import '../tasks/task_page_parts.dart';
+import 'couple_introduction_screen.dart';
 import 'couple_more_screen.dart';
 import 'couple_ring.dart';
 import 'ring_picture.dart';
@@ -94,6 +96,26 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen> {
     }
   }
 
+  Future<void> _openSendBlessing() async {
+    final sent = await SmoothBottomSheetRoute.show<bool>(
+      context,
+      builder: (_) => _SendBlessingSheet(
+        username: widget.username,
+        gifts: _state.blessingGifts,
+        service: _service,
+      ),
+    );
+    if (sent == true && mounted) {
+      await _refresh();
+    }
+  }
+
+  void _openAbout() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const CoupleIntroductionScreen()),
+    );
+  }
+
   Future<void> _handleBreakup(BreakupAction action) async {
     if (_busyBreakup) return;
     setState(() => _busyBreakup = true);
@@ -163,6 +185,8 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen> {
                 onBack: () => Navigator.of(context).pop(),
                 onMore: couple.isMember ? _openMore : null,
                 onTapPerson: _openPerson,
+                onTapBlessing: _openSendBlessing,
+                onTapLovePts: _openAbout,
               ),
             ),
             SliverPersistentHeader(
@@ -207,7 +231,10 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen> {
                     else if (_tab == 1)
                       _RelationshipCardTab(state: _state, couple: couple)
                     else
-                      _RecentGiftsTab(couple: couple),
+                      _RecentGiftsTab(
+                        couple: couple,
+                        onSendBlessing: _openSendBlessing,
+                      ),
                     SizedBox(height: 32 + media.padding.bottom),
                   ],
                 ),
@@ -259,6 +286,8 @@ class _CoupleHeroDelegate extends SliverPersistentHeaderDelegate {
     required this.onBack,
     required this.onMore,
     required this.onTapPerson,
+    required this.onTapBlessing,
+    required this.onTapLovePts,
   });
 
   final CoupleState state;
@@ -271,6 +300,8 @@ class _CoupleHeroDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback onBack;
   final VoidCallback? onMore;
   final ValueChanged<GiftPerson> onTapPerson;
+  final VoidCallback onTapBlessing;
+  final VoidCallback onTapLovePts;
 
   String _ymd(DateTime d) =>
       '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
@@ -491,6 +522,7 @@ class _CoupleHeroDelegate extends SliverPersistentHeaderDelegate {
               right: 14,
               bottom: _kSheetLipHeight + 12,
               child: IgnorePointer(
+                ignoring: fadeOut < 0.25,
                 child: Opacity(
                   opacity: fadeOut,
                   child: Column(
@@ -500,12 +532,14 @@ class _CoupleHeroDelegate extends SliverPersistentHeaderDelegate {
                         badge: _LoveLevelBadge(level: couple.loveLevel),
                         label: 'Love Pts',
                         value: '${couple.lovePts}',
+                        onTap: onTapLovePts,
                       ),
                       const SizedBox(height: 8),
                       _HeroStatPill(
                         badge: const _BlessingGiftBadge(),
                         label: 'Blessing',
                         value: '${couple.blessingValue}',
+                        onTap: onTapBlessing,
                       ),
                     ],
                   ),
@@ -632,60 +666,71 @@ class _HeroStatPill extends StatelessWidget {
     required this.badge,
     required this.label,
     required this.value,
+    this.onTap,
   });
 
   final Widget badge;
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: 112,
-        padding: const EdgeInsets.fromLTRB(4, 3, 12, 3),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.44),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.14),
-            width: 0.8,
-          ),
-        ),
-        child: Row(
-          children: [
-            badge,
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white.withValues(alpha: 0.86),
-                      height: 1.1,
-                    ),
-                  ),
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'SF Pro Rounded',
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      height: 1.15,
-                    ),
-                  ),
-                ],
-              ),
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap == null
+            ? null
+            : () {
+                HapticFeedback.lightImpact();
+                onTap!();
+              },
+        child: Container(
+          width: 112,
+          padding: const EdgeInsets.fromLTRB(4, 3, 12, 3),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.44),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.14),
+              width: 0.8,
             ),
-          ],
+          ),
+          child: Row(
+            children: [
+              badge,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withValues(alpha: 0.86),
+                        height: 1.1,
+                      ),
+                    ),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'SF Pro Rounded',
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        height: 1.15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       );
 }
@@ -1160,124 +1205,370 @@ class _RelationshipCardTab extends StatelessWidget {
 }
 
 class _RecentGiftsTab extends StatelessWidget {
-  const _RecentGiftsTab({required this.couple});
+  const _RecentGiftsTab({required this.couple, required this.onSendBlessing});
 
   final Couple couple;
+  final VoidCallback onSendBlessing;
 
   @override
   Widget build(BuildContext context) {
-    if (couple.giftsHidden) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-        child: Column(
-          children: [
-            Icon(
-              Icons.lock_outline_rounded,
-              size: 36,
-              color: Colors.white.withValues(alpha: 0.45),
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+      child: Row(
+        children: [
+          Text(
+            'Blessing Pts: ${formatCount(couple.blessingValue)}',
+            style: const TextStyle(
+              fontFamily: 'SF Pro Rounded',
+              fontSize: 13.5,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFFB4AED8),
             ),
-            const SizedBox(height: 10),
-            Text(
-              'Only the couple can view recent gifts',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: 'SF Pro Rounded',
-                fontSize: 13.5,
-                color: Colors.white.withValues(alpha: 0.65),
+          ),
+          const Spacer(),
+          GestureDetector(
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onSendBlessing();
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFEC4899), Color(0xFFF43F5E)],
+                ),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: const Text(
+                'Send Blessing',
+                style: TextStyle(
+                  fontFamily: 'SF Pro Rounded',
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
+      ),
+    );
+
+    if (couple.giftsHidden) {
+      return Column(
+        children: [
+          header,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 36,
+                  color: Colors.white.withValues(alpha: 0.45),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Only the couple can view recent gifts',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    fontSize: 13.5,
+                    color: Colors.white.withValues(alpha: 0.65),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       );
     }
 
     if (couple.recentGifts.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-        child: Column(
-          children: [
-            Icon(
-              Icons.card_giftcard_rounded,
-              size: 36,
-              color: Colors.white.withValues(alpha: 0.45),
+      return Column(
+        children: [
+          header,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.card_giftcard_rounded,
+                  size: 36,
+                  color: Colors.white.withValues(alpha: 0.45),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'No gifts or blessings yet',
+                  style: TextStyle(
+                    fontFamily: 'SF Pro Rounded',
+                    fontSize: 13.5,
+                    color: Colors.white.withValues(alpha: 0.65),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
-            Text(
-              'No gifts exchanged yet',
-              style: TextStyle(
-                fontFamily: 'SF Pro Rounded',
-                fontSize: 13.5,
-                color: Colors.white.withValues(alpha: 0.65),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
-        children: [
-          for (final g in couple.recentGifts)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.card_giftcard_rounded,
-                    color: Color(0xFFF472B6),
-                    size: 22,
+    return Column(
+      children: [
+        header,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: [
+              for (final g in couple.recentGifts)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${g.giftName} x${g.quantity}',
-                          style: const TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white,
-                          ),
-                        ),
-                        Text(
-                          '${g.senderName} to ${g.receiverName}',
-                          style: TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            fontSize: 12,
-                            color: Colors.white.withValues(alpha: 0.65),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Row(
                     children: [
-                      const KatsCoinIcon(size: 13),
-                      const SizedBox(width: 4),
-                      Text(
-                        formatCount(g.coins),
-                        style: const TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                      const Icon(
+                        Icons.card_giftcard_rounded,
+                        color: Color(0xFFF472B6),
+                        size: 22,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${g.giftName} x${g.quantity}',
+                              style: const TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Text(
+                              '${g.senderName} to ${g.receiverName}',
+                              style: TextStyle(
+                                fontFamily: 'SF Pro Rounded',
+                                fontSize: 12,
+                                color: Colors.white.withValues(alpha: 0.65),
+                              ),
+                            ),
+                          ],
                         ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const KatsCoinIcon(size: 13),
+                          const SizedBox(width: 4),
+                          Text(
+                            formatCount(g.coins),
+                            style: const TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SendBlessingSheet extends StatefulWidget {
+  const _SendBlessingSheet({
+    required this.username,
+    required this.gifts,
+    required this.service,
+  });
+
+  final String username;
+  final List<CoupleBlessingGift> gifts;
+  final CoupleService service;
+
+  @override
+  State<_SendBlessingSheet> createState() => _SendBlessingSheetState();
+}
+
+class _SendBlessingSheetState extends State<_SendBlessingSheet> {
+  int _selected = 0;
+  bool _busy = false;
+  String? _error;
+
+  IconData _iconFor(String key) => switch (key) {
+        'rose' => Icons.local_florist_rounded,
+        'bouquet' => Icons.favorite_rounded,
+        'fireworks' => Icons.auto_awesome_rounded,
+        'castle' => Icons.castle_rounded,
+        _ => Icons.card_giftcard_rounded,
+      };
+
+  Color _colorFor(String key) => switch (key) {
+        'rose' => const Color(0xFFF43F5E),
+        'bouquet' => const Color(0xFFEC4899),
+        'fireworks' => const Color(0xFFF59E0B),
+        'castle' => const Color(0xFF38BDF8),
+        _ => const Color(0xFFEC4899),
+      };
+
+  Future<void> _send() async {
+    if (_busy || widget.gifts.isEmpty) return;
+    HapticFeedback.lightImpact();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.service.sendBlessing(
+        widget.username,
+        widget.gifts[_selected],
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on CoupleException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TaskColors.of(context);
+    final gift = widget.gifts[_selected];
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.page,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        22,
+        20,
+        18 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Send a Blessing',
+            style: taskText(16.5, colors.text, FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Increases Love Pts and Blessing Pts in this Home.',
+            textAlign: TextAlign.center,
+            style: taskText(12.5, colors.muted, FontWeight.w500),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              for (var i = 0; i < widget.gifts.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: _busy ? null : () => setState(() => _selected = i),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 12,
+                        horizontal: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _selected == i
+                            ? colors.accent.withValues(alpha: 0.12)
+                            : colors.line.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: _selected == i
+                              ? colors.accent
+                              : Colors.transparent,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _iconFor(widget.gifts[i].key),
+                            size: 26,
+                            color: _colorFor(widget.gifts[i].key),
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 28,
+                            child: Center(
+                              child: Text(
+                                widget.gifts[i].name,
+                                maxLines: 2,
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                                style: taskText(
+                                  10.5,
+                                  colors.text,
+                                  FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const KatsCoinIcon(size: 11),
+                              const SizedBox(width: 2),
+                              Text(
+                                formatCount(widget.gifts[i].price),
+                                style: taskText(
+                                  11,
+                                  colors.muted,
+                                  FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: taskText(12, const Color(0xFFDC2626), FontWeight.w600),
             ),
+          ],
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: TaskButton(
+              label:
+                  'Send ${gift.name} (+${formatCount(gift.blessingPts)} Pts)',
+              filled: true,
+              busy: _busy,
+              onPressed: _busy ? null : _send,
+            ),
+          ),
         ],
       ),
     );

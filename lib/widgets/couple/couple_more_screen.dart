@@ -8,6 +8,7 @@ import '../../models/couple.dart';
 import '../../services/couple_service.dart';
 import '../smooth_bottom_sheet.dart';
 import '../tasks/task_page_parts.dart';
+import 'couple_introduction_screen.dart';
 import 'couple_ring.dart';
 import 'ring_picture.dart';
 
@@ -255,24 +256,8 @@ class _CoupleMoreScreenState extends State<CoupleMoreScreen> {
   }
 
   void _openIntroduction() {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Couple Home'),
-        content: const Text(
-          'Mutual followers can propose with a Blessing Ring (5,000 KatsCoins). '
-          'Unanswered or declined proposals are refunded in full after 3 days.\n\n'
-          'Once accepted, both profiles display your Blessing banner and unlock My Home, '
-          'where you can collect rings, upload a custom cover photo, and track Love Pts together.\n\n'
-          'Divorcing requires agreement from both partners or completes automatically after 7 days.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const CoupleIntroductionScreen()),
     );
   }
 

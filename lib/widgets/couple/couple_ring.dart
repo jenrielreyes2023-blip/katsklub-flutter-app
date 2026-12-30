@@ -208,7 +208,7 @@ class _BlessingCoupleBanner extends StatelessWidget {
                   ),
                   SizedBox(height: height * 0.015),
                   Text(
-                    '${couple.since.year}',
+                    '${couple.blessingValue}',
                     maxLines: 1,
                     overflow: TextOverflow.clip,
                     style: TextStyle(
