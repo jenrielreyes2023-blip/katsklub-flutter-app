@@ -260,12 +260,12 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
           avatarSize - overlap + 7.r,
           belowCover + bottomPad - houseSize - 2,
         );
-    // On the lower left edge of the avatar when proposing; full Blessing banner
-    // beside the avatar once the two are a couple.
+    // On the lower left edge of the avatar when proposing; compact Blessing
+    // banner locked directly to avatarTop so it scrolls and fades with the avatar.
     final ringSize = 29.r;
-    final bannerHeight = 40.r;
-    final bannerWidth = bannerHeight * 3.45;
-    final bannerTop = math.max(pinnedBarHeight + 1.0, avatarTop - 2.r);
+    final bannerHeight = 29.r;
+    final bannerWidth = bannerHeight * 3.35;
+    final bannerTop = avatarTop + 6.r;
     final double coverBottomSolidHeight =
         math.min(20.h + 2.0, coverVisibleHeight * 0.28);
     final double coverBottomFadeHeight =
@@ -645,19 +645,22 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
             ),
 
           if (couple case final couple?
-              when !couple.isEmpty && heroContentOpacity > 0.15)
+              when !couple.isEmpty && heroContentOpacity > 0.01)
             couple.couple != null
                 ? Positioned(
-                    right: 16.w + avatarSize + 8.w,
+                    right: 16.w + avatarSize + 6.w,
                     top: bannerTop,
                     width: bannerWidth,
                     height: bannerHeight,
-                    child: Opacity(
-                      opacity: heroContentOpacity,
-                      child: CoupleRingButton(
-                        state: couple,
-                        size: bannerHeight,
-                        onTap: () => onOpenCouple?.call(couple),
+                    child: IgnorePointer(
+                      ignoring: heroContentOpacity < 0.15,
+                      child: Opacity(
+                        opacity: heroContentOpacity,
+                        child: CoupleRingButton(
+                          state: couple,
+                          size: bannerHeight,
+                          onTap: () => onOpenCouple?.call(couple),
+                        ),
                       ),
                     ),
                   )
@@ -666,12 +669,15 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                     top: avatarTop + avatarSize - ringSize * 1.02,
                     width: ringSize,
                     height: ringSize * 1.15,
-                    child: Opacity(
-                      opacity: heroContentOpacity,
-                      child: CoupleRingButton(
-                        state: couple,
-                        size: ringSize,
-                        onTap: () => onOpenCouple?.call(couple),
+                    child: IgnorePointer(
+                      ignoring: heroContentOpacity < 0.15,
+                      child: Opacity(
+                        opacity: heroContentOpacity,
+                        child: CoupleRingButton(
+                          state: couple,
+                          size: ringSize,
+                          onTap: () => onOpenCouple?.call(couple),
+                        ),
                       ),
                     ),
                   ),

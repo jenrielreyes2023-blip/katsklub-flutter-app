@@ -132,9 +132,9 @@ class _BlessingCoupleBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = height * 3.45;
-    final pillTop = height * 0.12;
-    final pillHeight = height * 0.76;
+    final width = height * 3.35;
+    final pillTop = height * 0.13;
+    final pillHeight = height * 0.74;
     final ringHeight = height * 0.88;
     final ringWidth = ringHeight * ringAspect;
     final frameHeight = height * 1.06;
@@ -193,8 +193,8 @@ class _BlessingCoupleBanner extends StatelessWidget {
                     overflow: TextOverflow.clip,
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
-                      fontSize: height * 0.23,
-                      fontWeight: FontWeight.w500,
+                      fontSize: height * 0.25,
+                      fontWeight: FontWeight.w600,
                       color: Colors.white.withValues(alpha: 0.96),
                       height: 1.05,
                       shadows: const [
@@ -206,18 +206,18 @@ class _BlessingCoupleBanner extends StatelessWidget {
                       ],
                     ),
                   ),
-                  SizedBox(height: height * 0.02),
+                  SizedBox(height: height * 0.015),
                   Text(
                     '${couple.since.year}',
                     maxLines: 1,
                     overflow: TextOverflow.clip,
                     style: TextStyle(
                       fontFamily: 'SF Pro Rounded',
-                      fontSize: height * 0.30,
+                      fontSize: height * 0.32,
                       fontWeight: FontWeight.w800,
                       color: Colors.white,
-                      height: 1.02,
-                      letterSpacing: 0.3,
+                      height: 1.0,
+                      letterSpacing: 0.2,
                       shadows: const [
                         Shadow(
                           color: Color(0xAA061133),
@@ -373,26 +373,26 @@ class _BlessingPillPainter extends CustomPainter {
 
   void _drawStarTrim(Canvas canvas, double y) {
     final span = trimEnd - trimStart;
-    if (span <= 14) return;
-    const count = 6;
+    if (span <= 10) return;
+    final count = span < 44 ? 4 : 6;
     final step = span / (count + 1);
+    final s = (pillHeight / 30.0).clamp(0.72, 1.25);
     final haloPaint = Paint()
       ..color = const Color(0xAA67E8F9)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.8);
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 1.4 * s);
     final starPaint = Paint()..color = Colors.white;
     final dotPaint = Paint()..color = const Color(0xDDE0F7FF);
 
-    // Tiny accent dots on the outer ends
-    canvas.drawCircle(Offset(trimStart + step * 0.25, y), 0.9, dotPaint);
-    canvas.drawCircle(Offset(trimEnd - step * 0.25, y), 0.9, dotPaint);
+    canvas.drawCircle(Offset(trimStart + step * 0.25, y), 0.75 * s, dotPaint);
+    canvas.drawCircle(Offset(trimEnd - step * 0.25, y), 0.75 * s, dotPaint);
 
     for (var i = 1; i <= count; i++) {
       final x = trimStart + step * i;
-      final d = _diamondPath(x, y, 2.7, 2.0);
+      final d = _diamondPath(x, y, 2.5 * s, 1.85 * s);
       canvas.drawPath(d, haloPaint);
       canvas.drawPath(d, starPaint);
       if (i < count) {
-        canvas.drawCircle(Offset(x + step * 0.5, y), 0.75, dotPaint);
+        canvas.drawCircle(Offset(x + step * 0.5, y), 0.65 * s, dotPaint);
       }
     }
   }
