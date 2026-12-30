@@ -500,6 +500,9 @@ class DirectMessage {
   bool get isRoomInvite =>
       metadata != null && metadata!['type']?.toString() == 'room_invite';
 
+  bool get isBadgeReward =>
+      metadata != null && metadata!['type']?.toString() == 'badge_reward';
+
   DirectMessage copyWith({
     int? id,
     int? conversationId,

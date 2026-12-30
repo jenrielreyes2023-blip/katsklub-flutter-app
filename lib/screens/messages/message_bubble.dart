@@ -15,6 +15,7 @@ import '../../utils/emoji_presentation.dart';
 import '../../utils/motion_prefs.dart';
 import '../../widgets/animated_emoji_bubble.dart';
 import '../../widgets/cyberpunk_bubble.dart';
+import '../../widgets/inventory/badge_reward_chat_card.dart';
 import '../../widgets/user_avatar_with_frame.dart';
 import '../../widgets/voice_room_invite_card.dart';
 import '../post_detail_screen.dart';
@@ -341,6 +342,8 @@ class MessageBubble extends StatelessWidget {
               ),
             ],
           ),
+        ] else if (message.isBadgeReward) ...[
+          BadgeRewardChatCard(metadata: message.metadata!),
         ] else if (body.isNotEmpty) ...[
           if (body.startsWith('📞'))
             _CallLogChip(
