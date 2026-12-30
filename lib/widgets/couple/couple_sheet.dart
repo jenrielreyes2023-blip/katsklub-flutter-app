@@ -357,14 +357,18 @@ class _CoupleSheetState extends State<CoupleSheet> {
           ],
         ),
         const SizedBox(height: 10),
-        const _Note(
-          'If they say no or do not answer in 3 days, all your coins come back.',
+        _Note(
+          state.hasBagRing
+              ? 'Uses 1 ${ring.name} from your Inventory. If they say no or do not answer in 3 days, it returns to your Inventory.'
+              : 'If they say no or do not answer in 3 days, all your coins come back.',
         ),
         const SizedBox(height: 18),
         SizedBox(
           width: double.infinity,
           child: _button(
-            'Propose for ${formatCount(ring.price)}',
+            state.hasBagRing
+                ? 'Propose (Use from Inventory)'
+                : 'Propose for ${formatCount(ring.price)}',
             () => service.propose(state.person.username, ring),
             filled: true,
           ),

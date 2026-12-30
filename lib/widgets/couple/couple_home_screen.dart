@@ -15,6 +15,7 @@ import '../tasks/task_page_parts.dart';
 import 'couple_introduction_screen.dart';
 import 'couple_more_screen.dart';
 import 'couple_ring.dart';
+import 'ring_detail_dialog.dart';
 import 'ring_picture.dart';
 
 const double _kTopBarHeight = 58.0;
@@ -227,6 +228,15 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen> {
                       _RingBoxTab(
                         couple: couple,
                         onChange: couple.isMember ? _openChangeRing : null,
+                        onTapRing: (ring) => showRingDetailDialog(
+                          context,
+                          name: ring.name,
+                          story: ring.story,
+                          effect: ring.effect,
+                          charmPts: ring.charmPts,
+                          protectionPts: ring.protectionPts,
+                          coupleState: _state,
+                        ),
                       )
                     else if (_tab == 1)
                       _RelationshipCardTab(state: _state, couple: couple)
@@ -966,10 +976,15 @@ class _HomeTabBar extends StatelessWidget {
 }
 
 class _RingBoxTab extends StatelessWidget {
-  const _RingBoxTab({required this.couple, required this.onChange});
+  const _RingBoxTab({
+    required this.couple,
+    required this.onChange,
+    required this.onTapRing,
+  });
 
   final Couple couple;
   final VoidCallback? onChange;
+  final ValueChanged<CoupleOwnedRing> onTapRing;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -1026,7 +1041,7 @@ class _RingBoxTab extends StatelessWidget {
               runSpacing: 22,
               children: [
                 for (final ring in couple.rings)
-                  _RingBoxTile(ring: ring, onTap: onChange),
+                  _RingBoxTile(ring: ring, onTap: () => onTapRing(ring)),
               ],
             ),
           ],
@@ -1044,7 +1059,7 @@ class _RingBoxTile extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
         onTap: onTap,
         child: SizedBox(
-          width: 84,
+          width: 92,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1105,7 +1120,7 @@ class _RingBoxTile extends StatelessWidget {
                     ),
                     const SizedBox(width: 3),
                     Text(
-                      '${ring.price}',
+                      '${ring.charmPts}',
                       style: const TextStyle(
                         fontFamily: 'SF Pro Rounded',
                         fontSize: 11.5,

@@ -1,17 +1,36 @@
 import 'gift_wall.dart';
 
 class CoupleRing {
-  const CoupleRing({required this.key, required this.name, required this.price});
+  const CoupleRing({
+    required this.key,
+    required this.name,
+    required this.price,
+    this.charmPts = 36666,
+    this.protectionPts = 36666,
+    this.story = 'Story: Ice and Fire.\nWe are evenly matched.',
+    this.effect =
+        'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
+  });
 
   factory CoupleRing.fromJson(Map<String, dynamic> json) => CoupleRing(
         key: json['key'] as String,
         name: json['name'] as String,
         price: (json['price'] as num).toInt(),
+        charmPts: (json['charmPts'] as num?)?.toInt() ?? 36666,
+        protectionPts: (json['protectionPts'] as num?)?.toInt() ?? 36666,
+        story: json['story'] as String? ??
+            'Story: Ice and Fire.\nWe are evenly matched.',
+        effect: json['effect'] as String? ??
+            'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
       );
 
   final String key;
   final String name;
   final int price;
+  final int charmPts;
+  final int protectionPts;
+  final String story;
+  final String effect;
 }
 
 class CoupleBlessingGift {
@@ -76,15 +95,26 @@ class CoupleOwnedRing {
     required this.name,
     required this.price,
     required this.count,
+    this.charmPts = 36666,
+    this.protectionPts = 36666,
+    this.story = 'Story: Ice and Fire.\nWe are evenly matched.',
+    this.effect =
+        'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
     this.equipped = false,
   });
 
   factory CoupleOwnedRing.fromJson(Map<String, dynamic> json) =>
       CoupleOwnedRing(
         key: json['key'] as String? ?? 'diamond',
-        name: json['name'] as String? ?? 'Blessing Ring',
+        name: json['name'] as String? ?? 'Ice and Fire Ring',
         price: (json['price'] as num?)?.toInt() ?? 5000,
         count: (json['count'] as num?)?.toInt() ?? 1,
+        charmPts: (json['charmPts'] as num?)?.toInt() ?? 36666,
+        protectionPts: (json['protectionPts'] as num?)?.toInt() ?? 36666,
+        story: json['story'] as String? ??
+            'Story: Ice and Fire.\nWe are evenly matched.',
+        effect: json['effect'] as String? ??
+            'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
         equipped: json['equipped'] == true,
       );
 
@@ -92,6 +122,10 @@ class CoupleOwnedRing {
   final String name;
   final int price;
   final int count;
+  final int charmPts;
+  final int protectionPts;
+  final String story;
+  final String effect;
   final bool equipped;
 }
 
@@ -170,7 +204,7 @@ class Couple {
         : const [
             CoupleOwnedRing(
               key: 'diamond',
-              name: 'Blessing Ring',
+              name: 'Ice and Fire Ring',
               price: 5000,
               count: 1,
               equipped: true,
@@ -265,6 +299,7 @@ class CoupleState {
   const CoupleState({
     required this.person,
     required this.ring,
+    this.bagRingCount = 0,
     this.blessingGifts = CoupleBlessingGift.defaults,
     this.couple,
     this.proposals = const [],
@@ -272,13 +307,21 @@ class CoupleState {
   });
 
   factory CoupleState.fromJson(Map<String, dynamic> json) {
+    final ring = CoupleRing.fromJson(json['ring'] as Map<String, dynamic>);
+    var bagCount = 0;
+    for (final b in json['bagRings'] as List? ?? const []) {
+      if (b is Map && b['key']?.toString() == ring.key) {
+        bagCount += (b['count'] as num?)?.toInt() ?? 0;
+      }
+    }
     final rawGifts = [
       for (final g in json['blessingGifts'] as List? ?? const [])
         CoupleBlessingGift.fromJson(g as Map<String, dynamic>),
     ];
     return CoupleState(
       person: GiftPerson.from(json['person'])!,
-      ring: CoupleRing.fromJson(json['ring'] as Map<String, dynamic>),
+      ring: ring,
+      bagRingCount: bagCount,
       blessingGifts: rawGifts.isNotEmpty ? rawGifts : CoupleBlessingGift.defaults,
       couple: json['couple'] is Map
           ? Couple.fromJson(json['couple'] as Map<String, dynamic>)
@@ -294,6 +337,10 @@ class CoupleState {
   /// Whose profile this is.
   final GiftPerson person;
   final CoupleRing ring;
+
+  /// Number of unused rings of [ring.key] sitting in the signed-in user's Inventory bag.
+  final int bagRingCount;
+  bool get hasBagRing => bagRingCount > 0;
   final List<CoupleBlessingGift> blessingGifts;
   final Couple? couple;
 

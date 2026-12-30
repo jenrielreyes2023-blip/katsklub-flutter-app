@@ -8,10 +8,9 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
-import '../services/couple_service.dart';
 import '../services/dynamic_bubble_skin_store.dart';
 import '../services/feed_service.dart';
-import '../widgets/couple/couple_sheet.dart';
+import '../widgets/couple/ring_detail_dialog.dart';
 import '../widgets/inventory/decoration_preview_card.dart';
 import '../widgets/tasks/task_page_parts.dart';
 import '../widgets/user_avatar_with_frame.dart';
@@ -265,10 +264,10 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
   _ShopItem get _blessingRingItem => const _ShopItem(
         kind: 'ring',
         key: 'diamond',
-        name: 'Blessing Ring',
+        name: 'Ice and Fire Ring',
         tag: 'Wedding Ring',
         description:
-            'Propose to a mutual follower on their profile, or add another ring inside Couple My Home to boost your Love Pts.',
+            'Story: Ice and Fire.\nWe are evenly matched.\n\nIncreases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
         price: 5000,
       );
 
@@ -283,16 +282,27 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
       };
 
       if (item.kind == 'ring') {
-        final username = (_me?.username ?? '').trim();
-        if (username.isNotEmpty) {
-          final st = await CoupleService().load(username);
-          if (st?.couple != null && mounted) {
-            Navigator.of(context).pop();
-            await openCoupleEntry(context, username, seed: st);
-            return null;
-          }
+        final res = await client.post(
+          ApiConfig.uri('/api/couple/rings/buy'),
+          headers: headers,
+          body: jsonEncode({'ringKey': item.key, 'price': item.price ?? 5000}),
+        );
+        final data = jsonDecode(res.body);
+        if (res.statusCode != 200 || (data is Map && data['ok'] == false)) {
+          return (data is Map && data['error'] is String)
+              ? data['error'] as String
+              : 'Not enough KatsCoins or purchase failed';
         }
-        return 'Open a mutual follower\'s profile and tap the ring icon beside their avatar to propose!';
+        await _loadAll();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('${item.name} added to My Inventory!'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return null;
       }
 
       if (item.kind == 'avatar_frame') {
@@ -376,12 +386,22 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
   }
 
   void _openPreview(_ShopItem item) {
+    if (item.kind == 'ring') {
+      showRingDetailDialog(
+        context,
+        name: item.name,
+        me: _me,
+        actionLabel: 'Buy for ${formatCount(item.price ?? 5000)} KC',
+        onAction: () => _handleItemAction(item),
+      );
+      return;
+    }
     final isOwnedEffect =
         item.kind == 'profile_effect' && (item.owned || _ownedEffects.contains(item.key));
     final String actionLabel;
     final bool filled;
     if (item.kind == 'ring') {
-      actionLabel = 'Use / Propose';
+      actionLabel = 'Buy for ${formatCount(item.price ?? 5000)} KC';
       filled = true;
     } else if (item.equipped) {
       actionLabel = 'Remove from Profile';

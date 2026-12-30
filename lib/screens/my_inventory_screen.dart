@@ -5,10 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
+import '../models/couple.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/couple_service.dart';
-import '../widgets/couple/couple_sheet.dart';
+import '../widgets/couple/ring_detail_dialog.dart';
 import '../widgets/couple/ring_picture.dart';
 import '../widgets/inventory/decoration_preview_card.dart';
 import '../widgets/user_avatar_with_frame.dart';
@@ -323,14 +324,39 @@ class _MyInventoryScreenState extends State<MyInventoryScreen> {
     );
   }
 
-  Future<void> _openCoupleHome(_InvRing ring) async {
-    final username = (_me?.username ?? '').trim();
-    if (username.isEmpty) return;
-    final state = await CoupleService().load(username);
-    if (!mounted) return;
-    if (state != null) {
-      await openCoupleEntry(context, username, seed: state);
-    }
+  Future<void> _openRingSheet(_InvRing ring) async {
+    await showRingDetailDialog(
+      context,
+      name: ring.name,
+      me: _me,
+      actionLabel: 'Use Ring (x${ring.count} in Inventory)',
+      onAction: () async {
+        final username = (_me?.username ?? '').trim();
+        if (username.isEmpty) return 'Please sign in again.';
+        final service = CoupleService();
+        try {
+          final st = await service.load(username);
+          if (st?.couple == null) {
+            return 'Open a mutual follower\'s profile and tap the ring icon beside their avatar to propose using this ring!';
+          }
+          await service.buyRing(
+            CoupleRing(key: ring.key, name: ring.name, price: 5000),
+          );
+          await _load();
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('${ring.name} moved to your Couple Ring Box!'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+          return null;
+        } on CoupleException catch (e) {
+          return e.message;
+        }
+      },
+    );
   }
 
   List<_InvDecoration> get _filteredDecorations {
@@ -429,7 +455,7 @@ class _MyInventoryScreenState extends State<MyInventoryScreen> {
                                 isDark: isDark,
                                 textColor: text,
                                 mutedColor: muted,
-                                onTap: () => _openCoupleHome(ring),
+                                onTap: () => _openRingSheet(ring),
                               ),
                           ],
                         ),

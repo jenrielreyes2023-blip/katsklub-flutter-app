@@ -48,7 +48,14 @@ class CoupleService {
   Future<void> answer(CoupleProposal proposal, ProposalReply reply) =>
       _send('POST', '/api/couple/proposals/${proposal.id}/${reply.name}');
 
-  /// Adds another ring to the active couple's Ring Box.
+  /// Buys a ring from the Shop and stores it unused in My Inventory.
+  Future<void> buyRingToBag(CoupleRing ring) => _send(
+        'POST',
+        '/api/couple/rings/buy',
+        {'ringKey': ring.key, 'price': ring.price},
+      );
+
+  /// Adds another ring to the active couple's Ring Box (uses Inventory bag first).
   Future<void> buyRing(CoupleRing ring) => _send(
         'POST',
         '/api/couple/rings',

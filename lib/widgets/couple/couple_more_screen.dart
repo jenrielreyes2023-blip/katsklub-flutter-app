@@ -661,7 +661,9 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
           SizedBox(
             width: double.infinity,
             child: TaskButton(
-              label: 'Add Ring for ${formatCount(ring.price)}',
+              label: widget.state.hasBagRing
+                  ? 'Use Ring from Inventory (x${widget.state.bagRingCount})'
+                  : 'Add Ring for ${formatCount(ring.price)}',
               filled: true,
               busy: _busy,
               onPressed: _busy ? null : _buy,
