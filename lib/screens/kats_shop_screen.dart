@@ -894,6 +894,139 @@ class _TrianglePainter extends CustomPainter {
   bool shouldRepaint(_TrianglePainter old) => old.color != color;
 }
 
+enum _ShopTier { gold, violet, blue, green, gray }
+
+class _ShopTierStyle {
+  const _ShopTierStyle({
+    required this.gradient,
+    required this.glow,
+    required this.border,
+  });
+
+  final List<Color> gradient;
+  final Color glow;
+  final Color border;
+
+  static _ShopTier tierOf(_ShopItem item) {
+    final price = item.price ?? 0;
+    if (price >= 10000) return _ShopTier.gold;
+    if (price >= 1000 || (item.kind == 'avatar_frame' && item.isVip)) {
+      return _ShopTier.violet;
+    }
+    if (price >= 100 ||
+        (item.kind == 'avatar_frame' &&
+            item.liveUrl.toLowerCase().contains('.svga'))) {
+      return _ShopTier.blue;
+    }
+    if (price > 0 ||
+        item.kind == 'bubble_skin' ||
+        item.kind == 'postcard_theme') {
+      return _ShopTier.green;
+    }
+    return _ShopTier.gray;
+  }
+
+  static _ShopTierStyle of(_ShopItem item, {required bool isDark}) {
+    return switch (tierOf(item)) {
+      _ShopTier.gold => isDark
+          ? const _ShopTierStyle(
+              gradient: [
+                Color(0xFF7A5311),
+                Color(0xFF4F340B),
+                Color(0xFF2B1B06),
+              ],
+              glow: Color(0x4AFDE047),
+              border: Color(0xCCFBBF24),
+            )
+          : const _ShopTierStyle(
+              gradient: [
+                Color(0xFFFFF5CC),
+                Color(0xFFFDE08E),
+                Color(0xFFF6C656),
+              ],
+              glow: Color(0x66FFFFFF),
+              border: Color(0x88D97706),
+            ),
+      _ShopTier.violet => isDark
+          ? const _ShopTierStyle(
+              gradient: [
+                Color(0xFF5521A5),
+                Color(0xFF391675),
+                Color(0xFF1F0E44),
+              ],
+              glow: Color(0x4AC084FC),
+              border: Color(0xBBA855F7),
+            )
+          : const _ShopTierStyle(
+              gradient: [
+                Color(0xFFF4EAFF),
+                Color(0xFFE2D4FE),
+                Color(0xFFCBB6FC),
+              ],
+              glow: Color(0x66FFFFFF),
+              border: Color(0x707C3AED),
+            ),
+      _ShopTier.blue => isDark
+          ? const _ShopTierStyle(
+              gradient: [
+                Color(0xFF0E537C),
+                Color(0xFF0E3860),
+                Color(0xFF0B203C),
+              ],
+              glow: Color(0x4438BDF8),
+              border: Color(0xB038BDF8),
+            )
+          : const _ShopTierStyle(
+              gradient: [
+                Color(0xFFE3F4FF),
+                Color(0xFFBEE5FE),
+                Color(0xFF9ACFFC),
+              ],
+              glow: Color(0x66FFFFFF),
+              border: Color(0x680284C7),
+            ),
+      _ShopTier.green => isDark
+          ? const _ShopTierStyle(
+              gradient: [
+                Color(0xFF07684E),
+                Color(0xFF074939),
+                Color(0xFF072B23),
+              ],
+              glow: Color(0x4234D399),
+              border: Color(0xAA10B981),
+            )
+          : const _ShopTierStyle(
+              gradient: [
+                Color(0xFFDEFCEB),
+                Color(0xFFB1F3D4),
+                Color(0xFF81E6BC),
+              ],
+              glow: Color(0x66FFFFFF),
+              border: Color(0x68059669),
+            ),
+      _ShopTier.gray => isDark
+          ? const _ShopTierStyle(
+              gradient: [
+                Color(0xFF3A485E),
+                Color(0xFF283244),
+                Color(0xFF19202D),
+              ],
+              glow: Color(0x30CBD5E1),
+              border: Color(0x8094A3B8),
+            )
+          : const _ShopTierStyle(
+              gradient: [
+                Color(0xFFF3F6FA),
+                Color(0xFFE4E9F1),
+                Color(0xFFD2DAE6),
+              ],
+              glow: Color(0x66FFFFFF),
+              border: Color(0x5564748B),
+            ),
+    };
+  }
+}
+
 class _ShopSectionCard extends StatelessWidget {
   const _ShopSectionCard({
     required this.title,
@@ -916,24 +1049,6 @@ class _ShopSectionCard extends StatelessWidget {
   final User? me;
   final ValueChanged<_ShopItem> onTapItem;
   final VoidCallback? onViewMore;
-
-  static const _lightPastels = [
-    Color(0xFFDFF7EA),
-    Color(0xFFFDE4EF),
-    Color(0xFFDCEBFF),
-    Color(0xFFEDE9FE),
-    Color(0xFFFFF0D9),
-    Color(0xFFD8F3FF),
-  ];
-
-  static const _darkTints = [
-    Color(0xFF182A29),
-    Color(0xFF2D1C2B),
-    Color(0xFF18253E),
-    Color(0xFF231F44),
-    Color(0xFF312418),
-    Color(0xFF162B38),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -998,9 +1113,6 @@ class _ShopSectionCard extends StatelessWidget {
                       width: tileW,
                       child: _ShopGridTile(
                         item: items[i],
-                        tileBg: isDark
-                            ? _darkTints[i % _darkTints.length]
-                            : _lightPastels[i % _lightPastels.length],
                         textColor: textColor,
                         mutedColor: mutedColor,
                         isDark: isDark,
@@ -1021,7 +1133,6 @@ class _ShopSectionCard extends StatelessWidget {
 class _ShopGridTile extends StatelessWidget {
   const _ShopGridTile({
     required this.item,
-    required this.tileBg,
     required this.textColor,
     required this.mutedColor,
     required this.isDark,
@@ -1030,7 +1141,6 @@ class _ShopGridTile extends StatelessWidget {
   });
 
   final _ShopItem item;
-  final Color tileBg;
   final Color textColor;
   final Color mutedColor;
   final bool isDark;
@@ -1039,6 +1149,7 @@ class _ShopGridTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final style = _ShopTierStyle.of(item, isDark: isDark);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -1051,15 +1162,44 @@ class _ShopGridTile extends StatelessWidget {
           AspectRatio(
             aspectRatio: 1,
             child: Container(
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                color: tileBg,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: style.gradient,
+                ),
                 borderRadius: BorderRadius.circular(14),
-                border: item.equipped
-                    ? Border.all(color: const Color(0xFF22C55E), width: 1.6)
+                border: Border.all(
+                  color: item.equipped ? const Color(0xFF22C55E) : style.border,
+                  width: item.equipped ? 1.8 : 1.15,
+                ),
+                boxShadow: isDark
+                    ? [
+                        BoxShadow(
+                          color: style.border.withValues(alpha: 0.16),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
                     : null,
               ),
               child: Stack(
                 children: [
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: const Alignment(0, -0.35),
+                          radius: 0.85,
+                          colors: [
+                            style.glow,
+                            style.glow.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                   Center(
                     child: Padding(
                       padding: const EdgeInsets.all(8),
@@ -1259,11 +1399,6 @@ class _ShopCategoryBrowserState extends State<_ShopCategoryBrowser> {
               itemCount: filtered.length,
               itemBuilder: (_, i) => _ShopGridTile(
                 item: filtered[i],
-                tileBg: isDark
-                    ? _ShopSectionCard
-                        ._darkTints[i % _ShopSectionCard._darkTints.length]
-                    : _ShopSectionCard
-                        ._lightPastels[i % _ShopSectionCard._lightPastels.length],
                 textColor: text,
                 mutedColor: muted,
                 isDark: isDark,
