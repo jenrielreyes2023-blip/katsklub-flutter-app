@@ -5,9 +5,8 @@ import 'package:flutter/material.dart';
 import 'ring_picture.dart';
 
 /// Displays a couple ring image. Luxury rings (`art.isAnimated`) render with
-/// gracefully fluttering wings, twin slanted specular light sweep, rising glow
-/// orbs, and crisp additive 4-point `7-Day Streak`-style sparks when [animate]
-/// is true.
+/// gracefully fluttering wings, crisp specular sheen, and dazzling razor-thin
+/// silver-white needle rays when [animate] is true.
 class CoupleRingPicture extends StatelessWidget {
   const CoupleRingPicture({
     super.key,
@@ -78,7 +77,7 @@ class _SparklingLuxuryRingState extends State<_SparklingLuxuryRing>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 2800),
+    duration: const Duration(milliseconds: 3000),
   )..repeat();
 
   @override
@@ -104,23 +103,32 @@ class _SparklingLuxuryRingState extends State<_SparklingLuxuryRing>
     final rightWing = layers != null ? _layerImg(layers.ringWingRight) : null;
     final bodyImg =
         _layerImg(layers != null ? layers.ringBody : widget.art.ringImage);
-    final glintTint = layers?.glintTint ?? const Color(0xFFFFF6C8);
-    final glints = layers?.ringGlints ?? const [Offset(0.50, 0.35)];
+    final anchors = layers?.ringGlints ??
+        const [
+          Offset(0.50, 0.35),
+          Offset(0.21, 0.27),
+          Offset(0.86, 0.27),
+          Offset(0.54, 0.19),
+          Offset(0.54, 0.80),
+        ];
 
     final content = AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
-        final u = _controller.value;
+        final t = _controller.value;
 
         // Graceful wing flutter wave
-        final flutter = math.sin(u * 2 * math.pi) * 0.72 +
-            math.sin(u * 4 * math.pi - 0.5) * 0.28;
+        final flutter = math.sin(t * 2 * math.pi) * 0.72 +
+            math.sin(t * 4 * math.pi - 0.5) * 0.28;
         final wingAngle = flutter * (4.8 * math.pi / 180.0);
 
-        // Twin slanted specular light sweep matching 7-Day Streak timing (u: 0.08..0.50)
-        final v = (u - 0.08) / 0.42;
-        final hasSweep = v > 0.0 && v < 1.0;
-        final bandCenter = -0.35 + v * 1.70;
+        // Crisp cool silver-white specular glint across the diamond & metal
+        final sweepRaw = (t / 0.62).clamp(0.0, 1.0);
+        final sweep = Curves.easeInOutCubic.transform(sweepRaw);
+        final bandCenter = -0.50 + sweep * 2.00;
+        final sweepStrength = t < 0.62
+            ? math.sin(sweepRaw * math.pi).clamp(0.0, 1.0)
+            : 0.0;
 
         final ringStack = layers != null
             ? Stack(
@@ -149,46 +157,47 @@ class _SparklingLuxuryRingState extends State<_SparklingLuxuryRing>
             clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
-              // 1. Ring with fluttering wings + twin slanted streak-style sheen
+              // 1. Ring with fluttering wings + cool silver sheen
               ShaderMask(
                 blendMode: BlendMode.srcATop,
                 shaderCallback: (bounds) {
-                  if (!hasSweep) {
+                  if (sweepStrength <= 0.01) {
                     return const LinearGradient(
                       colors: [Colors.transparent, Colors.transparent],
                     ).createShader(bounds);
                   }
                   final c = bandCenter;
-                  // Main sheen + crisp trailing thin accent line (just like 7-Day Streak)
+                  const half = 0.12;
                   return LinearGradient(
                     begin: const Alignment(-1.0, -0.45),
                     end: const Alignment(1.0, 0.45),
                     colors: [
                       Colors.transparent,
-                      Colors.white.withValues(alpha: 0.44),
-                      Colors.transparent,
-                      Colors.white.withValues(alpha: 0.24),
+                      const Color(0xFFE2E8F0)
+                          .withValues(alpha: 0.16 * sweepStrength),
+                      Colors.white.withValues(alpha: 0.42 * sweepStrength),
+                      const Color(0xFFE2E8F0)
+                          .withValues(alpha: 0.16 * sweepStrength),
                       Colors.transparent,
                     ],
                     stops: [
-                      (c - 0.14).clamp(0.0, 1.0),
+                      (c - half).clamp(0.0, 1.0),
+                      (c - half * 0.40).clamp(0.0, 1.0),
                       c.clamp(0.0, 1.0),
-                      (c + 0.14).clamp(0.0, 1.0),
-                      (c + 0.20).clamp(0.0, 1.0),
-                      (c + 0.24).clamp(0.0, 1.0),
+                      (c + half * 0.40).clamp(0.0, 1.0),
+                      (c + half).clamp(0.0, 1.0),
                     ],
                   ).createShader(bounds);
                 },
                 child: ringStack,
               ),
-              // 2. Additive 7-Day Streak-style crisp sparks & gentle rising glow orbs
+              // 2. Approved dazzling razor-thin silver needle rays anchored to each ring's jewels
               Positioned.fill(
                 child: IgnorePointer(
                   child: CustomPaint(
-                    painter: _StreakStyleRingSparkPainter(
-                      u: u,
-                      tint: glintTint,
-                      anchors: glints,
+                    painter: _SilverGlintPainter(
+                      phase: t,
+                      anchors: anchors,
                     ),
                   ),
                 ),
@@ -206,136 +215,189 @@ class _SparklingLuxuryRingState extends State<_SparklingLuxuryRing>
   }
 }
 
-/// Paints crisp additive 4-point `7-Day Streak`-style sparks (`inner = 0.09*r`,
-/// `outer = 1.05*r`, soft radial glow halo) plus delicate rising glow orbs.
-class _StreakStyleRingSparkPainter extends CustomPainter {
-  const _StreakStyleRingSparkPainter({
-    required this.u,
-    required this.tint,
+/// Paints the approved dazzling razor-thin silver-white needle rays (5 long
+/// hero beams + lively twinkling facet glints anchored strictly around each
+/// ring's real gemstones, with zero round bubbles).
+class _SilverGlintPainter extends CustomPainter {
+  const _SilverGlintPainter({
+    required this.phase,
     required this.anchors,
   });
 
-  final double u;
-  final Color tint;
+  final double phase;
   final List<Offset> anchors;
 
-  static const _phases = [0.10, 0.62, 0.35, 0.80, 0.05];
+  // Hero needle configs matching the 5 jewel anchors: (length, offset, cycles, tilt)
+  static const _heroSpecs = [
+    (2.35, 0.00, 2, 0.05), // 0: center diamond
+    (2.05, 0.28, 2, 0.12), // 1: left wing highlight
+    (2.05, 0.56, 2, -0.12), // 2: right wing highlight
+    (1.80, 0.14, 2, 0.00), // 3: crown / upper gem
+    (1.75, 0.42, 2, 0.04), // 4: band highlight
+  ];
+
+  // Secondary facet glints relative to each anchor: (anchorIdx, dx, dy, len, offset, cycles, tilt)
+  static const _subSpecs = [
+    (0, -0.05, 0.05, 1.15, 0.34, 3, -0.08),
+    (0, 0.05, 0.06, 1.20, 0.67, 2, 0.10),
+    (0, 0.00, 0.09, 1.05, 0.19, 3, -0.05),
+    (1, 0.05, 0.03, 1.10, 0.74, 3, 0.08),
+    (1, 0.09, 0.06, 0.95, 0.46, 2, -0.06),
+    (1, -0.02, 0.07, 0.95, 0.88, 3, 0.12),
+    (2, -0.05, 0.03, 1.10, 0.08, 3, -0.08),
+    (2, -0.09, 0.06, 0.95, 0.79, 2, 0.06),
+    (2, 0.02, 0.07, 0.95, 0.31, 3, -0.12),
+    (3, -0.03, 0.04, 0.90, 0.62, 2, 0.04),
+    (3, 0.03, 0.04, 0.90, 0.16, 2, -0.04),
+  ];
 
   @override
   void paint(Canvas canvas, Size size) {
     final base = math.min(size.width, size.height);
-    if (base <= 0) return;
+    if (base <= 0 || anchors.isEmpty) return;
+    final smallBoost = base < 70 ? (1.0 + (70 - base) / 70 * 0.55) : 1.0;
 
-    // 1. Gentle rising luminous orbs (like 7-Day Streak embers, tinted to the ring)
-    if (base >= 44) {
-      for (var i = 0; i < 6; i++) {
-        final v = (u + i * 0.17 + 0.09) % 1.0;
-        final a = math.min(1.0, math.sin(math.pi * v) * 1.45);
-        if (a <= 0.02) continue;
-        final x = size.width * (0.18 + (i + 0.3) * 0.11) +
-            math.sin(2 * math.pi * (v + i * 0.23)) * base * 0.03;
-        final y = size.height * (0.72 - v * 0.62);
-        final r = base * (0.014 + (i % 3) * 0.005);
-        drawGlowingOrb(canvas, Offset(x, y), r, a * 0.82, tint);
-      }
-    }
+    // 1. 5 Long signature razor-thin silver needle rays
+    for (var i = 0; i < anchors.length && i < _heroSpecs.length; i++) {
+      final (lenMul, offset, cycles, tilt) = _heroSpecs[i];
+      final p = ((phase * cycles) + offset) % 1.0;
+      final wave = math.sin(p * math.pi).clamp(0.0, 1.0);
+      final intensity = math.pow(wave, 2.0).toDouble();
+      if (intensity < 0.04) continue;
 
-    // 2. Crisp 7-Day Streak sparks anchored strictly on the ring's real jewels
-    final smallBoost = base < 64 ? (1.0 + (64 - base) / 64 * 0.45) : 1.0;
-    for (var i = 0; i < anchors.length && i < _phases.length; i++) {
-      final w = math.max(0.0, math.sin(2 * math.pi * (u + _phases[i])));
-      if (w <= 0.02) continue;
       final pt = anchors[i];
-      final isHero = i == 0;
-      final r = (base * (isHero ? 0.075 : 0.055) +
-              base * (isHero ? 0.115 : 0.085) * w) *
-          smallBoost;
-      drawStreakSpark(
+      final rawLen =
+          base * 0.092 * lenMul * smallBoost * (0.48 + 0.52 * intensity);
+      final rayLen = math.max(rawLen, 7.5 * (0.5 + 0.5 * intensity));
+      final thinHalf = (base * 0.0075).clamp(0.55, 1.05);
+
+      drawRazorNeedleRay(
         canvas,
         center: Offset(size.width * pt.dx, size.height * pt.dy),
-        radius: math.max(r, isHero ? 5.5 * w : 3.8 * w),
-        alpha: w,
-        glowColor: tint,
+        rayLen: rayLen,
+        thinHalf: thinHalf,
+        tilt: tilt,
+        intensity: intensity,
+        hero: true,
+      );
+    }
+
+    // 2. Crisp secondary facet needle glints clustered on real gems/wings
+    for (final (idx, dx, dy, lenMul, offset, cycles, tilt) in _subSpecs) {
+      if (idx >= anchors.length) continue;
+      final p = ((phase * cycles) + offset) % 1.0;
+      final wave = math.sin(p * math.pi).clamp(0.0, 1.0);
+      final intensity = math.pow(wave, 2.0).toDouble();
+      if (intensity < 0.04) continue;
+
+      final basePt = anchors[idx];
+      final rayLen =
+          base * 0.092 * lenMul * smallBoost * (0.48 + 0.52 * intensity);
+      final thinHalf = (base * 0.0055).clamp(0.42, 0.80);
+
+      drawRazorNeedleRay(
+        canvas,
+        center: Offset(
+          size.width * (basePt.dx + dx),
+          size.height * (basePt.dy + dy),
+        ),
+        rayLen: rayLen,
+        thinHalf: thinHalf,
+        tilt: tilt,
+        intensity: intensity,
+        hero: false,
       );
     }
   }
 
   @override
-  bool shouldRepaint(_StreakStyleRingSparkPainter oldDelegate) =>
-      oldDelegate.u != u || oldDelegate.tint != tint;
+  bool shouldRepaint(_SilverGlintPainter oldDelegate) =>
+      oldDelegate.phase != phase;
 }
 
-/// Exact Flutter port of `spark()` from `7-Day Streak` (`ach.html`):
-/// additive radial glow + crisp razor-slender 4-point white star (`0.09*r` waist, `1.05*r` tips).
-void drawStreakSpark(
+/// Draws a dazzling, razor-thin tapered silver-white needle gleam (straight
+/// sharp silver light rays + tiny pinpoint diamond core, zero round bubbles).
+void drawRazorNeedleRay(
   Canvas canvas, {
   required Offset center,
-  required double radius,
-  required double alpha,
-  Color glowColor = Colors.white,
+  required double rayLen,
+  required double thinHalf,
+  required double tilt,
+  required double intensity,
+  required bool hero,
 }) {
-  if (alpha <= 0.01 || radius <= 0.5) return;
+  if (intensity < 0.03 || rayLen <= 0.5) return;
   canvas.save();
   canvas.translate(center.dx, center.dy);
+  canvas.rotate(tilt);
 
-  // 1. Additive luminous radial glow (0.0 -> 0.25 -> 1.0)
-  final glowPaint = Paint()
+  final rayPaint = Paint()
     ..blendMode = BlendMode.plus
     ..shader = RadialGradient(
       colors: [
-        Colors.white.withValues(alpha: alpha),
-        glowColor.withValues(alpha: 0.40 * alpha),
-        glowColor.withValues(alpha: 0.0),
+        Colors.white.withValues(alpha: 1.0 * intensity),
+        const Color(0xFFF1F5F9).withValues(alpha: 0.95 * intensity),
+        const Color(0xFFCBD5E1).withValues(alpha: 0.45 * intensity),
+        const Color(0xFF94A3B8).withValues(alpha: 0.0),
       ],
-      stops: const [0.0, 0.25, 1.0],
-    ).createShader(Rect.fromCircle(center: Offset.zero, radius: radius));
-  canvas.drawCircle(Offset.zero, radius, glowPaint);
+      stops: const [0.0, 0.35, 0.72, 1.0],
+    ).createShader(Rect.fromCircle(center: Offset.zero, radius: rayLen));
 
-  // 2. Crisp pure-white razor-thin 4-point spark polygon (exact 0.09 / 1.05 proportions)
-  final star = Path();
-  for (var i = 0; i < 8; i++) {
-    final angle = i * math.pi / 4;
-    final d = i.isOdd ? radius * 0.09 : radius * 1.05;
-    final x = math.cos(angle) * d;
-    final y = math.sin(angle) * d;
-    if (i == 0) {
-      star.moveTo(x, y);
-    } else {
-      star.lineTo(x, y);
-    }
-  }
-  star.close();
+  // Vertical razor-thin silver needle beam
+  canvas.drawPath(_needleBeam(rayLen, thinHalf, vertical: true), rayPaint);
+  // Horizontal razor-thin silver needle beam
   canvas.drawPath(
-    star,
-    Paint()
-      ..blendMode = BlendMode.plus
-      ..color = Colors.white.withValues(alpha: alpha),
+    _needleBeam(rayLen * 0.86, thinHalf * 0.92, vertical: false),
+    rayPaint,
   );
-  canvas.restore();
-}
 
-/// Soft additive glowing orb matching `7-Day Streak`'s rising embers.
-void drawGlowingOrb(
-  Canvas canvas,
-  Offset center,
-  double radius,
-  double alpha,
-  Color tint,
-) {
-  if (alpha <= 0.01 || radius <= 0.3) return;
-  final rr = radius * 2.4;
-  canvas.drawCircle(
-    center,
-    rr,
-    Paint()
+  // Crisp shorter diagonal needle cross on peak flash
+  if (intensity > 0.38) {
+    final diagLen = rayLen * (hero ? 0.38 : 0.42);
+    final diagHalf = math.max(0.35, thinHalf * 0.68);
+    canvas.save();
+    canvas.rotate(math.pi / 4);
+    final diagPaint = Paint()
       ..blendMode = BlendMode.plus
       ..shader = RadialGradient(
         colors: [
-          Colors.white.withValues(alpha: alpha),
-          tint.withValues(alpha: 0.72 * alpha),
-          tint.withValues(alpha: 0.0),
+          Colors.white.withValues(alpha: 0.92 * intensity),
+          const Color(0xFFE2E8F0).withValues(alpha: 0.0),
         ],
-        stops: const [0.0, 0.40, 1.0],
-      ).createShader(Rect.fromCircle(center: center, radius: rr)),
+      ).createShader(Rect.fromCircle(center: Offset.zero, radius: diagLen));
+    canvas.drawPath(
+      _needleBeam(diagLen, diagHalf, vertical: true),
+      diagPaint,
+    );
+    canvas.drawPath(
+      _needleBeam(diagLen, diagHalf, vertical: false),
+      diagPaint,
+    );
+    canvas.restore();
+  }
+
+  // Tiny white-hot pinpoint center (strictly pinpoint, never a round bubble)
+  canvas.drawCircle(
+    Offset.zero,
+    math.max(0.85, thinHalf * (hero ? 1.35 : 1.10)),
+    Paint()
+      ..blendMode = BlendMode.plus
+      ..color = Colors.white.withValues(alpha: intensity),
   );
+
+  canvas.restore();
 }
+
+Path _needleBeam(double len, double halfW, {required bool vertical}) => vertical
+    ? (Path()
+      ..moveTo(0, -len)
+      ..lineTo(halfW, 0)
+      ..lineTo(0, len)
+      ..lineTo(-halfW, 0)
+      ..close())
+    : (Path()
+      ..moveTo(-len, 0)
+      ..lineTo(0, -halfW)
+      ..lineTo(len, 0)
+      ..lineTo(0, halfW)
+      ..close());

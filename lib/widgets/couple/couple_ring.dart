@@ -418,8 +418,8 @@ class _AnimatedLuxuryAvatarFrame extends StatelessWidget {
   }
 }
 
-/// Crisp `7-Day Streak`-style additive sparks on luxury frames' center gem and
-/// hanging teardrop.
+/// Dazzling razor-thin silver needle glints on luxury frames' center gem and
+/// hanging teardrop (zero round bubbles).
 class _FrameNeedleGlintPainter extends CustomPainter {
   const _FrameNeedleGlintPainter({
     required this.phase,
@@ -439,20 +439,28 @@ class _FrameNeedleGlintPainter extends CustomPainter {
     if (base <= 0) return;
 
     final points = [
-      (gemPos.dx, gemPos.dy, 1.05, 0.35),
-      (dropPos.dx, dropPos.dy, 0.72, 0.80),
+      (gemPos.dx, gemPos.dy, 1.00, 0.10, 0.05),
+      (dropPos.dx, dropPos.dy, 0.72, 0.62, -0.06),
+      (0.920, 0.430, 0.76, 0.36, 0.10),
     ];
 
-    for (final (px, py, scale, offset) in points) {
-      final w = math.max(0.0, math.sin(2 * math.pi * (phase + offset)));
-      if (w <= 0.02) continue;
-      final r = math.max(base * (0.09 + 0.14 * w) * scale, 5.5 * scale * w);
-      drawStreakSpark(
+    for (final (px, py, scale, offset, tilt) in points) {
+      final p = ((phase * 2) + offset) % 1.0;
+      final wave = math.sin(p * math.pi).clamp(0.0, 1.0);
+      final intensity = math.pow(wave, 2.0).toDouble();
+      if (intensity < 0.05) continue;
+
+      final len = math.max(base * 0.22 * scale, 7.0 * scale) *
+          (0.45 + 0.55 * intensity);
+      final halfW = (base * 0.011).clamp(0.48, 0.88);
+      drawRazorNeedleRay(
         canvas,
         center: Offset(size.width * px, size.height * py),
-        radius: r,
-        alpha: w,
-        glowColor: tint,
+        rayLen: len,
+        thinHalf: halfW,
+        tilt: tilt,
+        intensity: intensity,
+        hero: scale >= 1.0,
       );
     }
   }
@@ -517,90 +525,8 @@ class _BlessingPillPainter extends CustomPainter {
       ).createShader(rect);
     canvas.drawRRect(rrect, innerGlow);
 
-    // 1b. For luxury animated banners: 7-Day Streak style glossy top highlight,
-    // rising glowing orbs inside the pill, and twin racing rim-light comets!
-    final u = animPhase;
-    if (u != null) {
-      final tint = art.animatedLayers?.glintTint ?? Colors.white;
-      canvas.save();
-      canvas.clipRRect(rrect);
-
-      // Subtle glossy upper glass reflection (like 7-Day Streak pill)
-      final glossRect = Rect.fromLTWH(
-        pillLeft + pillHeight * 0.35,
-        pillTop + 1.5,
-        (pillRight - pillLeft) - pillHeight * 0.70,
-        pillHeight * 0.36,
-      );
-      if (glossRect.width > 4) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(glossRect, Radius.circular(glossRect.height / 2)),
-          Paint()
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.white.withValues(alpha: 0.24),
-                Colors.white.withValues(alpha: 0.02),
-              ],
-            ).createShader(glossRect),
-        );
-      }
-
-      // Soft rising luminous orbs drifting upward inside the pill
-      final span = trimEnd - trimStart;
-      if (span > 12) {
-        for (var i = 0; i < 8; i++) {
-          final v = (u + i * 0.13 + (i % 3) * 0.21) % 1.0;
-          final a = math.min(1.0, math.sin(math.pi * v) * 1.45);
-          if (a <= 0.02) continue;
-          final x = trimStart +
-              ((i + 0.35) / 8) * span +
-              math.sin(2 * math.pi * (v + i * 0.19)) * pillHeight * 0.07;
-          final y = pillTop + pillHeight + 2 - v * (pillHeight + 4);
-          final orbR = (pillHeight * (0.032 + (i % 3) * 0.014)).clamp(0.7, 2.2);
-          drawGlowingOrb(canvas, Offset(x, y), orbR, a * 0.72, tint);
-        }
-      }
-
-      // Crisp twin slanted glossy sheen sweeping across pill (exact 7-Day Streak proportions)
-      final vSweep = (u - 0.08) / 0.42;
-      if (vSweep > 0.0 && vSweep < 1.0) {
-        final sweepW = pillRight - pillLeft;
-        final x = pillLeft - pillHeight * 0.7 + vSweep * (sweepW + pillHeight * 1.4);
-        canvas.save();
-        // Slant matrix skewX(-0.45)
-        final m = Matrix4.identity()..setEntry(0, 1, -0.45);
-        canvas.transform(m.storage);
-        final tx = x + pillTop * 0.45;
-        final mainW = pillHeight * 0.78;
-        final mainRect = Rect.fromLTWH(tx - mainW / 2, pillTop, mainW, pillHeight);
-        canvas.drawRect(
-          mainRect,
-          Paint()
-            ..blendMode = BlendMode.plus
-            ..shader = LinearGradient(
-              colors: [
-                Colors.white.withValues(alpha: 0.0),
-                Colors.white.withValues(alpha: 0.34),
-                Colors.white.withValues(alpha: 0.0),
-              ],
-            ).createShader(mainRect),
-        );
-        final trailW = pillHeight * 0.10;
-        canvas.drawRect(
-          Rect.fromLTWH(tx + mainW * 0.56, pillTop, trailW, pillHeight),
-          Paint()
-            ..blendMode = BlendMode.plus
-            ..color = Colors.white.withValues(alpha: 0.20),
-        );
-        canvas.restore();
-      }
-
-      canvas.restore();
-    }
-
     // 2. Glowing border fading on the left and wrapping the right arc
+    final u = animPhase;
     final borderShader = LinearGradient(
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
@@ -630,9 +556,8 @@ class _BlessingPillPainter extends CustomPainter {
     _drawStarTrim(canvas, pillTop);
     _drawStarTrim(canvas, pillTop + pillHeight);
 
-    // 4. Crisp 7-Day Streak-style sparks twinkling on the pill rim
+    // 4. Crisp razor-thin silver needle glints twinkling on the pill rim
     if (u != null) {
-      final tint = art.animatedLayers?.glintTint ?? Colors.white;
       final span = trimEnd - trimStart;
       if (span > 12) {
         final rimSparks = [
@@ -641,14 +566,17 @@ class _BlessingPillPainter extends CustomPainter {
           (trimStart + span * 0.54, pillTop, 0.05),
         ];
         for (final (sx, sy, sp) in rimSparks) {
-          final w = math.max(0.0, math.sin(2 * math.pi * (u + sp)));
-          if (w <= 0.02) continue;
-          drawStreakSpark(
+          final p = ((u * 2) + sp) % 1.0;
+          final w = math.pow(math.sin(p * math.pi).clamp(0.0, 1.0), 2.0).toDouble();
+          if (w <= 0.04) continue;
+          drawRazorNeedleRay(
             canvas,
             center: Offset(sx, sy),
-            radius: pillHeight * (0.14 + 0.18 * w),
-            alpha: w * 0.92,
-            glowColor: tint,
+            rayLen: pillHeight * (0.16 + 0.18 * w),
+            thinHalf: (pillHeight * 0.016).clamp(0.42, 0.72),
+            tilt: 0.0,
+            intensity: w * 0.92,
+            hero: false,
           );
         }
       }
