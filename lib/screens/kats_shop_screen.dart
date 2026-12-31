@@ -400,13 +400,12 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
     } catch (_) {}
   }
 
-  void _openPreview(_ShopItem item, {int initialAngle = 0}) {
+  void _openPreview(_ShopItem item) {
     if (item.kind == 'ring') {
       final info = CoupleRing.byKey(item.key);
       showRingDetailDialog(
         context,
         ringKey: item.key,
-        initialAngle: initialAngle,
         name: item.name,
         story: info.story,
         effect: info.effect,
@@ -737,9 +736,8 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
       return [
         RingGallery(
           background: cardBg,
-          onOpen: (design, angle) => _openPreview(
+          onOpen: (design) => _openPreview(
             rings.firstWhere((item) => item.key == design.ring.key),
-            initialAngle: angle,
           ),
         ),
         const SizedBox(height: 12),
