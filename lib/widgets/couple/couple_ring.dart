@@ -320,13 +320,23 @@ class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
                             layers: art.animatedLayers!,
                             animation: _wingCtrl!,
                           )
-                        : Image(
-                            image: art.frameImage,
-                            fit: BoxFit.fill,
-                            filterQuality: FilterQuality.medium,
-                            gaplessPlayback: true,
-                            excludeFromSemantics: true,
-                          ),
+                        : art.isAnimated && _wingCtrl != null
+                            ? _SparklingLuxuryAvatarFrame(
+                                frameImage: art.frameImage,
+                                gemPos: art.frameGemPos ??
+                                    const Offset(0.81, 0.81),
+                                dropPos: art.frameDropPos ??
+                                    const Offset(0.20, 0.18),
+                                tint: art.starHaloColor,
+                                animation: _wingCtrl!,
+                              )
+                            : Image(
+                                image: art.frameImage,
+                                fit: BoxFit.fill,
+                                filterQuality: FilterQuality.medium,
+                                gaplessPlayback: true,
+                                excludeFromSemantics: true,
+                              ),
                   ),
                 ),
               ],
@@ -408,6 +418,98 @@ class _AnimatedLuxuryAvatarFrame extends StatelessWidget {
                   gemPos: layers.frameGemPos,
                   dropPos: layers.frameDropPos,
                   tint: layers.glintTint,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Wing-free luxury avatar frame animation: cool silver metallic specular
+/// sweep across the frame plus crisp razor-thin silver needle glints on its
+/// signature gemstones (zero wings, zero round bubbles).
+class _SparklingLuxuryAvatarFrame extends StatelessWidget {
+  const _SparklingLuxuryAvatarFrame({
+    required this.frameImage,
+    required this.gemPos,
+    required this.dropPos,
+    required this.tint,
+    required this.animation,
+  });
+
+  final MemoryImage frameImage;
+  final Offset gemPos;
+  final Offset dropPos;
+  final Color tint;
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) {
+    final img = Image(
+      image: frameImage,
+      fit: BoxFit.fill,
+      filterQuality: FilterQuality.medium,
+      gaplessPlayback: true,
+      excludeFromSemantics: true,
+    );
+
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (_, __) {
+        final t = animation.value;
+        final sweepRaw = (t / 0.62).clamp(0.0, 1.0);
+        final sweep = Curves.easeInOutCubic.transform(sweepRaw);
+        final bandCenter = -0.50 + sweep * 2.00;
+        final sweepStrength = t < 0.62
+            ? math.sin(sweepRaw * math.pi).clamp(0.0, 1.0)
+            : 0.0;
+
+        return Stack(
+          clipBehavior: Clip.none,
+          fit: StackFit.expand,
+          children: [
+            ShaderMask(
+              blendMode: BlendMode.srcATop,
+              shaderCallback: (bounds) {
+                if (sweepStrength <= 0.01) {
+                  return const LinearGradient(
+                    colors: [Colors.transparent, Colors.transparent],
+                  ).createShader(bounds);
+                }
+                const half = 0.14;
+                return LinearGradient(
+                  begin: const Alignment(-1.0, -0.55),
+                  end: const Alignment(1.0, 0.55),
+                  colors: [
+                    Colors.transparent,
+                    const Color(0xFFE2E8F0)
+                        .withValues(alpha: 0.14 * sweepStrength),
+                    Colors.white.withValues(alpha: 0.36 * sweepStrength),
+                    const Color(0xFFE2E8F0)
+                        .withValues(alpha: 0.14 * sweepStrength),
+                    Colors.transparent,
+                  ],
+                  stops: [
+                    (bandCenter - half).clamp(0.0, 1.0),
+                    (bandCenter - half * 0.40).clamp(0.0, 1.0),
+                    bandCenter.clamp(0.0, 1.0),
+                    (bandCenter + half * 0.40).clamp(0.0, 1.0),
+                    (bandCenter + half).clamp(0.0, 1.0),
+                  ],
+                ).createShader(bounds);
+              },
+              child: img,
+            ),
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _FrameNeedleGlintPainter(
+                  phase: t,
+                  gemPos: gemPos,
+                  dropPos: dropPos,
+                  tint: tint,
                 ),
               ),
             ),

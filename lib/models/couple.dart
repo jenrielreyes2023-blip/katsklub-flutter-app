@@ -103,6 +103,42 @@ class CoupleRing {
         'Increases Charm of the proposed by 5,499 and Protection Pts by 5,499.',
   );
 
+  static const royalLock = CoupleRing(
+    key: 'royal_lock',
+    name: 'Royal Ruby Lock Ring',
+    price: 14000,
+    charmPts: 2899,
+    protectionPts: 2899,
+    story:
+        'Story: Forever Locked.\nOne heart sealed, and only you hold the key.',
+    effect:
+        'Increases Charm of the proposed by 2,899 and Protection Pts by 2,899.',
+  );
+
+  static const sapphireFleur = CoupleRing(
+    key: 'sapphire_fleur',
+    name: 'Sapphire Fleur Ring',
+    price: 18000,
+    charmPts: 3799,
+    protectionPts: 3799,
+    story:
+        'Story: Royal Fleur.\nGrace that endures through every season together.',
+    effect:
+        'Increases Charm of the proposed by 3,799 and Protection Pts by 3,799.',
+  );
+
+  static const imperialSerpent = CoupleRing(
+    key: 'imperial_serpent',
+    name: 'Imperial Serpent Ring',
+    price: 30000,
+    charmPts: 6699,
+    protectionPts: 6699,
+    story:
+        'Story: Eternal Coil.\nTwo lives intertwined in unbroken devotion.',
+    effect:
+        'Increases Charm of the proposed by 6,699 and Protection Pts by 6,699.',
+  );
+
   const CoupleRing._luxury(this.key, this.name, this.story)
       : price = 50000,
         charmPts = 10999,
@@ -154,6 +190,9 @@ class CoupleRing {
     mermaid,
     phoenix,
     aurora,
+    royalLock,
+    sapphireFleur,
+    imperialSerpent,
     orbit,
     ribbon,
     paws,

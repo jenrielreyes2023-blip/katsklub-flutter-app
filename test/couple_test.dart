@@ -431,8 +431,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Blessing'), findsOneWidget);
 
-    // Verify all 5 new luxury animated rings render their animated banners cleanly
-    for (final key in ['sakura', 'butterfly', 'mermaid', 'phoenix', 'aurora']) {
+    // Verify all new luxury animated rings render their animated banners cleanly
+    for (final key in [
+      'sakura',
+      'butterfly',
+      'mermaid',
+      'phoenix',
+      'aurora',
+      'royal_lock',
+      'sapphire_fleur',
+      'imperial_serpent',
+    ]) {
       final state = CoupleState.fromJson(
         _state(couple: {..._couple(), 'ringKey': key}),
       );

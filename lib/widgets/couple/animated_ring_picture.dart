@@ -117,7 +117,8 @@ class _SparklingLuxuryRingState extends State<_SparklingLuxuryRing>
     final rightWing = layers != null ? _layerImg(layers.ringWingRight) : null;
     final bodyImg =
         _layerImg(layers != null ? layers.ringBody : widget.art.ringImage);
-    final anchors = layers?.ringGlints ??
+    final anchors = widget.art.ringGlints ??
+        layers?.ringGlints ??
         const [
           Offset(0.50, 0.35),
           Offset(0.21, 0.27),
