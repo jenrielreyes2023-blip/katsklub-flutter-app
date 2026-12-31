@@ -4,6 +4,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'ring_design.dart';
+
 /// Width divided by height of [diamondRingImage].
 const double ringAspect = 1.0492;
 
@@ -702,7 +704,57 @@ class CoupleRingArt {
     ),
   );
 
-  static CoupleRingArt of(String? ringKey) => switch (ringKey) {
+  static final _designArt = <RingDesign, CoupleRingArt>{};
+
+  static CoupleRingArt _fromDesign(RingDesign design) {
+    final frame = switch (design) {
+      RingDesign.orbit || RingDesign.moon => starlight,
+      RingDesign.ribbon || RingDesign.rose => sakura,
+      RingDesign.hare || RingDesign.paws => butterfly,
+      RingDesign.tidal || RingDesign.jade => mermaid,
+      RingDesign.lotus => phoenix,
+    };
+    final accent = design.bottom;
+    final light = design.top;
+    final dark = Color.lerp(accent, Colors.black, .66)!;
+    final mid = Color.lerp(accent, Colors.black, .41)!;
+    return CoupleRingArt(
+      key: design.ring.key,
+      ringImage: design.views.first.image,
+      ringAspect: 1,
+      frameImage: frame.frameImage,
+      frameAspect: frame.frameAspect,
+      frameHoleX: frame.frameHoleX,
+      frameHoleY: frame.frameHoleY,
+      frameHoleRadius: frame.frameHoleRadius,
+      bannerName: '${design.title} Banner',
+      badgeLabel: '5-Star Luxury',
+      dialogTopLight: light,
+      dialogTopDark: dark,
+      dialogAccent: accent,
+      tileBgLight: light,
+      tileBgDark: dark,
+      pillFillColors: [dark.withAlpha(0), dark, mid, dark, dark],
+      pillGlowColor: accent.withAlpha(92),
+      pillBorderColors: [light.withAlpha(0), accent, light, Colors.white, light],
+      starHaloColor: light,
+      starFillColor: Colors.white,
+      starDotColor: light,
+      cardGradient: [dark, mid, dark],
+      cardBorderColor: light,
+      cardGlowColor: accent,
+      cardLabelColor: light,
+      isAnimated: true,
+      animatedLayers: frame.animatedLayers,
+    );
+  }
+
+  static CoupleRingArt of(String? ringKey) {
+    final design = RingDesign.of(ringKey);
+    if (design != null) {
+      return _designArt.putIfAbsent(design, () => _fromDesign(design));
+    }
+    return switch (ringKey) {
         'starlight' => starlight,
         'swan' => swan,
         'sakura' => sakura,
@@ -712,6 +764,7 @@ class CoupleRingArt {
         'aurora' => aurora,
         _ => diamond,
       };
+  }
 }
 
 const String _diamondRing =

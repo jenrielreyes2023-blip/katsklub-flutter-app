@@ -11,6 +11,7 @@ import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/dynamic_bubble_skin_store.dart';
 import '../services/feed_service.dart';
+import '../widgets/couple/ring_design.dart';
 import '../widgets/couple/ring_detail_dialog.dart';
 import '../widgets/couple/ring_gallery.dart';
 import '../widgets/inventory/decoration_preview_card.dart';
@@ -399,12 +400,13 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
     } catch (_) {}
   }
 
-  void _openPreview(_ShopItem item) {
+  void _openPreview(_ShopItem item, {int initialAngle = 0}) {
     if (item.kind == 'ring') {
       final info = CoupleRing.byKey(item.key);
       showRingDetailDialog(
         context,
         ringKey: item.key,
+        initialAngle: initialAngle,
         name: item.name,
         story: info.story,
         effect: info.effect,
@@ -731,9 +733,15 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
     }
 
     if (_tab == 1) {
-      // Relationship
+      final rings = _ringItems;
       return [
-        RingGallery(background: cardBg),
+        RingGallery(
+          background: cardBg,
+          onOpen: (design, angle) => _openPreview(
+            rings.firstWhere((item) => item.key == design.ring.key),
+            initialAngle: angle,
+          ),
+        ),
         const SizedBox(height: 12),
         _ShopSectionCard(
           title: 'Wedding Ring',
@@ -741,7 +749,7 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
           textColor: text,
           mutedColor: muted,
           isDark: isDark,
-          items: _ringItems,
+          items: rings.where((item) => RingDesign.of(item.key) == null).toList(),
           me: _me,
           onTapItem: _openPreview,
         ),

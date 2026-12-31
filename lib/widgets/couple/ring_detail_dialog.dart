@@ -7,6 +7,8 @@ import '../../models/user.dart';
 import '../tasks/task_page_parts.dart';
 import 'animated_ring_picture.dart';
 import 'couple_ring.dart';
+import 'ring_design.dart';
+import 'ring_gallery.dart';
 import 'ring_picture.dart';
 
 /// Centered Wedding Ring detail dialog: themed top showcase with "Wedding Ring"
@@ -15,6 +17,7 @@ import 'ring_picture.dart';
 Future<void> showRingDetailDialog(
   BuildContext context, {
   String ringKey = 'diamond',
+  int initialAngle = 0,
   required String name,
   String? story,
   String? effect,
@@ -31,6 +34,7 @@ Future<void> showRingDetailDialog(
     barrierColor: Colors.black.withValues(alpha: 0.62),
     builder: (_) => _RingDetailDialog(
       ringKey: ringKey,
+      initialAngle: initialAngle,
       name: name,
       story: story ?? defaults.story,
       effect: effect ?? defaults.effect,
@@ -47,6 +51,7 @@ Future<void> showRingDetailDialog(
 class _RingDetailDialog extends StatefulWidget {
   const _RingDetailDialog({
     required this.ringKey,
+    required this.initialAngle,
     required this.name,
     required this.story,
     required this.effect,
@@ -59,6 +64,7 @@ class _RingDetailDialog extends StatefulWidget {
   });
 
   final String ringKey;
+  final int initialAngle;
   final String name;
   final String story;
   final String effect;
@@ -128,6 +134,7 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final art = CoupleRingArt.of(widget.ringKey);
+    final design = RingDesign.of(widget.ringKey);
     final cardBg = isDark ? const Color(0xFF171B26) : Colors.white;
     final topBg = isDark ? art.dialogTopDark : art.dialogTopLight;
     final titleColor =
@@ -161,8 +168,27 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-            // Top ice-blue showcase header
-            Container(
+            if (design != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Column(children: [
+                  Row(children: [
+                    Expanded(child:Text(widget.name,style:TextStyle(fontSize:18,fontWeight:FontWeight.w700,color:titleColor))),
+                    if (hasCouplePreview)
+                      IconButton(
+                        tooltip: _showBannerPreview ? 'Show ring' : 'Show banner',
+                        icon: Icon(_showBannerPreview ? Icons.diamond_outlined : Icons.shield_outlined),
+                        onPressed: () => setState(()=>_showBannerPreview = !_showBannerPreview),
+                      ),
+                    const CloseButton(),
+                  ]),
+                  if (_showBannerPreview && previewState != null)
+                    SizedBox(height:128,child:Center(child:CoupleRingButton(state:previewState,size:56,onTap:(){})))
+                  else
+                    RingViewer(design,widget.initialAngle),
+                ]),
+              )
+            else Container(
               height: 168,
               color: topBg,
               child: Stack(
@@ -265,6 +291,7 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (design == null) ...[
                   Center(
                     child: Text(
                       widget.name,
@@ -288,9 +315,11 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  ],
                   Text(
                     widget.story,
                     style: TextStyle(
+                      fontStyle: design == null ? FontStyle.normal : FontStyle.italic,
                       fontFamily: 'SF Pro Rounded',
                       fontSize: 13.5,
                       fontWeight: FontWeight.w400,

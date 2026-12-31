@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'ring_design.dart';
+import 'ring_effects.dart';
 import 'ring_picture.dart';
 
 /// Displays a couple ring image. Luxury rings (`art.isAnimated`) render with
@@ -31,7 +33,19 @@ class CoupleRingPicture extends StatelessWidget {
     final resolvedWidth =
         width ?? (height != null ? height! * art.ringAspect : null);
 
-    if (!art.isAnimated || !animate) {
+    final design = RingDesign.of(ringKey);
+    if (design != null && animate && !MediaQuery.disableAnimationsOf(context)) {
+      return SizedBox(
+        width: resolvedWidth,
+        height: height,
+        child: Opacity(
+          opacity: opacity,
+          child: RingEffects(design: design, angle: 0),
+        ),
+      );
+    }
+
+    if (design != null || !art.isAnimated || !animate) {
       return Image(
         image: art.ringImage,
         height: height,

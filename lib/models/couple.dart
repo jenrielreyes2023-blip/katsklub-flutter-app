@@ -103,6 +103,49 @@ class CoupleRing {
         'Increases Charm of the proposed by 5,499 and Protection Pts by 5,499.',
   );
 
+  const CoupleRing._luxury(this.key, this.name, this.story)
+      : price = 50000,
+        charmPts = 10999,
+        protectionPts = 10999,
+        effect = 'When used, grants your partner 10,999 Charm and your couple 10,999 Protection Pts.';
+
+  static const orbit = CoupleRing._luxury(
+    'orbit', 'Cosmic Orbit',
+    '“Give me a thousand lifetimes. I’ll find my way back to you in every one.”',
+  );
+  static const ribbon = CoupleRing._luxury(
+    'ribbon', 'Love Letter',
+    '“I still write your name in the margins of my day.”',
+  );
+  static const paws = CoupleRing._luxury(
+    'paws', 'Cloud Paws',
+    '“My favorite sound is your key in the door.”',
+  );
+  static const tidal = CoupleRing._luxury(
+    'tidal', 'Tidal Wish',
+    '“I wrote our names in the sand. You took my hand and wrote them again.”',
+  );
+  static const rose = CoupleRing._luxury(
+    'rose', 'Eclipse Rose',
+    '“When the sun disappeared, I was still looking at you.”',
+  );
+  static const lotus = CoupleRing._luxury(
+    'lotus', 'Sunrise Lotus',
+    '“Let’s grow old arguing over who makes the morning coffee.”',
+  );
+  static const jade = CoupleRing._luxury(
+    'jade', 'Jade Vow',
+    '“I’ll keep the little promises too.”',
+  );
+  static const moon = CoupleRing._luxury(
+    'moon', 'Moonfall',
+    '“A star fell. I kept my wish because you were already here.”',
+  );
+  static const hare = CoupleRing._luxury(
+    'hare', 'Moon Bunny',
+    '“Sleep a little longer. I’ll save you the warm side of the moon.”',
+  );
+
   static const List<CoupleRing> catalog = [
     starlight,
     swan,
@@ -111,18 +154,19 @@ class CoupleRing {
     mermaid,
     phoenix,
     aurora,
+    orbit,
+    ribbon,
+    paws,
+    tidal,
+    rose,
+    lotus,
+    jade,
+    moon,
+    hare,
   ];
 
-  static CoupleRing byKey(String? key) => switch (key) {
-        'starlight' => starlight,
-        'swan' => swan,
-        'sakura' => sakura,
-        'butterfly' => butterfly,
-        'mermaid' => mermaid,
-        'phoenix' => phoenix,
-        'aurora' => aurora,
-        _ => diamond,
-      };
+  static CoupleRing byKey(String? key) =>
+      catalog.firstWhere((ring) => ring.key == key, orElse: () => diamond);
 
   factory CoupleRing.fromJson(Map<String, dynamic> json) {
     final key = json['key'] as String? ?? 'diamond';
