@@ -12,6 +12,7 @@ import '../services/auth_service.dart';
 import '../services/dynamic_bubble_skin_store.dart';
 import '../services/feed_service.dart';
 import '../widgets/couple/ring_detail_dialog.dart';
+import '../widgets/couple/ring_gallery.dart';
 import '../widgets/inventory/decoration_preview_card.dart';
 import '../widgets/tasks/task_page_parts.dart';
 import '../widgets/user_avatar_with_frame.dart';
@@ -732,6 +733,8 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
     if (_tab == 1) {
       // Relationship
       return [
+        RingGallery(background: cardBg),
+        const SizedBox(height: 12),
         _ShopSectionCard(
           title: 'Wedding Ring',
           cardBg: cardBg,
