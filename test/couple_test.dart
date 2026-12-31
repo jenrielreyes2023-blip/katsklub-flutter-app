@@ -430,5 +430,23 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Blessing'), findsOneWidget);
+
+    // Verify all 5 new luxury animated rings render their animated banners cleanly
+    for (final key in ['sakura', 'butterfly', 'mermaid', 'phoenix', 'aurora']) {
+      final state = CoupleState.fromJson(
+        _state(couple: {..._couple(), 'ringKey': key}),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: CoupleRingButton(state: state, size: 46, onTap: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Blessing'), findsOneWidget);
+    }
   });
 }

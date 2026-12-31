@@ -671,7 +671,32 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
               ),
             ],
           ),
-          if (rings.length > 1) ...[
+          if (rings.length > 3) ...[
+            const SizedBox(height: 14),
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: rings.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (_, i) => SizedBox(
+                  width: 102,
+                  child: _RingOptionCard(
+                    ring: rings[i],
+                    selected: rings[i].key == ring.key,
+                    bagCount: widget.state.bagCountFor(rings[i].key),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _selectedKey = rings[i].key;
+                        _error = null;
+                      });
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ] else if (rings.length > 1) ...[
             const SizedBox(height: 14),
             Row(
               children: [

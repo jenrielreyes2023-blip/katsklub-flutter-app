@@ -46,11 +46,81 @@ class CoupleRing {
         'Increases Charm of the proposed by 1,999 and Protection Pts by 1,999.',
   );
 
-  static const List<CoupleRing> catalog = [starlight, swan];
+  static const sakura = CoupleRing(
+    key: 'sakura',
+    name: 'Sakura Blossom Ring',
+    price: 10000,
+    charmPts: 1999,
+    protectionPts: 1999,
+    story: 'Story: Sakura Promise.\nPetals fall softly where two hearts meet.',
+    effect:
+        'Increases Charm of the proposed by 1,999 and Protection Pts by 1,999.',
+  );
+
+  static const butterfly = CoupleRing(
+    key: 'butterfly',
+    name: 'Morpho Butterfly Ring',
+    price: 12000,
+    charmPts: 2499,
+    protectionPts: 2499,
+    story: 'Story: Eternal Flutter.\nTwo wings beating in one timeless rhythm.',
+    effect:
+        'Increases Charm of the proposed by 2,499 and Protection Pts by 2,499.',
+  );
+
+  static const mermaid = CoupleRing(
+    key: 'mermaid',
+    name: 'Ocean Pearl Ring',
+    price: 15000,
+    charmPts: 3199,
+    protectionPts: 3199,
+    story: 'Story: Deep Sea Vow.\nCalm as the tide, endless as the ocean.',
+    effect:
+        'Increases Charm of the proposed by 3,199 and Protection Pts by 3,199.',
+  );
+
+  static const phoenix = CoupleRing(
+    key: 'phoenix',
+    name: 'Golden Phoenix Ring',
+    price: 20000,
+    charmPts: 4299,
+    protectionPts: 4299,
+    story:
+        'Story: Phoenix Oath.\nReborn in gold, unbroken through every flame.',
+    effect:
+        'Increases Charm of the proposed by 4,299 and Protection Pts by 4,299.',
+  );
+
+  static const aurora = CoupleRing(
+    key: 'aurora',
+    name: 'Celestial Crown Ring',
+    price: 25000,
+    charmPts: 5499,
+    protectionPts: 5499,
+    story:
+        'Story: Sovereign Aurora.\nCrowned beneath the brightest stars in heaven.',
+    effect:
+        'Increases Charm of the proposed by 5,499 and Protection Pts by 5,499.',
+  );
+
+  static const List<CoupleRing> catalog = [
+    starlight,
+    swan,
+    sakura,
+    butterfly,
+    mermaid,
+    phoenix,
+    aurora,
+  ];
 
   static CoupleRing byKey(String? key) => switch (key) {
         'starlight' => starlight,
         'swan' => swan,
+        'sakura' => sakura,
+        'butterfly' => butterfly,
+        'mermaid' => mermaid,
+        'phoenix' => phoenix,
+        'aurora' => aurora,
         _ => diamond,
       };
 

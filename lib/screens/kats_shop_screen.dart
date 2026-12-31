@@ -262,30 +262,23 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
     }
   }
 
-  _ShopItem get _starlightRingItem => const _ShopItem(
-        kind: 'ring',
-        key: 'starlight',
-        name: 'Starlight Ring',
-        tag: 'Wedding Ring',
-        description:
-            'Story: Celestial Starlight.\nTwo stars bound under one midnight sky.\n\nIncreases Charm of the proposed by 1,300 and Protection Pts by 1,300.',
-        price: 5000,
-      );
-
-  _ShopItem get _swanRingItem => const _ShopItem(
-        kind: 'ring',
-        key: 'swan',
-        name: 'Royal Swan Ring',
-        tag: 'Luxury Ring',
-        description:
-            'Story: Eternal Swans.\nGraceful wings, one devoted heart forever.\n\nIncreases Charm of the proposed by 1,999 and Protection Pts by 1,999.',
-        price: 10000,
-      );
-
-  List<_ShopItem> get _ringItems => [
-        _swanRingItem,
-        _starlightRingItem,
-      ];
+  List<_ShopItem> get _ringItems {
+    final sorted = List<CoupleRing>.from(CoupleRing.catalog)
+      ..sort((a, b) => b.price.compareTo(a.price));
+    return [
+      for (final r in sorted)
+        _ShopItem(
+          kind: 'ring',
+          key: r.key,
+          name: r.name,
+          tag: r.price >= 25000
+              ? '5-Star Luxury'
+              : (r.price >= 10000 ? 'Luxury Ring' : 'Wedding Ring'),
+          description: '${r.story}\n\n${r.effect}',
+          price: r.price,
+        ),
+    ];
+  }
 
   Future<String?> _handleItemAction(_ShopItem item) async {
     final client = widget.httpClient ?? http.Client();
@@ -688,9 +681,10 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
   }) {
     if (_tab == 0) {
       // Recommend
+      final rings = _ringItems;
       final featured = <_ShopItem>[
-        ..._ringItems,
-        ..._frames.take(1),
+        ...rings.take(2),
+        if (rings.isNotEmpty) rings.last,
       ];
       return [
         _ShopSectionCard(

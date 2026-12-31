@@ -158,7 +158,7 @@ class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
     if (needsAnim && _wingCtrl == null) {
       _wingCtrl = AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 3000),
+        duration: const Duration(milliseconds: 2800),
       )..repeat();
     } else if (!needsAnim && _wingCtrl != null) {
       _wingCtrl!.dispose();
@@ -188,25 +188,45 @@ class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
     final avatarLeft = frameWidth * (art.frameHoleX - art.frameHoleRadius);
     final avatarTop = frameHeight * art.frameHoleY - avatarRadius;
 
+    Widget buildPill() {
+      final ctrl = _wingCtrl;
+      if (ctrl == null) {
+        return CustomPaint(
+          painter: _BlessingPillPainter(
+            art: art,
+            pillTop: pillTop,
+            pillHeight: pillHeight,
+            pillLeft: ringWidth * 0.24,
+            pillRight: width - frameWidth * 0.10,
+            trimStart: ringWidth * 0.94,
+            trimEnd: width - frameWidth * 0.88,
+          ),
+        );
+      }
+      return AnimatedBuilder(
+        animation: ctrl,
+        builder: (_, __) => CustomPaint(
+          painter: _BlessingPillPainter(
+            art: art,
+            animPhase: ctrl.value,
+            pillTop: pillTop,
+            pillHeight: pillHeight,
+            pillLeft: ringWidth * 0.24,
+            pillRight: width - frameWidth * 0.10,
+            trimStart: ringWidth * 0.94,
+            trimEnd: width - frameWidth * 0.88,
+          ),
+        ),
+      );
+    }
+
     return SizedBox(
       width: width,
       height: height,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned.fill(
-            child: CustomPaint(
-              painter: _BlessingPillPainter(
-                art: art,
-                pillTop: pillTop,
-                pillHeight: pillHeight,
-                pillLeft: ringWidth * 0.24,
-                pillRight: width - frameWidth * 0.10,
-                trimStart: ringWidth * 0.94,
-                trimEnd: width - frameWidth * 0.88,
-              ),
-            ),
-          ),
+          Positioned.fill(child: buildPill()),
           // Left: equipped couple ring artwork (animated for luxury rings)
           Positioned(
             left: 0,
@@ -295,8 +315,11 @@ class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
                 ),
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: art.key == 'swan' && _wingCtrl != null
-                        ? _AnimatedSwanAvatarFrame(animation: _wingCtrl!)
+                    child: art.animatedLayers != null && _wingCtrl != null
+                        ? _AnimatedLuxuryAvatarFrame(
+                            layers: art.animatedLayers!,
+                            animation: _wingCtrl!,
+                          )
                         : Image(
                             image: art.frameImage,
                             fit: BoxFit.fill,
@@ -329,9 +352,13 @@ class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
   }
 }
 
-class _AnimatedSwanAvatarFrame extends StatelessWidget {
-  const _AnimatedSwanAvatarFrame({required this.animation});
+class _AnimatedLuxuryAvatarFrame extends StatelessWidget {
+  const _AnimatedLuxuryAvatarFrame({
+    required this.layers,
+    required this.animation,
+  });
 
+  final AnimatedRingLayers layers;
   final Animation<double> animation;
 
   static Widget _img(MemoryImage image) => Image(
@@ -344,19 +371,18 @@ class _AnimatedSwanAvatarFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final base = _img(swanFrameBaseImage);
-    final rightWing = _img(swanFrameWingRightImage);
-    final leftWing = _img(swanFrameWingLeftImage);
-    final heart = _img(swanFrameHeartImage);
+    final base = _img(layers.frameBase);
+    final rightWing = _img(layers.frameWingRight);
+    final leftWing = _img(layers.frameWingLeft);
+    final heart = _img(layers.frameHeart);
 
     return AnimatedBuilder(
       animation: animation,
       builder: (_, __) {
         final t = animation.value;
-        // Graceful swan wing flutter: opens smoothly outward & lifts inward
+        // Graceful side-wing flutter: opens smoothly outward & lifts inward
         final wave = math.sin(t * 2 * math.pi) * 0.76 +
             math.sin(t * 4 * math.pi - 0.4) * 0.24;
-        // Bias slightly upward/inward (-1.8 deg to +6.4 deg) so wings move cleanly
         final rightDeg = 2.3 + wave * 4.1;
         final leftDeg = -(1.8 + wave * 3.5);
         return Stack(
@@ -366,18 +392,23 @@ class _AnimatedSwanAvatarFrame extends StatelessWidget {
             base,
             Transform.rotate(
               angle: rightDeg * math.pi / 180.0,
-              alignment: const Alignment(0.34, 0.56),
+              alignment: layers.frameRightPivot,
               child: rightWing,
             ),
             Transform.rotate(
               angle: leftDeg * math.pi / 180.0,
-              alignment: const Alignment(0.16, 0.70),
+              alignment: layers.frameLeftPivot,
               child: leftWing,
             ),
             heart,
             Positioned.fill(
               child: CustomPaint(
-                painter: _FrameNeedleGlintPainter(phase: t),
+                painter: _FrameNeedleGlintPainter(
+                  phase: t,
+                  gemPos: layers.frameGemPos,
+                  dropPos: layers.frameDropPos,
+                  tint: layers.glintTint,
+                ),
               ),
             ),
           ],
@@ -387,98 +418,54 @@ class _AnimatedSwanAvatarFrame extends StatelessWidget {
   }
 }
 
-/// Long razor-thin silver needle glints on the Swan Frame's diamond heart and
-/// pearl teardrop so the right side of the card also gleams cleanly at small sizes.
+/// Crisp `7-Day Streak`-style additive sparks on luxury frames' center gem and
+/// hanging teardrop.
 class _FrameNeedleGlintPainter extends CustomPainter {
-  const _FrameNeedleGlintPainter({required this.phase});
+  const _FrameNeedleGlintPainter({
+    required this.phase,
+    required this.gemPos,
+    required this.dropPos,
+    required this.tint,
+  });
 
   final double phase;
-
-  static const _points = [
-    (0.635, 0.835, 1.00, 0.10, 0.05), // Diamond heart gem
-    (0.115, 0.835, 0.72, 0.62, -0.06), // Hanging pearl teardrop
-    (0.920, 0.430, 0.76, 0.36, 0.10), // Upper right wing edge
-  ];
+  final Offset gemPos;
+  final Offset dropPos;
+  final Color tint;
 
   @override
   void paint(Canvas canvas, Size size) {
     final base = math.min(size.width, size.height);
     if (base <= 0) return;
 
-    for (final (px, py, scale, offset, tilt) in _points) {
-      final p = ((phase * 2) + offset) % 1.0;
-      final wave = math.sin(p * math.pi).clamp(0.0, 1.0);
-      final intensity = math.pow(wave, 2.0).toDouble();
-      if (intensity < 0.05) continue;
+    final points = [
+      (gemPos.dx, gemPos.dy, 1.05, 0.35),
+      (dropPos.dx, dropPos.dy, 0.72, 0.80),
+    ];
 
-      final len = math.max(base * 0.22 * scale, 7.0 * scale) * (0.45 + 0.55 * intensity);
-      final halfW = (base * 0.011).clamp(0.48, 0.88);
-      final glowR = math.max(1.8, base * 0.055 * scale);
-
-      canvas.save();
-      canvas.translate(size.width * px, size.height * py);
-      canvas.rotate(tilt);
-
-      canvas.drawCircle(
-        Offset.zero,
-        glowR,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              Colors.white.withValues(alpha: 0.94 * intensity),
-              const Color(0xFFE2E8F0).withValues(alpha: 0.40 * intensity),
-              const Color(0xFFCBD5E1).withValues(alpha: 0.0),
-            ],
-            stops: const [0.0, 0.38, 1.0],
-          ).createShader(Rect.fromCircle(center: Offset.zero, radius: glowR)),
+    for (final (px, py, scale, offset) in points) {
+      final w = math.max(0.0, math.sin(2 * math.pi * (phase + offset)));
+      if (w <= 0.02) continue;
+      final r = math.max(base * (0.09 + 0.14 * w) * scale, 5.5 * scale * w);
+      drawStreakSpark(
+        canvas,
+        center: Offset(size.width * px, size.height * py),
+        radius: r,
+        alpha: w,
+        glowColor: tint,
       );
-
-      final paint = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            Colors.white.withValues(alpha: intensity),
-            const Color(0xFFF1F5F9).withValues(alpha: 0.90 * intensity),
-            const Color(0xFFCBD5E1).withValues(alpha: 0.0),
-          ],
-          stops: const [0.0, 0.45, 1.0],
-        ).createShader(Rect.fromCircle(center: Offset.zero, radius: len));
-
-      canvas.drawPath(
-        Path()
-          ..moveTo(0, -len)
-          ..lineTo(halfW, 0)
-          ..lineTo(0, len)
-          ..lineTo(-halfW, 0)
-          ..close(),
-        paint,
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(-len * 0.85, 0)
-          ..lineTo(0, -halfW * 0.9)
-          ..lineTo(len * 0.85, 0)
-          ..lineTo(0, halfW * 0.9)
-          ..close(),
-        paint,
-      );
-      canvas.drawCircle(
-        Offset.zero,
-        math.max(0.9, halfW * 1.35),
-        Paint()..color = Colors.white.withValues(alpha: intensity),
-      );
-
-      canvas.restore();
     }
   }
 
   @override
   bool shouldRepaint(_FrameNeedleGlintPainter oldDelegate) =>
-      oldDelegate.phase != phase;
+      oldDelegate.phase != phase || oldDelegate.tint != tint;
 }
 
 class _BlessingPillPainter extends CustomPainter {
   const _BlessingPillPainter({
     required this.art,
+    this.animPhase,
     required this.pillTop,
     required this.pillHeight,
     required this.pillLeft,
@@ -488,6 +475,7 @@ class _BlessingPillPainter extends CustomPainter {
   });
 
   final CoupleRingArt art;
+  final double? animPhase;
   final double pillTop;
   final double pillHeight;
   final double pillLeft;
@@ -529,6 +517,89 @@ class _BlessingPillPainter extends CustomPainter {
       ).createShader(rect);
     canvas.drawRRect(rrect, innerGlow);
 
+    // 1b. For luxury animated banners: 7-Day Streak style glossy top highlight,
+    // rising glowing orbs inside the pill, and twin racing rim-light comets!
+    final u = animPhase;
+    if (u != null) {
+      final tint = art.animatedLayers?.glintTint ?? Colors.white;
+      canvas.save();
+      canvas.clipRRect(rrect);
+
+      // Subtle glossy upper glass reflection (like 7-Day Streak pill)
+      final glossRect = Rect.fromLTWH(
+        pillLeft + pillHeight * 0.35,
+        pillTop + 1.5,
+        (pillRight - pillLeft) - pillHeight * 0.70,
+        pillHeight * 0.36,
+      );
+      if (glossRect.width > 4) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(glossRect, Radius.circular(glossRect.height / 2)),
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.white.withValues(alpha: 0.24),
+                Colors.white.withValues(alpha: 0.02),
+              ],
+            ).createShader(glossRect),
+        );
+      }
+
+      // Soft rising luminous orbs drifting upward inside the pill
+      final span = trimEnd - trimStart;
+      if (span > 12) {
+        for (var i = 0; i < 8; i++) {
+          final v = (u + i * 0.13 + (i % 3) * 0.21) % 1.0;
+          final a = math.min(1.0, math.sin(math.pi * v) * 1.45);
+          if (a <= 0.02) continue;
+          final x = trimStart +
+              ((i + 0.35) / 8) * span +
+              math.sin(2 * math.pi * (v + i * 0.19)) * pillHeight * 0.07;
+          final y = pillTop + pillHeight + 2 - v * (pillHeight + 4);
+          final orbR = (pillHeight * (0.032 + (i % 3) * 0.014)).clamp(0.7, 2.2);
+          drawGlowingOrb(canvas, Offset(x, y), orbR, a * 0.72, tint);
+        }
+      }
+
+      // Crisp twin slanted glossy sheen sweeping across pill (exact 7-Day Streak proportions)
+      final vSweep = (u - 0.08) / 0.42;
+      if (vSweep > 0.0 && vSweep < 1.0) {
+        final sweepW = pillRight - pillLeft;
+        final x = pillLeft - pillHeight * 0.7 + vSweep * (sweepW + pillHeight * 1.4);
+        canvas.save();
+        // Slant matrix skewX(-0.45)
+        final m = Matrix4.identity()..setEntry(0, 1, -0.45);
+        canvas.transform(m.storage);
+        final tx = x + pillTop * 0.45;
+        final mainW = pillHeight * 0.78;
+        final mainRect = Rect.fromLTWH(tx - mainW / 2, pillTop, mainW, pillHeight);
+        canvas.drawRect(
+          mainRect,
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..shader = LinearGradient(
+              colors: [
+                Colors.white.withValues(alpha: 0.0),
+                Colors.white.withValues(alpha: 0.34),
+                Colors.white.withValues(alpha: 0.0),
+              ],
+            ).createShader(mainRect),
+        );
+        final trailW = pillHeight * 0.10;
+        canvas.drawRect(
+          Rect.fromLTWH(tx + mainW * 0.56, pillTop, trailW, pillHeight),
+          Paint()
+            ..blendMode = BlendMode.plus
+            ..color = Colors.white.withValues(alpha: 0.20),
+        );
+        canvas.restore();
+      }
+
+      canvas.restore();
+    }
+
     // 2. Glowing border fading on the left and wrapping the right arc
     final borderShader = LinearGradient(
       begin: Alignment.centerLeft,
@@ -550,9 +621,78 @@ class _BlessingPillPainter extends CustomPainter {
       ..shader = borderShader;
     canvas.drawRRect(rrect, crispBorder);
 
+    // 2b. Twin racing tapered white rim-light comets around the pill border (exact 7-Day Streak rim shimmer!)
+    if (u != null) {
+      _drawRacingRimComets(canvas, rrect, u);
+    }
+
     // 3. Luminous 4-point star trim & dots along top and bottom borders
     _drawStarTrim(canvas, pillTop);
     _drawStarTrim(canvas, pillTop + pillHeight);
+
+    // 4. Crisp 7-Day Streak-style sparks twinkling on the pill rim
+    if (u != null) {
+      final tint = art.animatedLayers?.glintTint ?? Colors.white;
+      final span = trimEnd - trimStart;
+      if (span > 12) {
+        final rimSparks = [
+          (trimStart + span * 0.14, pillTop, 0.12),
+          (trimStart + span * 0.82, pillTop + pillHeight, 0.62),
+          (trimStart + span * 0.54, pillTop, 0.05),
+        ];
+        for (final (sx, sy, sp) in rimSparks) {
+          final w = math.max(0.0, math.sin(2 * math.pi * (u + sp)));
+          if (w <= 0.02) continue;
+          drawStreakSpark(
+            canvas,
+            center: Offset(sx, sy),
+            radius: pillHeight * (0.14 + 0.18 * w),
+            alpha: w * 0.92,
+            glowColor: tint,
+          );
+        }
+      }
+    }
+  }
+
+  /// Exact Flutter port of `7-Day Streak`'s racing tapered white rim-light comets.
+  void _drawRacingRimComets(Canvas canvas, RRect rrect, double u) {
+    final path = Path()..addRRect(rrect.deflate(0.8));
+    final metrics = path.computeMetrics().toList();
+    if (metrics.isEmpty) return;
+    final metric = metrics.first;
+    final total = metric.length;
+    if (total <= 1) return;
+
+    final scale = (pillHeight / 34.0).clamp(0.7, 1.35);
+    const layers = [
+      (0.24, 1.15, 0.16),
+      (0.18, 1.35, 0.22),
+      (0.13, 1.55, 0.30),
+      (0.08, 1.75, 0.42),
+      (0.045, 2.00, 0.75),
+    ];
+
+    for (final side in const [0.0, 0.5]) {
+      final head = ((u + side) % 1.0) * total;
+      for (final (frac, width, alpha) in layers) {
+        final segLen = total * frac;
+        final start = head - segLen;
+        final paint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = width * scale
+          ..blendMode = BlendMode.plus
+          ..color = Colors.white.withValues(alpha: alpha);
+
+        if (start >= 0) {
+          canvas.drawPath(metric.extractPath(start, head), paint);
+        } else {
+          canvas.drawPath(metric.extractPath(total + start, total), paint);
+          canvas.drawPath(metric.extractPath(0, head), paint);
+        }
+      }
+    }
   }
 
   void _drawStarTrim(Canvas canvas, double y) {
@@ -595,6 +735,7 @@ class _BlessingPillPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BlessingPillPainter oldDelegate) =>
       oldDelegate.art.key != art.key ||
+      oldDelegate.animPhase != animPhase ||
       oldDelegate.pillTop != pillTop ||
       oldDelegate.pillHeight != pillHeight ||
       oldDelegate.pillLeft != pillLeft ||

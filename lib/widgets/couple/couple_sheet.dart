@@ -361,7 +361,32 @@ class _CoupleSheetState extends State<CoupleSheet> {
         const SizedBox(height: 14),
         _Title('Propose to ${state.person.fullName}'),
         const SizedBox(height: 6),
-        if (rings.length > 1) ...[
+        if (rings.length > 3) ...[
+          SizedBox(
+            height: 92,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: rings.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (_, i) => SizedBox(
+                width: 102,
+                child: _RingChoiceChip(
+                  ring: rings[i],
+                  selected: rings[i].key == ring.key,
+                  bagCount: state.bagCountFor(rings[i].key),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _selectedRingKey = rings[i].key;
+                      _error = null;
+                    });
+                  },
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ] else if (rings.length > 1) ...[
           Row(
             children: [
               for (var i = 0; i < rings.length; i++) ...[
