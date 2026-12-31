@@ -43,6 +43,11 @@ class _InvRing {
   const _InvRing({
     required this.key,
     required this.name,
+    required this.price,
+    required this.charmPts,
+    required this.protectionPts,
+    required this.story,
+    required this.effect,
     required this.count,
     required this.partnerUsername,
     required this.partnerName,
@@ -50,6 +55,11 @@ class _InvRing {
 
   final String key;
   final String name;
+  final int price;
+  final int charmPts;
+  final int protectionPts;
+  final String story;
+  final String effect;
   final int count;
   final String partnerUsername;
   final String partnerName;
@@ -193,10 +203,18 @@ class _MyInventoryScreenState extends State<MyInventoryScreen> {
       final rings = <_InvRing>[];
       for (final raw in (data['relationship'] as List? ?? const [])) {
         if (raw is! Map) continue;
+        final ringKey = (raw['key'] ?? 'diamond').toString();
+        final info = CoupleRing.byKey(ringKey);
         rings.add(
           _InvRing(
-            key: (raw['key'] ?? 'diamond').toString(),
-            name: (raw['name'] ?? 'Blessing Ring').toString(),
+            key: ringKey,
+            name: (raw['name'] ?? info.name).toString(),
+            price: (raw['price'] as num?)?.toInt() ?? info.price,
+            charmPts: (raw['charmPts'] as num?)?.toInt() ?? info.charmPts,
+            protectionPts:
+                (raw['protectionPts'] as num?)?.toInt() ?? info.protectionPts,
+            story: (raw['story'] as String?) ?? info.story,
+            effect: (raw['effect'] as String?) ?? info.effect,
             count: (raw['count'] as num?)?.toInt() ?? 1,
             partnerUsername: (raw['partnerUsername'] ?? '').toString(),
             partnerName: (raw['partnerName'] ?? '').toString(),
@@ -327,7 +345,12 @@ class _MyInventoryScreenState extends State<MyInventoryScreen> {
   Future<void> _openRingSheet(_InvRing ring) async {
     await showRingDetailDialog(
       context,
+      ringKey: ring.key,
       name: ring.name,
+      story: ring.story,
+      effect: ring.effect,
+      charmPts: ring.charmPts,
+      protectionPts: ring.protectionPts,
       me: _me,
       actionLabel: 'Use Ring (x${ring.count} in Inventory)',
       onAction: () async {
@@ -340,7 +363,15 @@ class _MyInventoryScreenState extends State<MyInventoryScreen> {
             return 'Open a mutual follower\'s profile and tap the ring icon beside their avatar to propose using this ring!';
           }
           await service.buyRing(
-            CoupleRing(key: ring.key, name: ring.name, price: 5000),
+            CoupleRing(
+              key: ring.key,
+              name: ring.name,
+              price: ring.price,
+              charmPts: ring.charmPts,
+              protectionPts: ring.protectionPts,
+              story: ring.story,
+              effect: ring.effect,
+            ),
           );
           await _load();
           if (mounted) {
@@ -678,7 +709,8 @@ class _RelationshipTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tileBg = isDark ? const Color(0xFF2B3170) : const Color(0xFF7B85F5);
+    final art = CoupleRingArt.of(ring.key);
+    final tileBg = isDark ? art.tileBgDark : art.tileBgLight;
     return GestureDetector(
       onTap: () {
         HapticFeedback.lightImpact();
@@ -700,11 +732,21 @@ class _RelationshipTile extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Image(
-                        image: diamondRingImage,
+                        image: art.ringImage,
                         filterQuality: FilterQuality.medium,
                       ),
                     ),
                   ),
+                  if (art.isAnimated)
+                    const Positioned(
+                      left: 6,
+                      top: 6,
+                      child: Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 13,
+                        color: Color(0xFFFDE68A),
+                      ),
+                    ),
                   Positioned(
                     right: 6,
                     bottom: 6,
@@ -746,7 +788,7 @@ class _RelationshipTile extends StatelessWidget {
           ),
           const SizedBox(height: 1),
           Text(
-            'Wedding Ring',
+            art.badgeLabel,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(

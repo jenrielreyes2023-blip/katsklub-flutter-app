@@ -8,6 +8,7 @@ import '../../models/couple.dart';
 import '../../services/couple_service.dart';
 import '../smooth_bottom_sheet.dart';
 import '../tasks/task_page_parts.dart';
+import 'animated_ring_picture.dart';
 import 'couple_introduction_screen.dart';
 import 'couple_ring.dart';
 import 'ring_picture.dart';
@@ -544,7 +545,7 @@ class _DecorationsSheet extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            'Blessing Star-Wing Banner (Equipped)',
+            '${CoupleRingArt.of(state.couple?.ringKey).bannerName} (Equipped)',
             style: taskText(13, colors.text, FontWeight.w600),
           ),
         ],
@@ -577,6 +578,31 @@ class _UseNewRingsSheet extends StatefulWidget {
 class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
   bool _busy = false;
   String? _error;
+  late String _selectedKey = _initialKey();
+
+  String _initialKey() {
+    final rings = widget.state.availableRings;
+    for (final r in rings) {
+      if (widget.state.bagCountFor(r.key) > 0) return r.key;
+    }
+    return rings.first.key;
+  }
+
+  CoupleRing get _selectedRing {
+    final rings = widget.state.availableRings;
+    for (final r in rings) {
+      if (r.key == _selectedKey) return r;
+    }
+    return rings.first;
+  }
+
+  int _boxCountOf(String ringKey) {
+    final list = widget.state.couple?.rings ?? const [];
+    for (final r in list) {
+      if (r.key == ringKey) return r.count;
+    }
+    return 0;
+  }
 
   Future<void> _buy() async {
     if (_busy) return;
@@ -586,7 +612,7 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
       _error = null;
     });
     try {
-      await widget.service.buyRing(widget.state.ring);
+      await widget.service.buyRing(_selectedRing);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } on CoupleException catch (e) {
@@ -601,8 +627,11 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = TaskColors.of(context);
-    final ring = widget.state.ring;
-    final owned = widget.state.couple?.totalRings ?? 1;
+    final rings = widget.state.availableRings;
+    final ring = _selectedRing;
+    final art = CoupleRingArt.of(ring.key);
+    final owned = _boxCountOf(ring.key);
+    final bagCount = widget.state.bagCountFor(ring.key);
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -618,11 +647,10 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Image(
-            image: diamondRingImage,
+          CoupleRingPicture(
+            ringKey: ring.key,
             height: 98,
-            width: 98 * ringAspect,
-            filterQuality: FilterQuality.medium,
+            width: 98 * art.ringAspect,
           ),
           const SizedBox(height: 12),
           Text(ring.name, style: taskText(16.5, colors.text, FontWeight.w700)),
@@ -631,7 +659,7 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Owned: x$owned',
+                'In Ring Box: x$owned',
                 style: taskText(12.5, colors.muted, FontWeight.w500),
               ),
               const SizedBox(width: 10),
@@ -643,9 +671,33 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          if (rings.length > 1) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                for (var i = 0; i < rings.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: _RingOptionCard(
+                      ring: rings[i],
+                      selected: rings[i].key == ring.key,
+                      bagCount: widget.state.bagCountFor(rings[i].key),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _selectedKey = rings[i].key;
+                          _error = null;
+                        });
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
           Text(
-            'Add another ring to your Ring Box and boost your Love Pts.',
+            ring.effect,
             textAlign: TextAlign.center,
             style: taskText(12.5, colors.muted, FontWeight.w500),
           ),
@@ -661,8 +713,8 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
           SizedBox(
             width: double.infinity,
             child: TaskButton(
-              label: widget.state.hasBagRing
-                  ? 'Use Ring from Inventory (x${widget.state.bagRingCount})'
+              label: bagCount > 0
+                  ? 'Use Ring from Inventory (x$bagCount)'
                   : 'Add Ring for ${formatCount(ring.price)}',
               filled: true,
               busy: _busy,
@@ -670,6 +722,95 @@ class _UseNewRingsSheetState extends State<_UseNewRingsSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _RingOptionCard extends StatelessWidget {
+  const _RingOptionCard({
+    required this.ring,
+    required this.selected,
+    required this.bagCount,
+    required this.onTap,
+  });
+
+  final CoupleRing ring;
+  final bool selected;
+  final int bagCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TaskColors.of(context);
+    final art = CoupleRingArt.of(ring.key);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? colors.tint : colors.page,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? colors.accent : colors.line,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                CoupleRingPicture(
+                  ringKey: ring.key,
+                  height: 36,
+                  animate: false,
+                ),
+                if (art.isAnimated)
+                  const Positioned(
+                    right: -6,
+                    top: -4,
+                    child: Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 12,
+                      color: Color(0xFFD97706),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                ring.name,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: taskText(11.5, colors.text, FontWeight.w700),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (bagCount > 0)
+                  Text(
+                    'Bag x$bagCount',
+                    style: taskText(11, colors.accent, FontWeight.w700),
+                  )
+                else ...[
+                  const KatsCoinIcon(size: 11),
+                  const SizedBox(width: 3),
+                  Text(
+                    formatCount(ring.price),
+                    style: taskText(11, colors.muted, FontWeight.w600),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

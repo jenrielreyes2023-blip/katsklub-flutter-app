@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../../models/user.dart';
+import '../couple/animated_ring_picture.dart';
 import '../couple/ring_picture.dart';
 import '../profile/profile_achievements.dart';
 import '../tasks/task_page_parts.dart';
@@ -150,9 +151,25 @@ class StaticGridDecorationPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (kind == 'ring') {
+      final art = CoupleRingArt.of(itemKey);
       return Padding(
         padding: const EdgeInsets.all(6),
-        child: Image(image: diamondRingImage, filterQuality: FilterQuality.medium),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CoupleRingPicture(ringKey: itemKey, animate: false),
+            if (art.isAnimated)
+              const Positioned(
+                right: 0,
+                top: 0,
+                child: Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 13,
+                  color: Color(0xFFD97706),
+                ),
+              ),
+          ],
+        ),
       );
     }
 
@@ -621,14 +638,14 @@ class _DecorationPreviewDialogState extends State<_DecorationPreviewDialog> {
     }
 
     // Ring preview with circular avatar attached
+    final ringArt = CoupleRingArt.of(widget.itemKey);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Image(
-          image: diamondRingImage,
+        CoupleRingPicture(
+          ringKey: widget.itemKey,
           height: 92,
-          width: 92 * ringAspect,
-          filterQuality: FilterQuality.medium,
+          width: 92 * ringArt.ringAspect,
         ),
         const SizedBox(height: 8),
         Row(

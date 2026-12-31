@@ -12,6 +12,7 @@ import '../../services/couple_service.dart';
 import '../gifts/gift_parts.dart';
 import '../smooth_bottom_sheet.dart';
 import '../tasks/task_page_parts.dart';
+import 'animated_ring_picture.dart';
 import 'couple_introduction_screen.dart';
 import 'couple_more_screen.dart';
 import 'couple_ring.dart';
@@ -230,12 +231,29 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen> {
                         onChange: couple.isMember ? _openChangeRing : null,
                         onTapRing: (ring) => showRingDetailDialog(
                           context,
+                          ringKey: ring.key,
                           name: ring.name,
                           story: ring.story,
                           effect: ring.effect,
                           charmPts: ring.charmPts,
                           protectionPts: ring.protectionPts,
                           coupleState: _state,
+                          actionLabel: couple.isMember && !ring.equipped
+                              ? 'Equip Ring'
+                              : null,
+                          onAction: couple.isMember && !ring.equipped
+                              ? () async {
+                                  try {
+                                    await _service.updateSettings(
+                                      equippedRing: ring.key,
+                                    );
+                                    await _refresh();
+                                    return null;
+                                  } on CoupleException catch (e) {
+                                    return e.message;
+                                  }
+                                }
+                              : null,
                         ),
                       )
                     else if (_tab == 1)
@@ -579,6 +597,7 @@ class _CoupleHeroDelegate extends SliverPersistentHeaderDelegate {
               child: _CoupleAvatarRingPair(
                 left: state.person,
                 right: couple.partner,
+                ringKey: couple.ringKey,
                 onTapLeft: () => onTapPerson(state.person),
                 onTapRight: () => onTapPerson(couple.partner),
               ),
@@ -602,17 +621,20 @@ class _CoupleAvatarRingPair extends StatelessWidget {
   const _CoupleAvatarRingPair({
     required this.left,
     required this.right,
+    required this.ringKey,
     required this.onTapLeft,
     required this.onTapRight,
   });
 
   final GiftPerson left;
   final GiftPerson right;
+  final String ringKey;
   final VoidCallback onTapLeft;
   final VoidCallback onTapRight;
 
   @override
   Widget build(BuildContext context) {
+    final art = CoupleRingArt.of(ringKey);
     return SizedBox(
       width: 132,
       height: 54,
@@ -629,13 +651,10 @@ class _CoupleAvatarRingPair extends StatelessWidget {
             child: _FramedFace(person: right, onTap: onTapRight),
           ),
           IgnorePointer(
-            child: Image(
-              image: diamondRingImage,
+            child: CoupleRingPicture(
+              ringKey: ringKey,
               height: 46,
-              width: 46 * ringAspect,
-              filterQuality: FilterQuality.medium,
-              gaplessPlayback: true,
-              excludeFromSemantics: true,
+              width: 46 * art.ringAspect,
             ),
           ),
         ],
@@ -1056,85 +1075,105 @@ class _RingBoxTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-        onTap: onTap,
-        child: SizedBox(
-          width: 92,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 72,
-                height: 68,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    Image(
-                      image: diamondRingImage,
-                      height: 62,
-                      width: 62 * ringAspect,
-                      filterQuality: FilterQuality.medium,
-                      gaplessPlayback: true,
-                    ),
+  Widget build(BuildContext context) {
+    final art = CoupleRingArt.of(ring.key);
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 92,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 72,
+              height: 68,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  CoupleRingPicture(
+                    ringKey: ring.key,
+                    height: 62,
+                    width: 62 * art.ringAspect,
+                  ),
+                  if (ring.equipped)
                     Positioned(
-                      right: -4,
-                      bottom: 4,
+                      left: -2,
+                      top: 0,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1,
-                        ),
+                        width: 18,
+                        height: 18,
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(8),
+                          color: art.dialogAccent,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 1.4),
                         ),
-                        child: Text(
-                          'x${ring.count}',
-                          style: const TextStyle(
-                            fontFamily: 'SF Pro Rounded',
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
+                        child: const Icon(
+                          Icons.check_rounded,
+                          size: 11,
+                          color: Colors.white,
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.34),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.diamond_outlined,
-                      size: 11,
-                      color: Color(0xFF7DD3FC),
-                    ),
-                    const SizedBox(width: 3),
-                    Text(
-                      '${ring.charmPts}',
-                      style: const TextStyle(
-                        fontFamily: 'SF Pro Rounded',
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                  Positioned(
+                    right: -4,
+                    bottom: 4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'x${ring.count}',
+                        style: const TextStyle(
+                          fontFamily: 'SF Pro Rounded',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.34),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.diamond_outlined,
+                    size: 11,
+                    color: art.cardLabelColor,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    '${ring.charmPts}',
+                    style: const TextStyle(
+                      fontFamily: 'SF Pro Rounded',
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _RelationshipCardTab extends StatelessWidget {
@@ -1146,28 +1185,25 @@ class _RelationshipCardTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final days = couple.daysAt(DateTime.now());
+    final art = CoupleRingArt.of(couple.ringKey);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Color(0xFF142A6E),
-              Color(0xFF1F3C9B),
-              Color(0xFF12235C),
-            ],
+            colors: art.cardGradient,
           ),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: const Color(0xFF38BDF8).withValues(alpha: 0.45),
+            color: art.cardBorderColor.withValues(alpha: 0.45),
             width: 1.2,
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF22D3EE).withValues(alpha: 0.16),
+              color: art.cardGlowColor.withValues(alpha: 0.16),
               blurRadius: 18,
               spreadRadius: 1,
             ),
@@ -1175,14 +1211,14 @@ class _RelationshipCardTab extends StatelessWidget {
         ),
         child: Column(
           children: [
-            const Text(
+            Text(
               'EXCLUSIVE RELATIONSHIP CARD',
               style: TextStyle(
                 fontFamily: 'SF Pro Rounded',
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.2,
-                color: Color(0xFF7DD3FC),
+                color: art.cardLabelColor,
               ),
             ),
             const SizedBox(height: 16),

@@ -10,6 +10,7 @@ import '../../services/couple_service.dart';
 import '../gifts/gift_parts.dart';
 import '../smooth_bottom_sheet.dart';
 import '../tasks/task_page_parts.dart';
+import 'animated_ring_picture.dart';
 import 'couple_home_screen.dart';
 import 'ring_picture.dart';
 
@@ -83,6 +84,20 @@ class _CoupleSheetState extends State<CoupleSheet> {
   /// The button that is working. The others wait.
   String? _busy;
   String? _error;
+  String? _selectedRingKey;
+
+  CoupleRing _resolveSelectedRing(CoupleState state) {
+    final rings = state.availableRings;
+    if (_selectedRingKey != null) {
+      for (final r in rings) {
+        if (r.key == _selectedRingKey) return r;
+      }
+    }
+    for (final r in rings) {
+      if (state.bagCountFor(r.key) > 0) return r;
+    }
+    return rings.first;
+  }
 
   @override
   void initState() {
@@ -233,7 +248,7 @@ class _CoupleSheetState extends State<CoupleSheet> {
       final partner = couple.partner;
       final days = couple.daysAt(DateTime.now());
       return [
-        _Pair(left: state!.person, right: partner),
+        _Pair(left: state!.person, right: partner, ringKey: couple.ringKey),
         const SizedBox(height: 16),
         _Title(days == 1 ? '1 day together' : '${formatCount(days)} days together'),
         _Note('Since ${_date(couple.since)}, ${couple.since.year}'),
@@ -294,7 +309,11 @@ class _CoupleSheetState extends State<CoupleSheet> {
     if (state?.proposals.firstOrNull case final proposal?) {
       final person = proposal.person;
       return [
-        _Pair(left: proposal.incoming ? person : _me, right: proposal.incoming ? _me : person),
+        _Pair(
+          left: proposal.incoming ? person : _me,
+          right: proposal.incoming ? _me : person,
+          ringKey: proposal.ringKey,
+        ),
         const SizedBox(height: 16),
         _Title(
           proposal.incoming
@@ -334,31 +353,58 @@ class _CoupleSheetState extends State<CoupleSheet> {
       ];
     }
     if (state != null && state.canPropose) {
-      final ring = state.ring;
+      final rings = state.availableRings;
+      final ring = _resolveSelectedRing(state);
+      final bagCount = state.bagCountFor(ring.key);
       return [
-        const _Ring(height: 112),
-        const SizedBox(height: 16),
+        _Ring(height: 108, ringKey: ring.key),
+        const SizedBox(height: 14),
         _Title('Propose to ${state.person.fullName}'),
-        const SizedBox(height: 4),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              ring.name,
-              style: taskText(12.5, colors.muted, FontWeight.w500),
-            ),
-            const SizedBox(width: 8),
-            const KatsCoinIcon(size: 14),
-            const SizedBox(width: 4),
-            Text(
-              formatCount(ring.price),
-              style: taskText(12.5, colors.text, FontWeight.w700),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
+        if (rings.length > 1) ...[
+          Row(
+            children: [
+              for (var i = 0; i < rings.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: _RingChoiceChip(
+                    ring: rings[i],
+                    selected: rings[i].key == ring.key,
+                    bagCount: state.bagCountFor(rings[i].key),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _selectedRingKey = rings[i].key;
+                        _error = null;
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+        ] else ...[
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                ring.name,
+                style: taskText(12.5, colors.muted, FontWeight.w500),
+              ),
+              const SizedBox(width: 8),
+              const KatsCoinIcon(size: 14),
+              const SizedBox(width: 4),
+              Text(
+                formatCount(ring.price),
+                style: taskText(12.5, colors.text, FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
         _Note(
-          state.hasBagRing
+          bagCount > 0
               ? 'Uses 1 ${ring.name} from your Inventory. If they say no or do not answer in 3 days, it returns to your Inventory.'
               : 'If they say no or do not answer in 3 days, all your coins come back.',
         ),
@@ -366,7 +412,7 @@ class _CoupleSheetState extends State<CoupleSheet> {
         SizedBox(
           width: double.infinity,
           child: _button(
-            state.hasBagRing
+            bagCount > 0
                 ? 'Propose (Use from Inventory)'
                 : 'Propose for ${formatCount(ring.price)}',
             () => service.propose(state.person.username, ring),
@@ -417,37 +463,124 @@ class _Note extends StatelessWidget {
       );
 }
 
+class _RingChoiceChip extends StatelessWidget {
+  const _RingChoiceChip({
+    required this.ring,
+    required this.selected,
+    required this.bagCount,
+    required this.onTap,
+  });
+
+  final CoupleRing ring;
+  final bool selected;
+  final int bagCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = TaskColors.of(context);
+    final art = CoupleRingArt.of(ring.key);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? colors.tint : colors.page,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? colors.accent : colors.line,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                CoupleRingPicture(
+                  ringKey: ring.key,
+                  height: 36,
+                  animate: false,
+                ),
+                if (art.isAnimated)
+                  const Positioned(
+                    right: -6,
+                    top: -4,
+                    child: Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 12,
+                      color: Color(0xFFD97706),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 5),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                ring.name,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: taskText(11.5, colors.text, FontWeight.w700),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (bagCount > 0)
+                  Text(
+                    'Bag x$bagCount',
+                    style: taskText(11, colors.accent, FontWeight.w700),
+                  )
+                else ...[
+                  const KatsCoinIcon(size: 11),
+                  const SizedBox(width: 3),
+                  Text(
+                    formatCount(ring.price),
+                    style: taskText(11, colors.muted, FontWeight.w600),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Ring extends StatelessWidget {
-  const _Ring({required this.height, this.faded = false});
+  const _Ring({required this.height, this.faded = false, this.ringKey = 'diamond'});
 
   final double height;
   final bool faded;
+  final String ringKey;
 
   @override
-  Widget build(BuildContext context) => Image(
-        image: diamondRingImage,
+  Widget build(BuildContext context) => CoupleRingPicture(
+        ringKey: ringKey,
         height: height,
-        width: height * ringAspect,
-        filterQuality: FilterQuality.medium,
-        gaplessPlayback: true,
-        excludeFromSemantics: true,
-        opacity: AlwaysStoppedAnimation(faded ? .45 : 1),
+        opacity: faded ? .45 : 1.0,
       );
 }
 
 /// The two people with the ring between them.
 class _Pair extends StatelessWidget {
-  const _Pair({required this.left, required this.right});
+  const _Pair({required this.left, required this.right, this.ringKey = 'diamond'});
 
   final GiftPerson? left;
   final GiftPerson? right;
+  final String ringKey;
 
   @override
   Widget build(BuildContext context) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(child: _Person(left)),
-          const _Ring(height: 76),
+          _Ring(height: 76, ringKey: ringKey),
           Expanded(child: _Person(right)),
         ],
       );

@@ -12,17 +12,62 @@ class CoupleRing {
         'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
   });
 
-  factory CoupleRing.fromJson(Map<String, dynamic> json) => CoupleRing(
-        key: json['key'] as String,
-        name: json['name'] as String,
-        price: (json['price'] as num).toInt(),
-        charmPts: (json['charmPts'] as num?)?.toInt() ?? 36666,
-        protectionPts: (json['protectionPts'] as num?)?.toInt() ?? 36666,
-        story: json['story'] as String? ??
-            'Story: Ice and Fire.\nWe are evenly matched.',
-        effect: json['effect'] as String? ??
-            'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
-      );
+  static const diamond = CoupleRing(
+    key: 'diamond',
+    name: 'Ice and Fire Ring',
+    price: 5000,
+    charmPts: 36666,
+    protectionPts: 36666,
+    story: 'Story: Ice and Fire.\nWe are evenly matched.',
+    effect:
+        'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
+  );
+
+  static const starlight = CoupleRing(
+    key: 'starlight',
+    name: 'Starlight Ring',
+    price: 5000,
+    charmPts: 1300,
+    protectionPts: 1300,
+    story:
+        'Story: Celestial Starlight.\nTwo stars bound under one midnight sky.',
+    effect:
+        'Increases Charm of the proposed by 1,300 and Protection Pts by 1,300.',
+  );
+
+  static const swan = CoupleRing(
+    key: 'swan',
+    name: 'Royal Swan Ring',
+    price: 10000,
+    charmPts: 1999,
+    protectionPts: 1999,
+    story: 'Story: Eternal Swans.\nGraceful wings, one devoted heart forever.',
+    effect:
+        'Increases Charm of the proposed by 1,999 and Protection Pts by 1,999.',
+  );
+
+  static const List<CoupleRing> catalog = [starlight, swan];
+
+  static CoupleRing byKey(String? key) => switch (key) {
+        'starlight' => starlight,
+        'swan' => swan,
+        _ => diamond,
+      };
+
+  factory CoupleRing.fromJson(Map<String, dynamic> json) {
+    final key = json['key'] as String? ?? 'diamond';
+    final fallback = byKey(key);
+    return CoupleRing(
+      key: key,
+      name: json['name'] as String? ?? fallback.name,
+      price: (json['price'] as num?)?.toInt() ?? fallback.price,
+      charmPts: (json['charmPts'] as num?)?.toInt() ?? fallback.charmPts,
+      protectionPts:
+          (json['protectionPts'] as num?)?.toInt() ?? fallback.protectionPts,
+      story: json['story'] as String? ?? fallback.story,
+      effect: json['effect'] as String? ?? fallback.effect,
+    );
+  }
 
   final String key;
   final String name;
@@ -103,20 +148,22 @@ class CoupleOwnedRing {
     this.equipped = false,
   });
 
-  factory CoupleOwnedRing.fromJson(Map<String, dynamic> json) =>
-      CoupleOwnedRing(
-        key: json['key'] as String? ?? 'diamond',
-        name: json['name'] as String? ?? 'Ice and Fire Ring',
-        price: (json['price'] as num?)?.toInt() ?? 5000,
-        count: (json['count'] as num?)?.toInt() ?? 1,
-        charmPts: (json['charmPts'] as num?)?.toInt() ?? 36666,
-        protectionPts: (json['protectionPts'] as num?)?.toInt() ?? 36666,
-        story: json['story'] as String? ??
-            'Story: Ice and Fire.\nWe are evenly matched.',
-        effect: json['effect'] as String? ??
-            'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
-        equipped: json['equipped'] == true,
-      );
+  factory CoupleOwnedRing.fromJson(Map<String, dynamic> json) {
+    final key = json['key'] as String? ?? 'diamond';
+    final fallback = CoupleRing.byKey(key);
+    return CoupleOwnedRing(
+      key: key,
+      name: json['name'] as String? ?? fallback.name,
+      price: (json['price'] as num?)?.toInt() ?? fallback.price,
+      count: (json['count'] as num?)?.toInt() ?? 1,
+      charmPts: (json['charmPts'] as num?)?.toInt() ?? fallback.charmPts,
+      protectionPts:
+          (json['protectionPts'] as num?)?.toInt() ?? fallback.protectionPts,
+      story: json['story'] as String? ?? fallback.story,
+      effect: json['effect'] as String? ?? fallback.effect,
+      equipped: json['equipped'] == true,
+    );
+  }
 
   final String key;
   final String name;
@@ -259,6 +306,24 @@ class Couple {
 
   int get blessingValue => blessing ?? 0;
 
+  Couple copyWith({String? ringKey}) => Couple(
+        id: id,
+        partner: partner,
+        since: since,
+        isMember: isMember,
+        ringKey: ringKey ?? this.ringKey,
+        backgroundUrl: backgroundUrl,
+        giftPermission: giftPermission,
+        lovePts: lovePts,
+        loveLevel: loveLevel,
+        blessing: blessing,
+        rings: rings,
+        totalRings: totalRings,
+        recentGifts: recentGifts,
+        giftsHidden: giftsHidden,
+        breakup: breakup,
+      );
+
   /// The first day counts as one.
   int daysAt(DateTime now) {
     final days = DateTime.utc(now.year, now.month, now.day)
@@ -275,12 +340,14 @@ class CoupleProposal {
     required this.person,
     required this.price,
     required this.expiresAt,
+    this.ringKey = 'diamond',
   });
 
   factory CoupleProposal.fromJson(Map<String, dynamic> json) => CoupleProposal(
         id: json['id'] as String,
         incoming: json['incoming'] == true,
         person: GiftPerson.from(json['person'])!,
+        ringKey: json['ringKey'] as String? ?? 'diamond',
         price: (json['price'] as num).toInt(),
         expiresAt: DateTime.parse(json['expiresAt'] as String).toLocal(),
       );
@@ -290,6 +357,7 @@ class CoupleProposal {
   /// Someone asked the signed-in account, which can answer.
   final bool incoming;
   final GiftPerson person;
+  final String ringKey;
   final int price;
   final DateTime expiresAt;
 }
@@ -299,6 +367,8 @@ class CoupleState {
   const CoupleState({
     required this.person,
     required this.ring,
+    this.rings = const [],
+    this.bagRings = const {},
     this.bagRingCount = 0,
     this.blessingGifts = CoupleBlessingGift.defaults,
     this.couple,
@@ -308,10 +378,18 @@ class CoupleState {
 
   factory CoupleState.fromJson(Map<String, dynamic> json) {
     final ring = CoupleRing.fromJson(json['ring'] as Map<String, dynamic>);
-    var bagCount = 0;
+    final rawCatalog = [
+      for (final r in json['rings'] as List? ?? const [])
+        if (r is Map<String, dynamic>) CoupleRing.fromJson(r),
+    ];
+    final bagCounts = <String, int>{};
     for (final b in json['bagRings'] as List? ?? const []) {
-      if (b is Map && b['key']?.toString() == ring.key) {
-        bagCount += (b['count'] as num?)?.toInt() ?? 0;
+      if (b is Map) {
+        final key = b['key']?.toString() ?? '';
+        final count = (b['count'] as num?)?.toInt() ?? 0;
+        if (key.isNotEmpty && count > 0) {
+          bagCounts[key] = (bagCounts[key] ?? 0) + count;
+        }
       }
     }
     final rawGifts = [
@@ -321,7 +399,9 @@ class CoupleState {
     return CoupleState(
       person: GiftPerson.from(json['person'])!,
       ring: ring,
-      bagRingCount: bagCount,
+      rings: rawCatalog,
+      bagRings: bagCounts,
+      bagRingCount: bagCounts[ring.key] ?? 0,
       blessingGifts: rawGifts.isNotEmpty ? rawGifts : CoupleBlessingGift.defaults,
       couple: json['couple'] is Map
           ? Couple.fromJson(json['couple'] as Map<String, dynamic>)
@@ -338,15 +418,37 @@ class CoupleState {
   final GiftPerson person;
   final CoupleRing ring;
 
+  /// Full catalog of available rings from the server (empty on older payloads).
+  final List<CoupleRing> rings;
+  List<CoupleRing> get availableRings => rings.isNotEmpty ? rings : [ring];
+
+  /// Unused ring counts in the signed-in user's Inventory bag keyed by ringKey.
+  final Map<String, int> bagRings;
+
   /// Number of unused rings of [ring.key] sitting in the signed-in user's Inventory bag.
   final int bagRingCount;
   bool get hasBagRing => bagRingCount > 0;
+  int bagCountFor(String ringKey) =>
+      bagRings[ringKey] ?? (ringKey == ring.key ? bagRingCount : 0);
+
   final List<CoupleBlessingGift> blessingGifts;
   final Couple? couple;
 
   /// The ones to answer come first.
   final List<CoupleProposal> proposals;
   final bool canPropose;
+
+  CoupleState copyWith({Couple? couple}) => CoupleState(
+        person: person,
+        ring: ring,
+        rings: rings,
+        bagRings: bagRings,
+        bagRingCount: bagRingCount,
+        blessingGifts: blessingGifts,
+        couple: couple ?? this.couple,
+        proposals: proposals,
+        canPropose: canPropose,
+      );
 
   /// Something waits for an answer of the signed-in account.
   bool get needsAnswer =>

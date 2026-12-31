@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
+import '../models/couple.dart';
 import '../models/user.dart';
 import '../services/auth_service.dart';
 import '../services/dynamic_bubble_skin_store.dart';
@@ -261,15 +262,30 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
     }
   }
 
-  _ShopItem get _blessingRingItem => const _ShopItem(
+  _ShopItem get _starlightRingItem => const _ShopItem(
         kind: 'ring',
-        key: 'diamond',
-        name: 'Ice and Fire Ring',
+        key: 'starlight',
+        name: 'Starlight Ring',
         tag: 'Wedding Ring',
         description:
-            'Story: Ice and Fire.\nWe are evenly matched.\n\nIncreases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
+            'Story: Celestial Starlight.\nTwo stars bound under one midnight sky.\n\nIncreases Charm of the proposed by 1,300 and Protection Pts by 1,300.',
         price: 5000,
       );
+
+  _ShopItem get _swanRingItem => const _ShopItem(
+        kind: 'ring',
+        key: 'swan',
+        name: 'Royal Swan Ring',
+        tag: 'Luxury Ring',
+        description:
+            'Story: Eternal Swans.\nGraceful wings, one devoted heart forever.\n\nIncreases Charm of the proposed by 1,999 and Protection Pts by 1,999.',
+        price: 10000,
+      );
+
+  List<_ShopItem> get _ringItems => [
+        _swanRingItem,
+        _starlightRingItem,
+      ];
 
   Future<String?> _handleItemAction(_ShopItem item) async {
     final client = widget.httpClient ?? http.Client();
@@ -282,10 +298,14 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
       };
 
       if (item.kind == 'ring') {
+        final fallback = CoupleRing.byKey(item.key);
         final res = await client.post(
           ApiConfig.uri('/api/couple/rings/buy'),
           headers: headers,
-          body: jsonEncode({'ringKey': item.key, 'price': item.price ?? 5000}),
+          body: jsonEncode({
+            'ringKey': item.key,
+            'price': item.price ?? fallback.price,
+          }),
         );
         final data = jsonDecode(res.body);
         if (res.statusCode != 200 || (data is Map && data['ok'] == false)) {
@@ -387,11 +407,17 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
 
   void _openPreview(_ShopItem item) {
     if (item.kind == 'ring') {
+      final info = CoupleRing.byKey(item.key);
       showRingDetailDialog(
         context,
+        ringKey: item.key,
         name: item.name,
+        story: info.story,
+        effect: info.effect,
+        charmPts: info.charmPts,
+        protectionPts: info.protectionPts,
         me: _me,
-        actionLabel: 'Buy for ${formatCount(item.price ?? 5000)} KC',
+        actionLabel: 'Buy for ${formatCount(item.price ?? info.price)} KC',
         onAction: () => _handleItemAction(item),
       );
       return;
@@ -663,8 +689,8 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
     if (_tab == 0) {
       // Recommend
       final featured = <_ShopItem>[
-        _blessingRingItem,
-        ..._frames.take(2),
+        ..._ringItems,
+        ..._frames.take(1),
       ];
       return [
         _ShopSectionCard(
@@ -718,7 +744,7 @@ class _KatsShopScreenState extends State<KatsShopScreen> {
           textColor: text,
           mutedColor: muted,
           isDark: isDark,
-          items: [_blessingRingItem],
+          items: _ringItems,
           me: _me,
           onTapItem: _openPreview,
         ),

@@ -267,4 +267,168 @@ void main() {
     expect(find.text('More'), findsNothing);
     expect(find.text('Change'), findsNothing);
   });
+
+  testWidgets('proposing lets user pick Starlight Ring and sends 5000',
+      (tester) async {
+    final multiRingState = {
+      ..._state(canPropose: true),
+      'rings': [
+        {'key': 'starlight', 'name': 'Starlight Ring', 'price': 5000},
+        {'key': 'swan', 'name': 'Royal Swan Ring', 'price': 10000},
+      ],
+    };
+    await open(
+      tester,
+      server([
+        multiRingState,
+        _state(proposals: [
+          {..._proposal(incoming: false), 'ringKey': 'starlight', 'price': 5000},
+        ]),
+      ]),
+    );
+    expect(find.text('Starlight Ring'), findsOneWidget);
+    await tester.tap(find.text('Starlight Ring'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Propose for 5,000'), findsOneWidget);
+    await tester.tap(find.text('Propose for 5,000'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(posts, hasLength(1));
+    expect(jsonDecode(posts.single.body), {
+      'username': 'luna',
+      'ringKey': 'starlight',
+      'price': 5000,
+    });
+  });
+
+  testWidgets('CoupleHomeScreen can equip owned Starlight Ring from Ring Box',
+      (tester) async {
+    final coupleWithBoth = {
+      ..._couple(),
+      'ringKey': 'diamond',
+      'rings': [
+        {
+          'key': 'diamond',
+          'name': 'Ice and Fire Ring',
+          'price': 5000,
+          'charmPts': 36666,
+          'protectionPts': 36666,
+          'count': 1,
+          'equipped': true,
+        },
+        {
+          'key': 'starlight',
+          'name': 'Starlight Ring',
+          'price': 5000,
+          'charmPts': 1300,
+          'protectionPts': 1300,
+          'count': 1,
+          'equipped': false,
+        },
+      ],
+      'totalRings': 2,
+    };
+    final coupleEquippedStarlight = {
+      ...coupleWithBoth,
+      'ringKey': 'starlight',
+      'rings': [
+        {
+          'key': 'diamond',
+          'name': 'Ice and Fire Ring',
+          'price': 5000,
+          'charmPts': 36666,
+          'protectionPts': 36666,
+          'count': 1,
+          'equipped': false,
+        },
+        {
+          'key': 'starlight',
+          'name': 'Starlight Ring',
+          'price': 5000,
+          'charmPts': 1300,
+          'protectionPts': 1300,
+          'count': 1,
+          'equipped': true,
+        },
+      ],
+    };
+    final seed = CoupleState.fromJson(_state(couple: coupleWithBoth));
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(360, 690),
+        child: MaterialApp(
+          home: CoupleHomeScreen(
+            username: 'luna',
+            seed: seed,
+            service: server([
+              _state(couple: coupleWithBoth),
+              _state(couple: coupleEquippedStarlight),
+            ]),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1300'), findsOneWidget);
+    await tester.tap(find.text('1300'));
+    await tester.pumpAndSettle();
+    expect(find.text('Starlight Ring'), findsOneWidget);
+    expect(find.text('Equip Ring'), findsOneWidget);
+    await tester.ensureVisible(find.text('Equip Ring'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Equip Ring'));
+    await tester.pumpAndSettle();
+    expect(posts, hasLength(1));
+    expect(posts.single.method, 'PATCH');
+    expect(posts.single.url.path, '/api/couple/settings');
+    expect(jsonDecode(posts.single.body), {'equippedRing': 'starlight'});
+  });
+
+  testWidgets('Royal Swan Ring can be chosen in shop ring propose sheet and renders animated banner',
+      (tester) async {
+    final shopRingState = {
+      ..._state(canPropose: true),
+      'rings': [
+        {'key': 'starlight', 'name': 'Starlight Ring', 'price': 5000},
+        {'key': 'swan', 'name': 'Royal Swan Ring', 'price': 10000},
+      ],
+    };
+    await open(
+      tester,
+      server([
+        shopRingState,
+        _state(proposals: [
+          {..._proposal(incoming: false), 'ringKey': 'swan', 'price': 10000},
+        ]),
+      ]),
+    );
+    expect(find.text('Royal Swan Ring'), findsOneWidget);
+    await tester.tap(find.text('Royal Swan Ring'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Propose for 10,000'), findsOneWidget);
+    await tester.tap(find.text('Propose for 10,000'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(posts, hasLength(1));
+    expect(jsonDecode(posts.single.body), {
+      'username': 'luna',
+      'ringKey': 'swan',
+      'price': 10000,
+    });
+
+    // Render live animated Royal Swan Luxury Banner
+    final swanCouple = CoupleState.fromJson(
+      _state(couple: {..._couple(), 'ringKey': 'swan'}),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: CoupleRingButton(state: swanCouple, size: 46, onTap: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Blessing'), findsOneWidget);
+  });
 }

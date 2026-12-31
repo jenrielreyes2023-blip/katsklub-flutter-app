@@ -2,46 +2,51 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/couple.dart';
+import '../../models/gift_wall.dart';
 import '../../models/user.dart';
 import '../tasks/task_page_parts.dart';
+import 'animated_ring_picture.dart';
 import 'couple_ring.dart';
 import 'ring_picture.dart';
 
-/// Centered Wedding Ring detail dialog modeled after the reference card:
-/// soft sky-blue top showcase with "Wedding Ring" pill, Ice and Fire Ring art,
-/// toggle buttons on the right (ring view / profile banner preview), and the
-/// Item Description (Story + Charm & Protection Pts effects) below.
+/// Centered Wedding Ring detail dialog: themed top showcase with "Wedding Ring"
+/// pill, ring art, toggle buttons on the right (ring view / profile banner
+/// preview), and the Item Description (Story + Charm & Protection Pts effects).
 Future<void> showRingDetailDialog(
   BuildContext context, {
+  String ringKey = 'diamond',
   required String name,
-  String story = 'Story: Ice and Fire.\nWe are evenly matched.',
-  String effect =
-      'Increases Charm of the proposed by 36,666 and Protection Pts by 36,666.',
-  int charmPts = 36666,
-  int protectionPts = 36666,
+  String? story,
+  String? effect,
+  int? charmPts,
+  int? protectionPts,
   CoupleState? coupleState,
   User? me,
   String? actionLabel,
   Future<String?> Function()? onAction,
-}) =>
-    showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      builder: (_) => _RingDetailDialog(
-        name: name,
-        story: story,
-        effect: effect,
-        charmPts: charmPts,
-        protectionPts: protectionPts,
-        coupleState: coupleState,
-        me: me,
-        actionLabel: actionLabel,
-        onAction: onAction,
-      ),
-    );
+}) {
+  final defaults = CoupleRing.byKey(ringKey);
+  return showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.62),
+    builder: (_) => _RingDetailDialog(
+      ringKey: ringKey,
+      name: name,
+      story: story ?? defaults.story,
+      effect: effect ?? defaults.effect,
+      charmPts: charmPts ?? defaults.charmPts,
+      protectionPts: protectionPts ?? defaults.protectionPts,
+      coupleState: coupleState,
+      me: me,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    ),
+  );
+}
 
 class _RingDetailDialog extends StatefulWidget {
   const _RingDetailDialog({
+    required this.ringKey,
     required this.name,
     required this.story,
     required this.effect,
@@ -53,6 +58,7 @@ class _RingDetailDialog extends StatefulWidget {
     required this.onAction,
   });
 
+  final String ringKey;
   final String name;
   final String story;
   final String effect;
@@ -91,18 +97,47 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
     }
   }
 
+  CoupleState? _bannerPreviewState() {
+    final existing = widget.coupleState;
+    if (existing?.couple != null) {
+      return existing!.copyWith(
+        couple: existing.couple!.copyWith(ringKey: widget.ringKey),
+      );
+    }
+    final me = widget.me;
+    if (me == null) return null;
+    final person = GiftPerson(
+      username: me.username ?? '',
+      fullName: me.displayName,
+      avatarUrl: me.avatarUrl ?? '',
+    );
+    return CoupleState(
+      person: person,
+      ring: CoupleRing.byKey(widget.ringKey),
+      couple: Couple(
+        partner: person,
+        since: DateTime.now(),
+        isMember: true,
+        ringKey: widget.ringKey,
+        blessing: 0,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final art = CoupleRingArt.of(widget.ringKey);
     final cardBg = isDark ? const Color(0xFF171B26) : Colors.white;
-    final topBg = isDark ? const Color(0xFF173A5C) : const Color(0xFFA9E4FF);
+    final topBg = isDark ? art.dialogTopDark : art.dialogTopLight;
     final titleColor =
         isDark ? const Color(0xFFF8FAFC) : const Color(0xFF1F2937);
     final subheadColor =
         isDark ? const Color(0xFFE5E7EB) : const Color(0xFF1F2937);
     final bodyColor =
         isDark ? const Color(0xFF9CA3AF) : const Color(0xFF7B8190);
-    final hasCouplePreview = widget.coupleState?.couple != null;
+    final previewState = _bannerPreviewState();
+    final hasCouplePreview = previewState != null;
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -121,10 +156,11 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
             ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             // Top ice-blue showcase header
             Container(
               height: 168,
@@ -140,17 +176,39 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.24),
+                        color: art.isAnimated
+                            ? const Color(0xCC3B250C)
+                            : Colors.black.withValues(alpha: 0.24),
                         borderRadius: BorderRadius.circular(12),
+                        border: art.isAnimated
+                            ? Border.all(
+                                color: const Color(0xFFFDE68A)
+                                    .withValues(alpha: 0.6),
+                                width: 0.8,
+                              )
+                            : null,
                       ),
-                      child: const Text(
-                        'Wedding Ring',
-                        style: TextStyle(
-                          fontFamily: 'SF Pro Rounded',
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (art.isAnimated) ...[
+                            const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 11.5,
+                              color: Color(0xFFFDE68A),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            art.badgeLabel,
+                            style: const TextStyle(
+                              fontFamily: 'SF Pro Rounded',
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -159,17 +217,16 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
                       duration: const Duration(milliseconds: 200),
                       child: _showBannerPreview && hasCouplePreview
                           ? CoupleRingButton(
-                              key: const ValueKey('banner'),
-                              state: widget.coupleState!,
+                              key: ValueKey('banner:${widget.ringKey}'),
+                              state: previewState,
                               size: 46,
                               onTap: () {},
                             )
-                          : Image(
-                              key: const ValueKey('ring'),
-                              image: diamondRingImage,
-                              height: 102,
-                              width: 102 * ringAspect,
-                              filterQuality: FilterQuality.medium,
+                          : CoupleRingPicture(
+                              key: ValueKey('ring:${widget.ringKey}'),
+                              ringKey: widget.ringKey,
+                              height: 106,
+                              width: 106 * art.ringAspect,
                             ),
                     ),
                   ),
@@ -182,6 +239,7 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
                         _MiniToggleCircle(
                           icon: Icons.diamond_outlined,
                           selected: !_showBannerPreview,
+                          selectedColor: art.dialogAccent,
                           onTap: () =>
                               setState(() => _showBannerPreview = false),
                         ),
@@ -189,6 +247,7 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
                         _MiniToggleCircle(
                           icon: Icons.shield_outlined,
                           selected: _showBannerPreview,
+                          selectedColor: art.dialogAccent,
                           onTap: hasCouplePreview
                               ? () => setState(() => _showBannerPreview = true)
                               : null,
@@ -280,6 +339,7 @@ class _RingDetailDialogState extends State<_RingDetailDialog> {
               ),
             ),
           ],
+          ),
         ),
       ),
     );
@@ -290,11 +350,13 @@ class _MiniToggleCircle extends StatelessWidget {
   const _MiniToggleCircle({
     required this.icon,
     required this.selected,
+    required this.selectedColor,
     required this.onTap,
   });
 
   final IconData icon;
   final bool selected;
+  final Color selectedColor;
   final VoidCallback? onTap;
 
   @override
@@ -319,7 +381,7 @@ class _MiniToggleCircle extends StatelessWidget {
             icon,
             size: 16,
             color: selected
-                ? const Color(0xFF38BDF8)
+                ? selectedColor
                 : Colors.white.withValues(alpha: 0.95),
           ),
         ),

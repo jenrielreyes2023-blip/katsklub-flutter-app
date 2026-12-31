@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../models/couple.dart';
 import '../gifts/gift_parts.dart';
+import 'animated_ring_picture.dart';
 import 'ring_picture.dart';
 
 /// Shows the glowing Blessing couple banner next to the profile avatar when the
@@ -67,6 +68,7 @@ class CoupleRingButton extends StatelessWidget {
       _ when waiting => (const Color(0xFF6B7280), Icons.schedule_rounded),
       _ => (const Color(0xFFE8562F), Icons.add_rounded),
     };
+    final art = CoupleRingArt.of(proposal?.ringKey);
     return Semantics(
       button: true,
       label: label,
@@ -78,18 +80,17 @@ class CoupleRingButton extends StatelessWidget {
         },
         child: Center(
           child: SizedBox(
-            width: size * ringAspect,
+            width: size * art.ringAspect,
             height: size,
             child: Stack(
               clipBehavior: Clip.none,
               children: [
                 Positioned.fill(
-                  child: Image(
-                    image: diamondRingImage,
-                    filterQuality: FilterQuality.medium,
-                    gaplessPlayback: true,
-                    excludeFromSemantics: true,
-                    opacity: const AlwaysStoppedAnimation(.90),
+                  child: CoupleRingPicture(
+                    ringKey: proposal?.ringKey,
+                    height: size,
+                    width: size * art.ringAspect,
+                    opacity: .90,
                   ),
                 ),
                 Positioned(
@@ -117,7 +118,7 @@ class CoupleRingButton extends StatelessWidget {
   }
 }
 
-class _BlessingCoupleBanner extends StatelessWidget {
+class _BlessingCoupleBanner extends StatefulWidget {
   const _BlessingCoupleBanner({
     required this.couple,
     required this.needsAnswer,
@@ -131,17 +132,61 @@ class _BlessingCoupleBanner extends StatelessWidget {
   final double height;
 
   @override
+  State<_BlessingCoupleBanner> createState() => _BlessingCoupleBannerState();
+}
+
+class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _wingCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncController();
+  }
+
+  @override
+  void didUpdateWidget(_BlessingCoupleBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.couple.ringKey != widget.couple.ringKey) {
+      _syncController();
+    }
+  }
+
+  void _syncController() {
+    final needsAnim = CoupleRingArt.of(widget.couple.ringKey).isAnimated;
+    if (needsAnim && _wingCtrl == null) {
+      _wingCtrl = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 3000),
+      )..repeat();
+    } else if (!needsAnim && _wingCtrl != null) {
+      _wingCtrl!.dispose();
+      _wingCtrl = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _wingCtrl?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final couple = widget.couple;
+    final height = widget.height;
+    final art = CoupleRingArt.of(couple.ringKey);
     final width = height * 3.35;
     final pillTop = height * 0.13;
     final pillHeight = height * 0.74;
     final ringHeight = height * 0.88;
-    final ringWidth = ringHeight * ringAspect;
+    final ringWidth = ringHeight * art.ringAspect;
     final frameHeight = height * 1.06;
-    final frameWidth = frameHeight * coupleFrameAspect;
-    final avatarRadius = frameWidth * coupleFrameHoleRadius;
-    final avatarLeft = frameWidth * (coupleFrameHoleX - coupleFrameHoleRadius);
-    final avatarTop = frameHeight * coupleFrameHoleY - avatarRadius;
+    final frameWidth = frameHeight * art.frameAspect;
+    final avatarRadius = frameWidth * art.frameHoleRadius;
+    final avatarLeft = frameWidth * (art.frameHoleX - art.frameHoleRadius);
+    final avatarTop = frameHeight * art.frameHoleY - avatarRadius;
 
     return SizedBox(
       width: width,
@@ -152,6 +197,7 @@ class _BlessingCoupleBanner extends StatelessWidget {
           Positioned.fill(
             child: CustomPaint(
               painter: _BlessingPillPainter(
+                art: art,
                 pillTop: pillTop,
                 pillHeight: pillHeight,
                 pillLeft: ringWidth * 0.24,
@@ -161,17 +207,16 @@ class _BlessingCoupleBanner extends StatelessWidget {
               ),
             ),
           ),
-          // Left: glowing ice-crystal flame ring
+          // Left: equipped couple ring artwork (animated for luxury rings)
           Positioned(
             left: 0,
             top: (height - ringHeight) / 2,
             width: ringWidth,
             height: ringHeight,
-            child: Image(
-              image: diamondRingImage,
-              filterQuality: FilterQuality.medium,
-              gaplessPlayback: true,
-              excludeFromSemantics: true,
+            child: CoupleRingPicture(
+              ringKey: couple.ringKey,
+              height: ringHeight,
+              width: ringWidth,
             ),
           ),
           // Center: Blessing + year
@@ -250,19 +295,21 @@ class _BlessingCoupleBanner extends StatelessWidget {
                 ),
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: Image(
-                      image: coupleAvatarFrameImage,
-                      fit: BoxFit.fill,
-                      filterQuality: FilterQuality.medium,
-                      gaplessPlayback: true,
-                      excludeFromSemantics: true,
-                    ),
+                    child: art.key == 'swan' && _wingCtrl != null
+                        ? _AnimatedSwanAvatarFrame(animation: _wingCtrl!)
+                        : Image(
+                            image: art.frameImage,
+                            fit: BoxFit.fill,
+                            filterQuality: FilterQuality.medium,
+                            gaplessPlayback: true,
+                            excludeFromSemantics: true,
+                          ),
                   ),
                 ),
               ],
             ),
           ),
-          if (needsAnswer)
+          if (widget.needsAnswer)
             Positioned(
               right: 0,
               top: 0,
@@ -272,7 +319,7 @@ class _BlessingCoupleBanner extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: const Color(0xFFE11D48),
                   shape: BoxShape.circle,
-                  border: Border.all(color: surface, width: 1.4),
+                  border: Border.all(color: widget.surface, width: 1.4),
                 ),
               ),
             ),
@@ -282,8 +329,156 @@ class _BlessingCoupleBanner extends StatelessWidget {
   }
 }
 
+class _AnimatedSwanAvatarFrame extends StatelessWidget {
+  const _AnimatedSwanAvatarFrame({required this.animation});
+
+  final Animation<double> animation;
+
+  static Widget _img(MemoryImage image) => Image(
+        image: image,
+        fit: BoxFit.fill,
+        filterQuality: FilterQuality.medium,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final base = _img(swanFrameBaseImage);
+    final rightWing = _img(swanFrameWingRightImage);
+    final leftWing = _img(swanFrameWingLeftImage);
+    final heart = _img(swanFrameHeartImage);
+
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (_, __) {
+        final t = animation.value;
+        // Graceful swan wing flutter: opens smoothly outward & lifts inward
+        final wave = math.sin(t * 2 * math.pi) * 0.76 +
+            math.sin(t * 4 * math.pi - 0.4) * 0.24;
+        // Bias slightly upward/inward (-1.8 deg to +6.4 deg) so wings move cleanly
+        final rightDeg = 2.3 + wave * 4.1;
+        final leftDeg = -(1.8 + wave * 3.5);
+        return Stack(
+          clipBehavior: Clip.none,
+          fit: StackFit.expand,
+          children: [
+            base,
+            Transform.rotate(
+              angle: rightDeg * math.pi / 180.0,
+              alignment: const Alignment(0.34, 0.56),
+              child: rightWing,
+            ),
+            Transform.rotate(
+              angle: leftDeg * math.pi / 180.0,
+              alignment: const Alignment(0.16, 0.70),
+              child: leftWing,
+            ),
+            heart,
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _FrameNeedleGlintPainter(phase: t),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Long razor-thin silver needle glints on the Swan Frame's diamond heart and
+/// pearl teardrop so the right side of the card also gleams cleanly at small sizes.
+class _FrameNeedleGlintPainter extends CustomPainter {
+  const _FrameNeedleGlintPainter({required this.phase});
+
+  final double phase;
+
+  static const _points = [
+    (0.635, 0.835, 1.00, 0.10, 0.05), // Diamond heart gem
+    (0.115, 0.835, 0.72, 0.62, -0.06), // Hanging pearl teardrop
+    (0.920, 0.430, 0.76, 0.36, 0.10), // Upper right wing edge
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final base = math.min(size.width, size.height);
+    if (base <= 0) return;
+
+    for (final (px, py, scale, offset, tilt) in _points) {
+      final p = ((phase * 2) + offset) % 1.0;
+      final wave = math.sin(p * math.pi).clamp(0.0, 1.0);
+      final intensity = math.pow(wave, 2.0).toDouble();
+      if (intensity < 0.05) continue;
+
+      final len = math.max(base * 0.22 * scale, 7.0 * scale) * (0.45 + 0.55 * intensity);
+      final halfW = (base * 0.011).clamp(0.48, 0.88);
+      final glowR = math.max(1.8, base * 0.055 * scale);
+
+      canvas.save();
+      canvas.translate(size.width * px, size.height * py);
+      canvas.rotate(tilt);
+
+      canvas.drawCircle(
+        Offset.zero,
+        glowR,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              Colors.white.withValues(alpha: 0.94 * intensity),
+              const Color(0xFFE2E8F0).withValues(alpha: 0.40 * intensity),
+              const Color(0xFFCBD5E1).withValues(alpha: 0.0),
+            ],
+            stops: const [0.0, 0.38, 1.0],
+          ).createShader(Rect.fromCircle(center: Offset.zero, radius: glowR)),
+      );
+
+      final paint = Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: intensity),
+            const Color(0xFFF1F5F9).withValues(alpha: 0.90 * intensity),
+            const Color(0xFFCBD5E1).withValues(alpha: 0.0),
+          ],
+          stops: const [0.0, 0.45, 1.0],
+        ).createShader(Rect.fromCircle(center: Offset.zero, radius: len));
+
+      canvas.drawPath(
+        Path()
+          ..moveTo(0, -len)
+          ..lineTo(halfW, 0)
+          ..lineTo(0, len)
+          ..lineTo(-halfW, 0)
+          ..close(),
+        paint,
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(-len * 0.85, 0)
+          ..lineTo(0, -halfW * 0.9)
+          ..lineTo(len * 0.85, 0)
+          ..lineTo(0, halfW * 0.9)
+          ..close(),
+        paint,
+      );
+      canvas.drawCircle(
+        Offset.zero,
+        math.max(0.9, halfW * 1.35),
+        Paint()..color = Colors.white.withValues(alpha: intensity),
+      );
+
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FrameNeedleGlintPainter oldDelegate) =>
+      oldDelegate.phase != phase;
+}
+
 class _BlessingPillPainter extends CustomPainter {
   const _BlessingPillPainter({
+    required this.art,
     required this.pillTop,
     required this.pillHeight,
     required this.pillLeft,
@@ -292,6 +487,7 @@ class _BlessingPillPainter extends CustomPainter {
     required this.trimEnd,
   });
 
+  final CoupleRingArt art;
   final double pillTop;
   final double pillHeight;
   final double pillLeft;
@@ -311,46 +507,34 @@ class _BlessingPillPainter extends CustomPainter {
       bottomRight: Radius.circular(radius),
     );
 
-    // 1. Deep royal-blue pill fill fading smoothly to transparent on the left
+    // 1. Deep pill fill fading smoothly to transparent on the left
     final fillPaint = Paint()
-      ..shader = const LinearGradient(
+      ..shader = LinearGradient(
         begin: Alignment.centerLeft,
         end: Alignment.centerRight,
-        colors: [
-          Color(0x000A1A52),
-          Color(0xE011276E),
-          Color(0xF51A368E),
-          Color(0xF5132B74),
-          Color(0xF00D205C),
-        ],
-        stops: [0.0, 0.22, 0.56, 0.82, 1.0],
+        colors: art.pillFillColors,
+        stops: const [0.0, 0.22, 0.56, 0.82, 1.0],
       ).createShader(rect);
     canvas.drawRRect(rrect, fillPaint);
 
-    // Soft center sapphire glow inside the pill
+    // Soft center glow inside the pill
     final innerGlow = Paint()
       ..shader = RadialGradient(
         center: const Alignment(0.05, 0.0),
         radius: 0.72,
         colors: [
-          const Color(0x553B75F6),
-          const Color(0x0012286E),
+          art.pillGlowColor,
+          art.pillGlowColor.withValues(alpha: 0),
         ],
       ).createShader(rect);
     canvas.drawRRect(rrect, innerGlow);
 
-    // 2. Glowing cyan border fading on the left and wrapping the right arc
-    final borderShader = const LinearGradient(
+    // 2. Glowing border fading on the left and wrapping the right arc
+    final borderShader = LinearGradient(
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
-      colors: [
-        Color(0x0022D3EE),
-        Color(0xCC22D3EE),
-        Color(0xFF38BDF8),
-        Color(0xFF7DD3FC),
-        Color(0xFF38BDF8),
-      ],
-      stops: [0.0, 0.22, 0.55, 0.84, 1.0],
+      colors: art.pillBorderColors,
+      stops: const [0.0, 0.22, 0.55, 0.84, 1.0],
     ).createShader(rect);
 
     final glowBorder = Paint()
@@ -366,7 +550,7 @@ class _BlessingPillPainter extends CustomPainter {
       ..shader = borderShader;
     canvas.drawRRect(rrect, crispBorder);
 
-    // 3. White 4-point diamond star trim & dots along top and bottom borders
+    // 3. Luminous 4-point star trim & dots along top and bottom borders
     _drawStarTrim(canvas, pillTop);
     _drawStarTrim(canvas, pillTop + pillHeight);
   }
@@ -378,10 +562,10 @@ class _BlessingPillPainter extends CustomPainter {
     final step = span / (count + 1);
     final s = (pillHeight / 30.0).clamp(0.72, 1.25);
     final haloPaint = Paint()
-      ..color = const Color(0xAA67E8F9)
+      ..color = art.starHaloColor
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, 1.4 * s);
-    final starPaint = Paint()..color = Colors.white;
-    final dotPaint = Paint()..color = const Color(0xDDE0F7FF);
+    final starPaint = Paint()..color = art.starFillColor;
+    final dotPaint = Paint()..color = art.starDotColor;
 
     canvas.drawCircle(Offset(trimStart + step * 0.25, y), 0.75 * s, dotPaint);
     canvas.drawCircle(Offset(trimEnd - step * 0.25, y), 0.75 * s, dotPaint);
@@ -410,6 +594,7 @@ class _BlessingPillPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BlessingPillPainter oldDelegate) =>
+      oldDelegate.art.key != art.key ||
       oldDelegate.pillTop != pillTop ||
       oldDelegate.pillHeight != pillHeight ||
       oldDelegate.pillLeft != pillLeft ||
