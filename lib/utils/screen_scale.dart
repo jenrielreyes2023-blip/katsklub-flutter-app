@@ -22,3 +22,12 @@ Size designSizeFor(Size screen) {
     ),
   );
 }
+
+/// Width scale for fixed-dp chrome (header and bottom nav icons) tuned at
+/// [kLargestScaledScreen.width]. Scales proportionally with screen width so
+/// chrome keeps the same proportions on narrow and wide phones. The clamp
+/// only prevents extreme sizes on very small screens and tablets.
+double chromeScaleFor(Size screen) {
+  if (screen.width <= 0) return 1.0;
+  return (screen.width / kLargestScaledScreen.width).clamp(0.75, 1.15);
+}

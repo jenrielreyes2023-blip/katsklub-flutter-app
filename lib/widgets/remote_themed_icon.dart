@@ -165,10 +165,11 @@ class _RemoteThemedSvgIconState extends State<RemoteThemedSvgIcon> {
   Widget build(BuildContext context) {
     final url = widget.remoteUrl?.trim();
     if (url != null && url.isNotEmpty && RemoteThemedSvgIcon._isRasterUrl(url)) {
+      final rasterSize = widget.size * (32.0 / 26.0);
       final img = CachedNetworkImage(
         imageUrl: url,
-        width: widget.size + 6,
-        height: widget.size + 6,
+        width: rasterSize,
+        height: rasterSize,
         memCacheWidth: 128,
         memCacheHeight: 128,
         maxWidthDiskCache: 128,
@@ -186,7 +187,7 @@ class _RemoteThemedSvgIconState extends State<RemoteThemedSvgIcon> {
         return ThemedActiveTab(
           backdropUrl: backdropUrl,
           isSelected: widget.isSelected,
-          size: widget.size + 6,
+          size: rasterSize,
           child: img,
         );
       }
@@ -263,23 +264,25 @@ class ThemedActiveTab extends StatelessWidget {
       );
     }
 
+    final scale = size / 32.0;
+
     // The gap keeps the decoration off the tab label
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: EdgeInsets.only(bottom: 4.0 * scale),
       child: SizedBox.square(
         dimension: size,
         child: Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.center,
           children: [
-            decoration(backdropUrl, size + (hasFrame ? 18 : 14)),
+            decoration(backdropUrl, size + (hasFrame ? 18.0 : 14.0) * scale),
             AnimatedScale(
               scale: isSelected ? (hasFrame ? 0.88 : 1.0) : (hasFrame ? 1.0 : 0.94),
               duration: duration,
               curve: Curves.easeOutBack,
               child: child,
             ),
-            if (hasFrame) decoration(frame, size + 12),
+            if (hasFrame) decoration(frame, size + 12.0 * scale),
           ],
         ),
       ),

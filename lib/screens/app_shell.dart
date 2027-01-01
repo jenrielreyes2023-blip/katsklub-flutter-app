@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../config/api_config.dart';
 import '../models/user.dart';
 import '../providers/theme_provider.dart';
+import '../utils/screen_scale.dart';
 import '../widgets/couple/couple_sheet.dart';
 import '../widgets/remote_themed_icon.dart';
 import '../services/feed_service.dart';
@@ -635,6 +636,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final navScale = chromeScaleFor(MediaQuery.sizeOf(context));
 
     final hasHomeHeaderImage =
         _selectedIndex == 0 && remoteTheme.headerBgImageUrl != null;
@@ -772,8 +774,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                                       : const Color(0xFF6B7280),
                               showSelectedLabels: true,
                               showUnselectedLabels: true,
-                              selectedFontSize: 10.5,
-                              unselectedFontSize: 10.5,
+                              selectedFontSize: 10.5 * navScale,
+                              unselectedFontSize: 10.5 * navScale,
                               selectedLabelStyle: const TextStyle(
                                 fontWeight: FontWeight.w700,
                                 height: 1.2,
@@ -833,13 +835,14 @@ class _HomeNavIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final scale = chromeScaleFor(MediaQuery.sizeOf(context));
 
     return RepaintBoundary(
       child: RemoteThemedSvgIcon(
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_home'),
         activeBackdropUrl: remoteTheme.iconUrl('nav_active_bg'),
-        size: 26,
+        size: 26 * scale,
         isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
@@ -859,13 +862,14 @@ class _FeedNavIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final scale = chromeScaleFor(MediaQuery.sizeOf(context));
 
     return RepaintBoundary(
       child: RemoteThemedSvgIcon(
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_discover'),
         activeBackdropUrl: remoteTheme.iconUrl('nav_active_bg'),
-        size: 26,
+        size: 26 * scale,
         isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
@@ -885,37 +889,45 @@ class _MessagesNavIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final scale = chromeScaleFor(MediaQuery.sizeOf(context));
 
     final icon = RemoteThemedSvgIcon(
       fallbackSvg: _svg,
       remoteUrl: remoteTheme.iconUrl('nav_messages'),
       activeBackdropUrl: remoteTheme.iconUrl('nav_active_bg'),
-      size: 26,
+      size: 26 * scale,
       isSelected: isSelected,
       color: iconTheme.color ?? const Color(0xFF6B7280),
     );
 
     return RepaintBoundary(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+        constraints: BoxConstraints(
+          minWidth: 32 * scale,
+          minHeight: 32 * scale,
+        ),
         child: Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.center,
           children: [
             icon,
             Positioned(
-              top: -3,
-              right: -5,
+              top: -3 * scale,
+              right: -5 * scale,
               child: ValueListenableBuilder<int>(
                 valueListenable: FeedService.unreadMessagesNotifier,
                 builder: (context, count, _) {
                   if (count <= 0) return const SizedBox.shrink();
                   final label = count > 99 ? '99+' : count.toString();
                   return Container(
-                    constraints:
-                        const BoxConstraints(minWidth: 16, minHeight: 16),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    constraints: BoxConstraints(
+                      minWidth: 16 * scale,
+                      minHeight: 16 * scale,
+                    ),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 4 * scale,
+                      vertical: 1 * scale,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFEF4444),
                       borderRadius: BorderRadius.circular(999),
@@ -927,9 +939,9 @@ class _MessagesNavIcon extends StatelessWidget {
                     alignment: Alignment.center,
                     child: Text(
                       label,
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: Colors.white,
-                        fontSize: 9.5,
+                        fontSize: 9.5 * scale,
                         fontWeight: FontWeight.w800,
                         height: 1.0,
                       ),
@@ -957,13 +969,14 @@ class _PostNavIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final scale = chromeScaleFor(MediaQuery.sizeOf(context));
 
     return RepaintBoundary(
       child: RemoteThemedSvgIcon(
         fallbackSvg: _svg,
         remoteUrl: remoteTheme.iconUrl('nav_post'),
         activeBackdropUrl: remoteTheme.iconUrl('nav_active_bg'),
-        size: 26,
+        size: 26 * scale,
         isSelected: isSelected,
         color: iconTheme.color ?? const Color(0xFF6B7280),
       ),
@@ -984,6 +997,8 @@ class _ProfileNavIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final scale = chromeScaleFor(MediaQuery.sizeOf(context));
+    final avatarSize = 32 * scale;
     final avatarUrl = user.avatarUrl?.trim() ?? '';
     final borderColor = isSelected
         ? remoteTheme.navSelectedColor
@@ -991,9 +1006,9 @@ class _ProfileNavIcon extends StatelessWidget {
 
     final avatar = RepaintBoundary(
       child: Container(
-        width: 32,
-        height: 32,
-        padding: const EdgeInsets.all(2),
+        width: avatarSize,
+        height: avatarSize,
+        padding: EdgeInsets.all(2 * scale),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(color: borderColor, width: isSelected ? 2 : 1),
@@ -1009,7 +1024,7 @@ class _ProfileNavIcon extends StatelessWidget {
                       user.initials,
                       style: TextStyle(
                         color: isDark ? Colors.white : const Color(0xFF111827),
-                        fontSize: 11,
+                        fontSize: 11 * scale,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1040,7 +1055,7 @@ class _ProfileNavIcon extends StatelessWidget {
                         style: TextStyle(
                           color:
                               isDark ? Colors.white : const Color(0xFF111827),
-                          fontSize: 11,
+                          fontSize: 11 * scale,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -1057,6 +1072,7 @@ class _ProfileNavIcon extends StatelessWidget {
         backdropUrl: backdropUrl,
         frameUrl: remoteTheme.iconUrl('nav_me_frame'),
         isSelected: isSelected,
+        size: avatarSize,
         child: avatar,
       ),
     );

@@ -5,6 +5,7 @@ import '../providers/theme_provider.dart';
 import '../screens/top_users_screen.dart';
 import '../screens/voice_room/voice_rooms_lobby_screen.dart';
 import '../services/feed_service.dart';
+import '../utils/screen_scale.dart';
 import 'remote_themed_icon.dart';
 
 const String _icon3dPartyMic = 'assets/icons/3d/party_mic.webp';
@@ -32,6 +33,14 @@ class KatsTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final themeProvider = Provider.of<ThemeProvider>(context);
     final remoteTheme = themeProvider.remoteTheme;
+    final scale = chromeScaleFor(MediaQuery.sizeOf(context));
+    final headerIconSize = remoteTheme.headerIconSize * scale;
+    final btnExtent = 38.0 * scale;
+    final btnConstraints = BoxConstraints(
+      minWidth: btnExtent,
+      minHeight: btnExtent,
+    );
+    final btnGap = 4.0 * scale;
 
     return Stack(
       fit: StackFit.expand,
@@ -42,7 +51,7 @@ class KatsTopBar extends StatelessWidget {
             accentColor: remoteTheme.accentColor,
           ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: EdgeInsets.symmetric(horizontal: 12 * scale),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -72,7 +81,7 @@ class KatsTopBar extends StatelessWidget {
                             ? Icons.keyboard_arrow_up_rounded
                             : Icons.keyboard_arrow_down_rounded,
                         color: remoteTheme.accentColor,
-                        size: 19,
+                        size: 19 * scale,
                       ),
                     ],
                   ),
@@ -97,17 +106,17 @@ class KatsTopBar extends StatelessWidget {
                               ),
                             );
                           },
-                          splashRadius: 20,
+                          splashRadius: 20 * scale,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                          constraints: btnConstraints,
                           icon: RemoteThemedIcon(
                             fallbackAsset: _icon3dPartyMic,
                             remoteUrl: remoteTheme.iconUrl('party'),
-                            size: remoteTheme.headerIconSize,
+                            size: headerIconSize,
                           ),
                           tooltip: 'Voice Rooms',
                         ),
-                        const SizedBox(width: 4),
+                        SizedBox(width: btnGap),
                         IconButton(
                           onPressed: () {
                             Navigator.of(context).push(
@@ -116,32 +125,32 @@ class KatsTopBar extends StatelessWidget {
                               ),
                             );
                           },
-                          splashRadius: 20,
+                          splashRadius: 20 * scale,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                          constraints: btnConstraints,
                           icon: RemoteThemedIcon(
                             fallbackAsset: _icon3dTrophy,
                             remoteUrl: remoteTheme.iconUrl('trophy'),
-                            size: remoteTheme.headerIconSize,
+                            size: headerIconSize,
                           ),
                           tooltip: 'Top Outstanding Users',
                         ),
-                        const SizedBox(width: 4),
+                        SizedBox(width: btnGap),
                         IconButton(
                           onPressed: () {
                             Navigator.of(context).pushNamed('/youtube');
                           },
-                          splashRadius: 20,
+                          splashRadius: 20 * scale,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                          constraints: btnConstraints,
                           icon: RemoteThemedIcon(
                             fallbackAsset: _icon3dYoutube,
                             remoteUrl: remoteTheme.iconUrl('youtube'),
-                            size: remoteTheme.headerIconSize,
+                            size: headerIconSize,
                           ),
                           tooltip: 'YouTube',
                         ),
-                        const SizedBox(width: 4),
+                        SizedBox(width: btnGap),
                         RepaintBoundary(
                           child: ValueListenableBuilder<int>(
                             valueListenable: FeedService.unreadNotificationsNotifier,
@@ -149,7 +158,7 @@ class KatsTopBar extends StatelessWidget {
                               return NotificationBellButton(
                                 unreadNotifications: count,
                                 remoteBellUrl: remoteTheme.iconUrl('bell'),
-                                iconSize: remoteTheme.headerIconSize,
+                                iconSize: headerIconSize,
                                 onPressed: onNotificationsTap,
                               );
                             },
@@ -188,13 +197,15 @@ class NotificationBellButton extends StatelessWidget {
         unreadNotifications > 9 ? '9+' : unreadNotifications.toString();
     final surfaceColor = Theme.of(context).colorScheme.surface;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scale = chromeScaleFor(MediaQuery.sizeOf(context));
+    final btnExtent = 38.0 * scale;
 
     return InkWell(
       customBorder: const CircleBorder(),
       onTap: onPressed,
       child: SizedBox(
-        width: 38,
-        height: 38,
+        width: btnExtent,
+        height: btnExtent,
         child: Stack(
           clipBehavior: Clip.none,
           children: [
@@ -230,9 +241,9 @@ class NotificationBellButton extends StatelessWidget {
                           ],
                         ),
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: 15,
-                            minHeight: 15,
+                          constraints: BoxConstraints(
+                            minWidth: 15 * scale,
+                            minHeight: 15 * scale,
                           ),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(

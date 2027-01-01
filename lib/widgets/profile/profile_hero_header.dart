@@ -14,6 +14,7 @@ import '../../screens/shop_screen.dart';
 import '../../services/daily_rewards_service.dart';
 import '../../services/feed_service.dart';
 import '../../theme/app_text_styles.dart';
+import '../../utils/screen_scale.dart';
 import '../../widgets/daily_rewards_overlay.dart';
 import '../../widgets/kats_top_bar.dart';
 import '../../widgets/presence_avatar_dot.dart';
@@ -237,6 +238,13 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final remoteTheme = context.watch<ThemeProvider>().remoteTheme;
+    final chromeScale = chromeScaleFor(MediaQuery.sizeOf(context));
+    final headerIconSize = remoteTheme.headerIconSize * chromeScale;
+    final headerBtnSize = 36.0 * chromeScale;
+    final headerBtnConstraints = BoxConstraints(
+      minWidth: headerBtnSize,
+      minHeight: headerBtnSize,
+    );
     final scaffoldBg = Theme.of(context).scaffoldBackgroundColor;
     final surfaceColor = Theme.of(context).colorScheme.surface;
     final coverUrl = user.coverUrl?.trim() ?? '';
@@ -723,8 +731,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                         customBorder: const CircleBorder(),
                         onTap: onBack,
                         child: SizedBox(
-                          width: 36,
-                          height: 36,
+                          width: headerBtnSize,
+                          height: headerBtnSize,
                           child: Center(
                             child: ColorFiltered(
                               colorFilter: ColorFilter.mode(
@@ -783,15 +791,12 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                           IconButton(
                             onPressed: isUpdatingCover ? null : onChangeCover,
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
-                            ),
-                            splashRadius: 18,
+                            constraints: headerBtnConstraints,
+                            splashRadius: 18 * chromeScale,
                             tooltip: hasCover ? 'Edit Cover' : 'Add Cover',
                             icon: RemoteThemedIcon(
                               remoteUrl: remoteTheme.iconUrl('camera'),
-                              size: remoteTheme.headerIconSize,
+                              size: headerIconSize,
                               fallback: Icon(
                                 Icons.photo_camera_outlined,
                                 color: hasCover
@@ -802,7 +807,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                         ) ??
                                         remoteTheme.accentColor
                                     : remoteTheme.accentColor,
-                                size: 20,
+                                size: 20 * chromeScale,
                               ),
                             ),
                           ),
@@ -820,11 +825,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                   );
                                 },
                                 padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                splashRadius: 18,
+                                constraints: headerBtnConstraints,
+                                splashRadius: 18 * chromeScale,
                                 tooltip: canClaim
                                     ? 'Claim Daily Reward'
                                     : 'Daily Streak',
@@ -838,15 +840,15 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                       remoteUrl: remoteTheme.iconUrl(
                                         canClaim ? 'gift' : 'streak',
                                       ),
-                                      size: remoteTheme.headerIconSize,
+                                      size: headerIconSize,
                                     ),
                                     if (canClaim)
                                       Positioned(
                                         right: -2,
                                         top: -2,
                                         child: Container(
-                                          width: 8,
-                                          height: 8,
+                                          width: 8 * chromeScale,
+                                          height: 8 * chromeScale,
                                           decoration: BoxDecoration(
                                             color: const Color(0xFFE11D48),
                                             shape: BoxShape.circle,
@@ -871,16 +873,13 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                             );
                           },
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 36,
-                            minHeight: 36,
-                          ),
-                          splashRadius: 18,
+                          constraints: headerBtnConstraints,
+                          splashRadius: 18 * chromeScale,
                           tooltip: 'KatShop',
                           icon: RemoteThemedIcon(
                             fallbackAsset: 'assets/icons/3d/shop_store.webp',
                             remoteUrl: remoteTheme.iconUrl('shop'),
-                            size: remoteTheme.headerIconSize,
+                            size: headerIconSize,
                           ),
                         ),
                         ValueListenableBuilder<int>(
@@ -890,7 +889,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                             return NotificationBellButton(
                               unreadNotifications: count,
                               remoteBellUrl: remoteTheme.iconUrl('bell'),
-                              iconSize: remoteTheme.headerIconSize,
+                              iconSize: headerIconSize,
                               onPressed: onOpenNotifications,
                             );
                           },
@@ -898,11 +897,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                         if (isOwnProfile)
                           IconButton(
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
-                            ),
-                            splashRadius: 18,
+                            constraints: headerBtnConstraints,
+                            splashRadius: 18 * chromeScale,
                             icon: Icon(
                               Icons.more_horiz,
                               color: hasCover
@@ -913,7 +909,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                       ) ??
                                       remoteTheme.accentColor
                                   : remoteTheme.accentColor,
-                              size: 23,
+                              size: 23 * chromeScale,
                             ),
                             onPressed: onShowMenu,
                           )

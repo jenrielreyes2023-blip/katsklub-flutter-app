@@ -56,4 +56,23 @@ void main() {
     final small = await _sizesOn(tester, const Size(320, 640));
     expect(small[0], closeTo(88.89, 0.01));
   });
+
+  testWidgets('chromeScaleFor keeps fixed icons proportional across phone widths',
+      (tester) async {
+    expect(chromeScaleFor(const Size(393, 873)), 1.0);
+    expect(chromeScaleFor(const Size(412, 915)), closeTo(412 / 393, 0.0001));
+    expect(chromeScaleFor(const Size(450, 980)), closeTo(450 / 393, 0.0001));
+    expect(chromeScaleFor(const Size(360, 800)), closeTo(360 / 393, 0.0001));
+
+    final w360 = (await _sizesOn(tester, const Size(360, 800)))[0];
+    final w393 = (await _sizesOn(tester, const Size(393, 873)))[0];
+    final w450 = (await _sizesOn(tester, const Size(450, 980)))[0];
+
+    final ratio360 = (28 * chromeScaleFor(const Size(360, 800))) / w360;
+    final ratio393 = (28 * chromeScaleFor(const Size(393, 873))) / w393;
+    final ratio450 = (28 * chromeScaleFor(const Size(450, 980))) / w450;
+
+    expect(ratio360, closeTo(ratio393, 0.0001));
+    expect(ratio450, closeTo(ratio393, 0.0001));
+  });
 }
