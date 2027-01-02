@@ -343,14 +343,15 @@ class _MusicPhotoCarouselState extends State<MusicPhotoCarousel> {
                     );
                   },
                 ),
-                Positioned(
-                  top: 10,
-                  right: 12,
-                  child: _CarouselCountPill(
-                    current: widget.activeIndex + 1,
-                    total: images.length,
+                if (images.length > 1)
+                  Positioned(
+                    top: 10,
+                    right: 12,
+                    child: _CarouselCountPill(
+                      current: widget.activeIndex + 1,
+                      total: images.length,
+                    ),
                   ),
-                ),
                 if (images.length > 1)
                   Positioned(
                     left: 0,
