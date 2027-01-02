@@ -638,30 +638,31 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned(
-            top: 0,
-            left: 32.w,
-            right: 32.w,
-            height: 29.w,
-            child: IgnorePointer(
-              child: Center(
-                child: Container(
-                  height: 18.h,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.0),
-                        Colors.black.withValues(alpha: 0.16),
-                        Colors.black.withValues(alpha: 0.0),
-                      ],
+          if (couplePair == null)
+            Positioned(
+              top: 0,
+              left: 32.w,
+              right: 32.w,
+              height: 29.w,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    height: 18.h,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.0),
+                          Colors.black.withValues(alpha: 0.16),
+                          Colors.black.withValues(alpha: 0.0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
           Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -710,7 +711,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     double speakingEnergy = 0.0,
     bool isPaused = false,
   }) {
-    final showBackdrop = showHeartbeat || couplePair != null;
+    final showBackdrop = showHeartbeat && couplePair == null;
     return SizedBox(
       width: 135.w,
       child: Stack(
@@ -1154,7 +1155,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                   child: Stack(
                                     clipBehavior: Clip.none,
                                     children: [
-                                      if (room.normalPartnerSeat || hostCouplePair != null)
+                                      if (room.normalPartnerSeat && hostCouplePair == null)
                                         Positioned(
                                           top: 0,
                                           left: 48.w,

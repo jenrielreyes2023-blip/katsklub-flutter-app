@@ -354,7 +354,138 @@ void main() {
     });
   });
 
-  group('Widget clock sharing, Reduce Motion, and responsive layout widths', () {
+  group('Floating heart & curved ribbon tail geometry', () {
+    test('heart floats above center, left tail curves down, right tail curves up, and tails stay short of avatars', () {
+      const slotSpecs = [
+        // (name, size, compact, isHostPair, avatarLeftEdgeX, avatarRightEdgeX)
+        ('normal', Size(35, 42), false, false, -4.0, 39.0),
+        ('host', Size(26, 52), false, true, -11.0, 37.0),
+        ('video', Size(32, 29), true, false, -2.5, 34.5),
+      ];
+
+      for (final (name, size, compact, isHostPair, avatarLeftX, avatarRightX) in slotSpecs) {
+        double? prevSpan;
+        for (int level = 1; level <= 6; level++) {
+          final layout = computeCoupleHeartLayout(
+            size,
+            level: level,
+            compact: compact,
+            isHostPair: isHostPair,
+          );
+
+          // Floats slightly above vertical midpoint.
+          expect(
+            layout.center.dy,
+            lessThan(size.height / 2),
+            reason: '$name L$level should float above center',
+          );
+          // Left ribbon curves downward; right ribbon curves upward.
+          expect(
+            layout.leftTip.dy,
+            greaterThan(layout.center.dy),
+            reason: '$name L$level left tail must curve downward',
+          );
+          expect(
+            layout.rightTip.dy,
+            lessThan(layout.center.dy),
+            reason: '$name L$level right tail must curve upward',
+          );
+          // Ribbons must NOT reach either avatar edge (at least 4dp clearance).
+          expect(
+            layout.leftTip.dx,
+            greaterThan(avatarLeftX + 4.0),
+            reason: '$name L$level left tail must stay well short of left avatar',
+          );
+          expect(
+            layout.rightTip.dx,
+            lessThan(avatarRightX - 4.0),
+            reason: '$name L$level right tail must stay well short of right avatar',
+          );
+          // Ribbon tips stay clear of bottom seat labels.
+          expect(
+            layout.leftTip.dy,
+            lessThan(size.height),
+            reason: '$name L$level left tail must stay above seat labels',
+          );
+          if (prevSpan != null) {
+            expect(layout.tailHalfSpan, greaterThanOrEqualTo(prevSpan));
+          }
+          prevSpan = layout.tailHalfSpan;
+        }
+      }
+    });
+  });
+
+  group('Widget clock sharing, Reduce Motion, tap pass-through, and responsive layout widths', () {
+    testWidgets('all 6 levels render during entrance, steady, and speaking without blocking seat taps',
+        (tester) async {
+      final tracker = CoupleHeartEntranceTracker();
+      int leftTaps = 0;
+      int rightTaps = 0;
+
+      for (int level = 1; level <= 6; level++) {
+        final pair = CoupleHeartPair(
+          slotId: 'normal_0_1',
+          pairKey: '100_${200 + level}',
+          points: kCoupleHeartThresholds[level - 1].minPoints,
+          level: level,
+        );
+        tracker.syncActivePairs({'normal_0_1': pair});
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 135,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        key: const ValueKey('left_seat'),
+                        onTap: () => leftTaps++,
+                        child: _seatPlaceholder(seatWidth: 50, avatarSize: 42, labelHeight: 19),
+                      ),
+                      SizedBox(
+                        width: 35,
+                        height: 42,
+                        child: IgnorePointer(
+                          child: VoiceRoomCoupleHeartConnector(
+                            pair: pair,
+                            entranceTracker: tracker,
+                            speakingEnergy: level.isEven ? 0.85 : 0.0,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        key: const ValueKey('right_seat'),
+                        onTap: () => rightTaps++,
+                        child: _seatPlaceholder(seatWidth: 50, avatarSize: 42, labelHeight: 19),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(tester.takeException(), isNull);
+      }
+
+      await tester.tap(find.byKey(const ValueKey('left_seat')));
+      await tester.tap(find.byKey(const ValueKey('right_seat')));
+      expect(leftTaps, 1);
+      expect(rightTaps, 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(CoupleHeartClock.instance.refCount, 0);
+    });
+
     testWidgets('multiple connectors share one CoupleHeartClock and respect Reduce Motion',
         (tester) async {
       final tracker = CoupleHeartEntranceTracker();
