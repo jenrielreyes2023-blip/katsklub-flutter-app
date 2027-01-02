@@ -74,7 +74,7 @@ class CoupleHeartClock extends ChangeNotifier {
 }
 
 /// Computed anchor geometry for the floating heart and its two short curved
-/// ribbon tails inside a connector slot.
+/// ribbon arcs inside a connector slot.
 @visibleForTesting
 class CoupleHeartLayout {
   const CoupleHeartLayout({
@@ -101,37 +101,40 @@ CoupleHeartLayout computeCoupleHeartLayout(
 }) {
   final safeLevel = level.clamp(kMinCoupleHeartLevel, kMaxCoupleHeartLevel);
   final cx = size.width / 2;
-  // Float slightly above the midpoint between partner avatars so the heart
-  // stays clear of seat names and bottom-right mic icons.
-  final floatRatio = compact ? 0.39 : (isHostPair ? 0.36 : 0.37);
+  // Float in the upper area between the two partner avatars, clear of names
+  // and bottom-right mic icons.
+  final floatRatio = compact ? 0.27 : (isHostPair ? 0.21 : 0.23);
   final cy = size.height * floatRatio;
   final center = Offset(cx, cy);
 
   final baseRadius = compact
-      ? (5.5 + (safeLevel - 1) * 0.24)
+      ? (5.4 + (safeLevel - 1) * 0.20)
       : (isHostPair
-          ? (7.8 + (safeLevel - 1) * 0.32)
-          : (6.7 + (safeLevel - 1) * 0.28));
+          ? (7.8 + (safeLevel - 1) * 0.26)
+          : (6.7 + (safeLevel - 1) * 0.24));
 
-  // Short curved ribbon tail reach from heart center. Clamped well short of
-  // both partner avatars and avatar frames across every seat size.
+  // Graceful wide-arch ribbon reach from heart center, always stopping with
+  // clear open air before either avatar circle (circle-to-circle half-gap is
+  // 24w for host pair, 21.5w for normal pair, 18.5w for compact video pair).
   final spanMultiplier = switch (safeLevel) {
-    1 => 1.50,
-    2 => 1.66,
-    3 => 1.78,
-    4 => 1.90,
-    5 => 2.00,
-    _ => 2.10,
+    1 => 2.15,
+    2 => 2.30,
+    3 => 2.40,
+    4 => 2.48,
+    5 => 2.54,
+    _ => 2.60,
   };
   final maxHalfSpan = compact
-      ? size.width * 0.42
-      : (isHostPair ? (size.width * 0.5 + 3.5) : size.width * 0.45);
+      ? size.width * 0.44 // <= 14.08w inside 18.5w half-gap
+      : (isHostPair
+          ? (size.width * 0.5 + 6.8) // <= 19.8w inside 24w half-gap
+          : size.width * 0.48); // <= 16.8w inside 21.5w half-gap
   final tailHalfSpan = math.min(baseRadius * spanMultiplier, maxHalfSpan);
 
-  // Left tail curves downward (+dy); right tail curves upward (-dy).
-  final curveDrop = baseRadius * (0.48 + (safeLevel - 1) * 0.045);
-  final leftTip = Offset(cx - tailHalfSpan, cy + curveDrop);
-  final rightTip = Offset(cx + tailHalfSpan, cy - curveDrop);
+  // Left ribbon arches up then curves downward (+dy);
+  // Right ribbon scoops under then curves upward (-dy).
+  final leftTip = Offset(cx - tailHalfSpan, cy + baseRadius * 0.14);
+  final rightTip = Offset(cx + tailHalfSpan, cy - baseRadius * 0.12);
 
   return CoupleHeartLayout(
     center: center,
@@ -263,9 +266,11 @@ class _HeartPalette {
   final Color deep;
   final Color rim;
   final Color glow;
-  final Color ribbonLight;
-  final Color ribbonMid;
+  final Color ribbonCore;
+  final Color ribbonGlow;
   final Color accentGold;
+  final Color wingFill;
+  final Color wingShade;
   final Color auraOuter;
 
   const _HeartPalette({
@@ -274,9 +279,11 @@ class _HeartPalette {
     required this.deep,
     required this.rim,
     required this.glow,
-    required this.ribbonLight,
-    required this.ribbonMid,
+    required this.ribbonCore,
+    required this.ribbonGlow,
     required this.accentGold,
+    required this.wingFill,
+    required this.wingShade,
     required this.auraOuter,
   });
 
@@ -284,74 +291,86 @@ class _HeartPalette {
     switch (level.clamp(1, 6)) {
       case 1:
         return const _HeartPalette(
-          highlight: Color(0xFFFFD0E3),
-          mid: Color(0xFFFF82B6),
-          deep: Color(0xFFD93B7A),
-          rim: Color(0xFFFFB8D5),
-          glow: Color(0xFFFF88B8),
-          ribbonLight: Color(0xFFFFDAE9),
-          ribbonMid: Color(0xFFFF79B0),
+          highlight: Color(0xFFFFC4E1),
+          mid: Color(0xFFFF79B4),
+          deep: Color(0xFFE8428A),
+          rim: Color(0xFFFFB4D7),
+          glow: Color(0xFFFF6EB0),
+          ribbonCore: Color(0xFFFF9EC6),
+          ribbonGlow: Color(0xFFFF4D8E),
           accentGold: Color(0xFFFFE5B4),
-          auraOuter: Color(0xFFFF8CB9),
+          wingFill: Color(0xFFFFFFFF),
+          wingShade: Color(0xFFFFD8E9),
+          auraOuter: Color(0xFFFF79B6),
         );
       case 2:
         return const _HeartPalette(
-          highlight: Color(0xFFFFB8CF),
-          mid: Color(0xFFFF407B),
-          deep: Color(0xFFB81147),
-          rim: Color(0xFFFFA0BE),
-          glow: Color(0xFFFF4D82),
-          ribbonLight: Color(0xFFFFC5DA),
-          ribbonMid: Color(0xFFFF437E),
+          highlight: Color(0xFFFFB9DA),
+          mid: Color(0xFFFF5C9F),
+          deep: Color(0xFFD92372),
+          rim: Color(0xFFFFA6CE),
+          glow: Color(0xFFFF4C95),
+          ribbonCore: Color(0xFFFF8BB9),
+          ribbonGlow: Color(0xFFFF3A7E),
           accentGold: Color(0xFFFFE29A),
-          auraOuter: Color(0xFFFF5288),
+          wingFill: Color(0xFFFFFFFF),
+          wingShade: Color(0xFFFFD4E6),
+          auraOuter: Color(0xFFFF5296),
         );
       case 3:
         return const _HeartPalette(
-          highlight: Color(0xFFFFEAF8),
-          mid: Color(0xFFFF55A0),
-          deep: Color(0xFFC2186E),
-          rim: Color(0xFFFFCCF0),
-          glow: Color(0xFFFF66B5),
-          ribbonLight: Color(0xFFFFE8F9),
-          ribbonMid: Color(0xFFFF69BA),
+          highlight: Color(0xFFFFD2EB),
+          mid: Color(0xFFFF5CA6),
+          deep: Color(0xFFD01E76),
+          rim: Color(0xFFFFC2E5),
+          glow: Color(0xFFFF5CB0),
+          ribbonCore: Color(0xFFFFA5CF),
+          ribbonGlow: Color(0xFFFF4290),
           accentGold: Color(0xFFFFE8B8),
-          auraOuter: Color(0xFFE97BFF),
+          wingFill: Color(0xFFFFFFFF),
+          wingShade: Color(0xFFF6D9EE),
+          auraOuter: Color(0xFFEA7BFF),
         );
       case 4:
         return const _HeartPalette(
-          highlight: Color(0xFFFFEEFB),
-          mid: Color(0xFFFF4DA6),
-          deep: Color(0xFFB61676),
-          rim: Color(0xFFFFD8F6),
-          glow: Color(0xFFF375D6),
-          ribbonLight: Color(0xFFFDF2FF),
-          ribbonMid: Color(0xFFEC76DC),
+          highlight: Color(0xFFFFCBE6),
+          mid: Color(0xFFFF5EA4),
+          deep: Color(0xFFD92678),
+          rim: Color(0xFFFFBFE0),
+          glow: Color(0xFFFF5EA8),
+          ribbonCore: Color(0xFFFF9DC3),
+          ribbonGlow: Color(0xFFFF4284),
           accentGold: Color(0xFFFFE5A8),
-          auraOuter: Color(0xFFD69BFF),
+          wingFill: Color(0xFFFFFFFF),
+          wingShade: Color(0xFFF5D8EA),
+          auraOuter: Color(0xFFE58CFF),
         );
       case 5:
         return const _HeartPalette(
-          highlight: Color(0xFFFFF2DB),
-          mid: Color(0xFFFF458F),
-          deep: Color(0xFFA81056),
-          rim: Color(0xFFFFD57A),
-          glow: Color(0xFFFF7AA8),
-          ribbonLight: Color(0xFFFFF3DA),
-          ribbonMid: Color(0xFFFF86B0),
+          highlight: Color(0xFFFFDFC4),
+          mid: Color(0xFFFF549B),
+          deep: Color(0xFFC7186A),
+          rim: Color(0xFFFFD67A),
+          glow: Color(0xFFFF74A6),
+          ribbonCore: Color(0xFFFFD2A6),
+          ribbonGlow: Color(0xFFFF528E),
           accentGold: Color(0xFFFFCF6E),
+          wingFill: Color(0xFFFFFCF5),
+          wingShade: Color(0xFFFFE5BA),
           auraOuter: Color(0xFFFFC86B),
         );
       default:
         return const _HeartPalette(
-          highlight: Color(0xFFFFF7E0),
-          mid: Color(0xFFFF3A82),
-          deep: Color(0xFF9C0A4B),
+          highlight: Color(0xFFFFE9C8),
+          mid: Color(0xFFFF4B92),
+          deep: Color(0xFFB8115D),
           rim: Color(0xFFFFE082),
-          glow: Color(0xFFFFB86B),
-          ribbonLight: Color(0xFFFFF8E3),
-          ribbonMid: Color(0xFFFF79A6),
+          glow: Color(0xFFFFAE6B),
+          ribbonCore: Color(0xFFFFDFA6),
+          ribbonGlow: Color(0xFFFF5E94),
           accentGold: Color(0xFFFFD55E),
+          wingFill: Color(0xFFFFFDF7),
+          wingShade: Color(0xFFFFE5AD),
           auraOuter: Color(0xFFFFD369),
         );
     }
@@ -379,8 +398,6 @@ class _CoupleHeartPainter extends CustomPainter {
 
   double _heartbeatScale() {
     if (reduceMotion) return 1.0;
-    // 2.0s calm double-beat cycle ("lub-dub", then smooth rest).
-    // Speaking gently boosts the pulse without bringing back any straight line.
     final phase = (clockSeconds % 2.0) / 2.0;
     final amplitude = 0.055 + (level - 1) * 0.005 + speakingEnergy * 0.035;
     if (phase < 0.14) {
@@ -394,26 +411,27 @@ class _CoupleHeartPainter extends CustomPainter {
 
   double _floatBobOffset() {
     if (reduceMotion) return 0.0;
-    final amp = compact ? 0.75 : 1.15;
-    return math.sin(clockSeconds * 2.2) * amp;
+    final amp = compact ? 0.65 : 1.0;
+    return math.sin(clockSeconds * 2.1) * amp;
   }
 
+  /// Plump, soft rounded heart silhouette with cute wide upper lobes.
   Path _buildHeartPath(Offset center, double r) {
     final cx = center.dx;
     final cy = center.dy;
     final path = Path();
-    path.moveTo(cx, cy + r * 0.92);
+    path.moveTo(cx, cy + r * 0.90);
     path.cubicTo(
-      cx - r * 1.18,
+      cx - r * 1.24,
       cy + r * 0.24,
-      cx - r * 1.16,
-      cy - r * 0.78,
-      cx - r * 0.46,
+      cx - r * 1.20,
       cy - r * 0.84,
+      cx - r * 0.48,
+      cy - r * 0.86,
     );
     path.cubicTo(
       cx - r * 0.14,
-      cy - r * 0.86,
+      cy - r * 0.87,
       cx - r * 0.03,
       cy - r * 0.56,
       cx,
@@ -423,17 +441,17 @@ class _CoupleHeartPainter extends CustomPainter {
       cx + r * 0.03,
       cy - r * 0.56,
       cx + r * 0.14,
+      cy - r * 0.87,
+      cx + r * 0.48,
       cy - r * 0.86,
-      cx + r * 0.46,
-      cy - r * 0.84,
     );
     path.cubicTo(
-      cx + r * 1.16,
-      cy - r * 0.78,
-      cx + r * 1.18,
+      cx + r * 1.20,
+      cy - r * 0.84,
+      cx + r * 1.24,
       cy + r * 0.24,
       cx,
-      cy + r * 0.92,
+      cy + r * 0.90,
     );
     path.close();
     return path;
@@ -454,12 +472,10 @@ class _CoupleHeartPainter extends CustomPainter {
     final t = reduceMotion ? 1.0 : entranceProgress.clamp(0.0, 1.0);
     final isEntrance = !reduceMotion && t < 1.0;
 
-    // 1. One-shot 1.5s entrance light particles traveling from both avatars to
-    // the floating heart point, then forming the heart + curved ribbon tails.
     if (isEntrance) {
       final avatarReach = isHostPair ? 9.0 : (compact ? 2.5 : 4.0);
-      final leftOrigin = Offset(-avatarReach, size.height * 0.50);
-      final rightOrigin = Offset(size.width + avatarReach, size.height * 0.50);
+      final leftOrigin = Offset(-avatarReach, size.height * 0.46);
+      final rightOrigin = Offset(size.width + avatarReach, size.height * 0.46);
       _paintEntranceParticles(
         canvas,
         leftOrigin,
@@ -471,13 +487,12 @@ class _CoupleHeartPainter extends CustomPainter {
       );
     }
 
-    // Determine heart & ribbon scale/opacity during entrance vs steady state.
     double heartScale = _heartbeatScale();
     double heartAlpha = 1.0;
     double ribbonUnfurl = 1.0;
     if (isEntrance) {
       if (t < 0.54) {
-        return; // Particles have not met yet.
+        return;
       } else if (t < 0.78) {
         final p = (t - 0.54) / 0.24;
         heartScale = 0.15 + Curves.easeOutBack.transform(p) * 1.02;
@@ -494,15 +509,21 @@ class _CoupleHeartPainter extends CustomPainter {
     final r = layout.baseRadius * heartScale;
     final tailSpan = layout.tailHalfSpan * ribbonUnfurl;
 
-    // 2. Soft glow & level-specific aura behind the floating heart.
+    // 1. Soft atmospheric glow & aura behind the floating heart.
     _paintAuraAndGlow(canvas, center, r, palette, heartAlpha);
 
-    // 3. Short curved ribbon tails on both sides (left curving down, right curving up).
+    // 2. Two graceful detached glowing ribbon arcs flanking the heart:
+    // left arches up and curves down; right scoops under and curves up.
     if (ribbonUnfurl > 0.05) {
-      _paintCurvedRibbonTails(canvas, center, r, tailSpan, palette, heartAlpha);
+      _paintFloatingRibbonArcs(canvas, center, r, tailSpan, palette, heartAlpha);
     }
 
-    // 4. Evolving glossy 3D / crystal heart core.
+    // 3. Level 4+: cute white chibi angel wings tucked behind heart flanks.
+    if (level >= 4) {
+      _paintMiniAngelWings(canvas, center, r, palette, heartAlpha);
+    }
+
+    // 4. Glossy candy-pink / crystal evolving heart core.
     _paintHeartBody(canvas, center, r, palette, heartAlpha);
 
     // 5. Level 6: mini royal gold crown resting cleanly on top of the heart.
@@ -510,7 +531,7 @@ class _CoupleHeartPainter extends CustomPainter {
       _paintCrown(canvas, center, r, palette, heartAlpha);
     }
 
-    // 6. Level 2+: crisp 4-point sparkles around heart & ribbon tails (off in Reduce Motion).
+    // 6. Tapered diamond 4-point sparkles tucked into the ribbon arches.
     if (!reduceMotion && level >= 2) {
       _paintSparkles(canvas, center, r, tailSpan, palette, heartAlpha);
     }
@@ -531,24 +552,24 @@ class _CoupleHeartPainter extends CustomPainter {
           Curves.easeInOutCubic.transform(((t - 0.10) / 0.58).clamp(0.0, 1.0));
 
       Offset arcPoint(Offset origin, double progress, double arcSign) {
-        final arc = math.sin(progress * math.pi) * (compact ? 3.0 : 4.4) * arcSign;
+        final arc = math.sin(progress * math.pi) * (compact ? 2.8 : 4.2) * arcSign;
         return Offset(
           origin.dx + (center.dx - origin.dx) * progress,
           origin.dy + (center.dy - origin.dy) * progress + arc,
         );
       }
 
-      final leftPos = arcPoint(leftOrigin, p, 1.0);
-      final rightPos = arcPoint(rightOrigin, p, -1.0);
-      final leftTail = arcPoint(leftOrigin, tailP, 1.0);
-      final rightTail = arcPoint(rightOrigin, tailP, -1.0);
+      final leftPos = arcPoint(leftOrigin, p, -1.0);
+      final rightPos = arcPoint(rightOrigin, p, 1.0);
+      final leftTail = arcPoint(leftOrigin, tailP, -1.0);
+      final rightTail = arcPoint(rightOrigin, tailP, 1.0);
 
       final fade = t < 0.54 ? 1.0 : ((0.62 - t) / 0.08).clamp(0.0, 1.0);
       final trailPaint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
-        ..strokeWidth = compact ? 1.8 : 2.3
-        ..color = palette.ribbonLight.withValues(alpha: 0.72 * fade);
+        ..strokeWidth = compact ? 1.8 : 2.2
+        ..color = palette.ribbonCore.withValues(alpha: 0.74 * fade);
       canvas.drawLine(leftTail, leftPos, trailPaint);
       canvas.drawLine(rightTail, rightPos, trailPaint);
 
@@ -580,23 +601,23 @@ class _CoupleHeartPainter extends CustomPainter {
         ringRadius,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.35
+          ..strokeWidth = 1.3
           ..color = palette.highlight.withValues(alpha: ringAlpha),
       );
-      _drawFourPointStar(
+      _drawDiamondStar(
         canvas,
         center,
-        baseRadius * (1.20 * (1.0 - burstP * 0.6)),
+        baseRadius * (1.15 * (1.0 - burstP * 0.55)),
         Colors.white.withValues(alpha: ringAlpha * 0.9),
       );
     }
   }
 
-  /// Draws two short tapered curved ribbon tails emerging from the sides of the
-  /// heart: left ribbon curves downward, right ribbon curves upward. Evolves
-  /// from simple soft pink curves (L1) to wing-like sculpted ribbons (L4) and
-  /// royal gold-trimmed layered tails (L5–L6). Never stretches to the avatars.
-  void _paintCurvedRibbonTails(
+  /// Draws two wide, graceful detached glowing ribbon arcs flanking the
+  /// floating heart:
+  /// - Left arc sweeps out from upper-left, arches gently UP, then curves DOWN.
+  /// - Right arc sweeps out from lower-right, scoops gently DOWN, then curves UP.
+  void _paintFloatingRibbonArcs(
     Canvas canvas,
     Offset center,
     double r,
@@ -604,164 +625,236 @@ class _CoupleHeartPainter extends CustomPainter {
     _HeartPalette palette,
     double alpha,
   ) {
+    final sway = reduceMotion
+        ? 0.0
+        : math.sin(clockSeconds * (level >= 6 ? 3.0 : 2.2)) * (compact ? 0.35 : 0.55);
+    final speakBoost = speakingEnergy * 0.22;
+
+    // Left graceful arch: upper-left -> smooth arch over left wing -> downward tip.
+    final leftStartX = center.dx - r * 0.92;
+    final leftStart = Offset(leftStartX, center.dy - r * 0.34);
+    final leftTip = Offset(center.dx - tailSpan, center.dy + r * 0.14 + sway);
+    final leftMidX = leftStartX + (leftTip.dx - leftStartX) * 0.54;
+    final leftCtrl = Offset(leftMidX, center.dy - r * 0.98 - sway * 0.4);
+
+    // Right graceful scoop: lower-right -> smooth scoop under right side -> upward tip.
+    final rightStartX = center.dx + r * 0.62;
+    final rightStart = Offset(rightStartX, center.dy + r * 0.58);
+    final rightTip = Offset(center.dx + tailSpan, center.dy - r * 0.12 - sway);
+    final rightMidX = rightStartX + (rightTip.dx - rightStartX) * 0.56;
+    final rightCtrl = Offset(rightMidX, center.dy + r * 1.12 + sway * 0.4);
+
+    final halfWidth = (compact ? 0.72 : 0.95) + (level - 1) * 0.06;
+    _drawTaperedGlowingArc(
+      canvas,
+      start: leftStart,
+      ctrl: leftCtrl,
+      tip: leftTip,
+      halfWidth: halfWidth,
+      palette: palette,
+      alpha: alpha,
+      speakBoost: speakBoost,
+    );
+    _drawTaperedGlowingArc(
+      canvas,
+      start: rightStart,
+      ctrl: rightCtrl,
+      tip: rightTip,
+      halfWidth: halfWidth,
+      palette: palette,
+      alpha: alpha,
+      speakBoost: speakBoost,
+    );
+
+    // Level 5-6: delicate golden companion thread gliding beside the ribbons.
+    if (level >= 5) {
+      final wispAlpha = (level >= 6 ? 0.72 : 0.48) * alpha;
+      final wispPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = compact ? 0.55 : 0.72
+        ..color = palette.accentGold.withValues(alpha: wispAlpha);
+
+      final leftWisp = Path()
+        ..moveTo(leftStart.dx - r * 0.08, leftStart.dy - r * 0.14)
+        ..quadraticBezierTo(
+          leftCtrl.dx,
+          leftCtrl.dy - r * 0.16,
+          leftTip.dx + r * 0.16,
+          leftTip.dy - r * 0.12,
+        );
+      final rightWisp = Path()
+        ..moveTo(rightStart.dx + r * 0.08, rightStart.dy + r * 0.14)
+        ..quadraticBezierTo(
+          rightCtrl.dx,
+          rightCtrl.dy + r * 0.16,
+          rightTip.dx - r * 0.16,
+          rightTip.dy + r * 0.12,
+        );
+      canvas.drawPath(leftWisp, wispPaint);
+      canvas.drawPath(rightWisp, wispPaint);
+    }
+  }
+
+  void _drawTaperedGlowingArc(
+    Canvas canvas, {
+    required Offset start,
+    required Offset ctrl,
+    required Offset tip,
+    required double halfWidth,
+    required _HeartPalette palette,
+    required double alpha,
+    required double speakBoost,
+  }) {
+    final bounds = Rect.fromPoints(start, tip)
+        .expandToInclude(Rect.fromCircle(center: ctrl, radius: 3))
+        .inflate(5);
+
+    final spine = Path()
+      ..moveTo(start.dx, start.dy)
+      ..quadraticBezierTo(ctrl.dx, ctrl.dy, tip.dx, tip.dy);
+
+    // Wide soft pink-rose neon aura stroke (2 feathered passes, no blur shader).
+    final outerAlpha =
+        ((0.20 + (level - 1) * 0.035 + speakBoost).clamp(0.0, 0.48)) * alpha;
+    canvas.drawPath(
+      spine,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = halfWidth * 5.2 + speakingEnergy * 1.4
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            palette.ribbonGlow.withValues(alpha: 0.0),
+            palette.ribbonGlow.withValues(alpha: outerAlpha),
+            palette.ribbonGlow.withValues(alpha: outerAlpha),
+            palette.ribbonGlow.withValues(alpha: 0.0),
+          ],
+          stops: const [0.0, 0.28, 0.72, 1.0],
+        ).createShader(bounds),
+    );
+
+    canvas.drawPath(
+      spine,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = halfWidth * 2.7 + speakingEnergy * 0.7
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            palette.ribbonGlow.withValues(alpha: 0.0),
+            palette.ribbonGlow.withValues(alpha: (outerAlpha * 1.55).clamp(0.0, 0.78)),
+            palette.ribbonGlow.withValues(alpha: (outerAlpha * 1.55).clamp(0.0, 0.78)),
+            palette.ribbonGlow.withValues(alpha: 0.0),
+          ],
+          stops: const [0.04, 0.30, 0.70, 0.96],
+        ).createShader(bounds),
+    );
+
+    // Tapered silk ribbon core pinched smoothly to pointed tips at both ends.
+    final tangent = tip - start;
+    final len = tangent.distance;
+    final nx = len > 0.001 ? -tangent.dy / len : 0.0;
+    final ny = len > 0.001 ? tangent.dx / len : 1.0;
+
+    final ctrlOuter = Offset(ctrl.dx + nx * halfWidth, ctrl.dy + ny * halfWidth);
+    final ctrlInner = Offset(ctrl.dx - nx * halfWidth, ctrl.dy - ny * halfWidth);
+
+    final ribbonBody = Path()
+      ..moveTo(start.dx, start.dy)
+      ..quadraticBezierTo(ctrlOuter.dx, ctrlOuter.dy, tip.dx, tip.dy)
+      ..quadraticBezierTo(ctrlInner.dx, ctrlInner.dy, start.dx, start.dy)
+      ..close();
+
+    canvas.drawPath(
+      ribbonBody,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            palette.ribbonGlow.withValues(alpha: 0.08 * alpha),
+            palette.ribbonCore.withValues(alpha: 0.96 * alpha),
+            (level >= 5 ? palette.accentGold : palette.ribbonCore)
+                .withValues(alpha: 0.92 * alpha),
+            palette.ribbonGlow.withValues(alpha: 0.06 * alpha),
+          ],
+          stops: const [0.0, 0.32, 0.68, 1.0],
+        ).createShader(bounds),
+    );
+
+    // Crisp bright pale-pink/white sheen along the ribbon crest.
+    canvas.drawPath(
+      spine,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = compact ? 0.50 : 0.65
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.0),
+            Colors.white.withValues(alpha: (0.76 + speakBoost * 0.35).clamp(0.0, 0.95) * alpha),
+            Colors.white.withValues(alpha: 0.0),
+          ],
+          stops: const [0.10, 0.50, 0.90],
+        ).createShader(bounds),
+    );
+  }
+
+  /// Cute chibi white scalloped 3-feather angel wings tucked behind the left
+  /// and right flanks of the floating heart (Levels 4 to 6).
+  void _paintMiniAngelWings(
+    Canvas canvas,
+    Offset center,
+    double r,
+    _HeartPalette palette,
+    double alpha,
+  ) {
     final flutter = reduceMotion
         ? 0.0
-        : math.sin(clockSeconds * (level >= 6 ? 3.8 : 2.8)) *
-            (level >= 4 ? 0.075 : 0.035);
-    final speakGlowBoost = speakingEnergy * 0.22;
-    final curveDrop = r * (0.48 + (level - 1) * 0.045);
+        : math.sin(clockSeconds * (level >= 6 ? 4.2 : 3.2)) * (level >= 6 ? 0.10 : 0.06);
+    final wingScale = level >= 6 ? 1.04 : (level >= 5 ? 0.98 : 0.92);
 
-    // Draw both sides with opposite vertical curvature:
-    // side = -1 (left) -> curveDir = +1 (curves downward)
-    // side = +1 (right) -> curveDir = -1 (curves upward)
     for (final side in const [-1.0, 1.0]) {
-      final curveDir = -side;
-      final attachX = center.dx + side * r * 0.56;
-      final attachY = center.dy + curveDir * r * 0.06;
-      final tipX = center.dx + side * tailSpan;
-      final tipY = center.dy + curveDir * (curveDrop * (1.0 + flutter));
+      canvas.save();
+      canvas.translate(center.dx + side * r * 0.72, center.dy - r * 0.08);
+      canvas.rotate(side * (-0.16 + flutter));
+      canvas.scale(side * wingScale, wingScale);
 
-      final dx = tipX - attachX;
-      final baseHalfThickness = r * (level >= 4 ? 0.24 : 0.18);
-
-      // Control points for a graceful tapered ribbon curve.
-      final c1 = Offset(
-        attachX + dx * 0.42,
-        attachY - curveDir * r * (level >= 4 ? 0.18 : 0.10),
-      );
-      final c2 = Offset(
-        attachX + dx * 0.78,
-        tipY - curveDir * r * 0.10,
-      );
-
-      final upperEdge = Offset(attachX, attachY - baseHalfThickness);
-      final lowerEdge = Offset(attachX, attachY + baseHalfThickness);
-
-      final primaryRibbon = Path()
-        ..moveTo(upperEdge.dx, upperEdge.dy)
-        ..cubicTo(
-          c1.dx,
-          c1.dy - baseHalfThickness * 0.85,
-          c2.dx,
-          c2.dy - baseHalfThickness * 0.30,
-          tipX,
-          tipY,
-        )
-        ..cubicTo(
-          c2.dx,
-          c2.dy + baseHalfThickness * 0.32,
-          c1.dx,
-          c1.dy + baseHalfThickness * 0.70,
-          lowerEdge.dx,
-          lowerEdge.dy,
-        )
+      final wingPath = Path()
+        ..moveTo(-r * 0.10, -r * 0.14)
+        ..cubicTo(r * 0.24, -r * 0.42, r * 0.66, -r * 0.34, r * 0.72, -r * 0.14)
+        ..cubicTo(r * 0.74, -r * 0.02, r * 0.54, r * 0.02, r * 0.42, r * 0.02)
+        ..cubicTo(r * 0.60, r * 0.06, r * 0.60, r * 0.22, r * 0.42, r * 0.24)
+        ..cubicTo(r * 0.34, r * 0.24, r * 0.28, r * 0.22, r * 0.24, r * 0.20)
+        ..cubicTo(r * 0.36, r * 0.26, r * 0.32, r * 0.38, r * 0.16, r * 0.36)
+        ..cubicTo(r * 0.04, r * 0.34, -r * 0.06, r * 0.22, -r * 0.10, r * 0.10)
         ..close();
 
-      // Soft ribbon spine glow (stronger from L2+ and when speaking).
-      final spinePath = Path()
-        ..moveTo(attachX, attachY)
-        ..cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, tipX, tipY);
-
-      if (level >= 2 || speakingEnergy > 0.05) {
-        canvas.drawPath(
-          spinePath,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = (compact ? 2.8 : 3.6) + (level - 1) * 0.35 + speakingEnergy * 1.4
-            ..color = (level >= 5 ? palette.accentGold : palette.glow)
-                .withValues(alpha: ((0.18 + (level - 1) * 0.04 + speakGlowBoost).clamp(0.0, 0.52)) * alpha),
-        );
-      }
-
-      // Level 4+: wing-like secondary sculpted plume tucked inside the curve.
-      if (level >= 4) {
-        final plumeTipX = attachX + dx * (level >= 6 ? 0.84 : 0.74);
-        final plumeTipY = attachY + curveDir * (curveDrop * (level >= 6 ? 1.24 : 1.08));
-        final plumeThick = r * (level >= 6 ? 0.16 : 0.13);
-        final plume = Path()
-          ..moveTo(attachX, attachY + curveDir * r * 0.08)
-          ..cubicTo(
-            attachX + dx * 0.34,
-            attachY + curveDir * r * 0.28,
-            attachX + dx * 0.62,
-            plumeTipY - curveDir * plumeThick * 0.6,
-            plumeTipX,
-            plumeTipY,
-          )
-          ..cubicTo(
-            attachX + dx * 0.52,
-            plumeTipY + curveDir * plumeThick * 0.85,
-            attachX + dx * 0.26,
-            attachY + curveDir * r * 0.36,
-            attachX,
-            attachY + curveDir * r * 0.22,
-          )
-          ..close();
-
-        final plumePaint = Paint()
-          ..shader = LinearGradient(
-            begin: side < 0 ? Alignment.centerRight : Alignment.centerLeft,
-            end: side < 0 ? Alignment.centerLeft : Alignment.centerRight,
-            colors: [
-              palette.ribbonLight.withValues(alpha: 0.82 * alpha),
-              (level >= 5 ? palette.accentGold : palette.ribbonMid)
-                  .withValues(alpha: 0.45 * alpha),
-            ],
-          ).createShader(
-            Rect.fromPoints(Offset(attachX, attachY), Offset(plumeTipX, plumeTipY))
-                .inflate(4),
-          );
-        canvas.drawPath(plume, plumePaint);
-      }
-
-      // Primary curved ribbon fill.
-      final ribbonBounds =
-          Rect.fromPoints(Offset(attachX, attachY), Offset(tipX, tipY)).inflate(4);
-      final ribbonFill = Paint()
+      final wingPaint = Paint()
         ..shader = LinearGradient(
-          begin: side < 0 ? Alignment.centerRight : Alignment.centerLeft,
-          end: side < 0 ? Alignment.centerLeft : Alignment.centerRight,
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
           colors: [
-            palette.ribbonLight.withValues(alpha: 0.94 * alpha),
-            palette.ribbonMid.withValues(alpha: (level >= 2 ? 0.82 : 0.68) * alpha),
-            (level >= 5 ? palette.accentGold : palette.ribbonLight)
-                .withValues(alpha: (level >= 5 ? 0.78 : 0.28) * alpha),
+            palette.wingFill.withValues(alpha: 0.97 * alpha),
+            palette.wingShade.withValues(alpha: 0.92 * alpha),
           ],
-          stops: const [0.0, 0.55, 1.0],
-        ).createShader(ribbonBounds);
-      canvas.drawPath(primaryRibbon, ribbonFill);
+        ).createShader(Rect.fromLTWH(-r * 0.1, -r * 0.45, r * 0.88, r * 0.88));
+      canvas.drawPath(wingPath, wingPaint);
 
-      // Crisp luminous spine highlight / gold filigree trim for L5–L6.
-      canvas.drawPath(
-        spinePath,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeWidth = level >= 5 ? (compact ? 0.85 : 1.05) : (compact ? 0.55 : 0.70)
-          ..color = (level >= 5 ? palette.accentGold : Colors.white)
-              .withValues(alpha: ((level >= 5 ? 0.86 : 0.58) + speakGlowBoost * 0.5).clamp(0.0, 0.98) * alpha),
-      );
-
-      // Level 6: third fine golden filigree wisp accent near the outer wing tip.
-      if (level >= 6) {
-        final wispPath = Path()
-          ..moveTo(attachX + dx * 0.22, attachY - curveDir * r * 0.14)
-          ..quadraticBezierTo(
-            attachX + dx * 0.66,
-            attachY - curveDir * r * 0.30,
-            tipX - side * r * 0.08,
-            tipY - curveDir * r * 0.18,
-          );
-        canvas.drawPath(
-          wispPath,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = compact ? 0.70 : 0.90
-            ..color = palette.accentGold.withValues(alpha: 0.82 * alpha),
-        );
-      }
+      final outlinePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = level >= 5 ? 0.68 : 0.40
+        ..color = (level >= 5 ? palette.accentGold : Colors.white)
+            .withValues(alpha: (level >= 5 ? 0.75 : 0.48) * alpha);
+      canvas.drawPath(wingPath, outlinePaint);
+      canvas.restore();
     }
   }
 
@@ -773,50 +866,56 @@ class _CoupleHeartPainter extends CustomPainter {
     double alpha,
   ) {
     final speakPulse = speakingEnergy * (reduceMotion ? 0.18 : 0.28);
-    final glowRadius = r * (1.50 + (level - 1) * 0.14 + speakPulse);
+    final glowRadius = r * (1.70 + (level - 1) * 0.13 + speakPulse);
     final baseGlowAlpha =
-        (0.28 + (level - 1) * 0.055 + speakingEnergy * 0.16).clamp(0.0, 0.68) * alpha;
+        (0.30 + (level - 1) * 0.045 + speakingEnergy * 0.16).clamp(0.0, 0.64) * alpha;
 
     final glowPaint = Paint()
       ..shader = RadialGradient(
         colors: [
           palette.glow.withValues(alpha: baseGlowAlpha),
-          palette.auraOuter.withValues(alpha: baseGlowAlpha * 0.42),
+          palette.auraOuter.withValues(alpha: baseGlowAlpha * 0.36),
           palette.auraOuter.withValues(alpha: 0.0),
         ],
-        stops: const [0.0, 0.52, 1.0],
+        stops: const [0.0, 0.50, 1.0],
       ).createShader(Rect.fromCircle(center: center, radius: glowRadius));
     canvas.drawCircle(center, glowRadius, glowPaint);
 
-    // Level 4+: luminous aura ring.
+    // Level 4+: dreamy soft halo (much subtler than a hard wireframe ring).
     if (level >= 4) {
-      final ringPulse = reduceMotion ? 0.0 : math.sin(clockSeconds * 3.0) * 0.06;
-      final auraR = r * (1.26 + ringPulse + speakingEnergy * 0.08);
-      canvas.drawCircle(
-        center,
-        auraR,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = level >= 5 ? 1.15 : 0.85
-          ..color = (level >= 5 ? palette.accentGold : palette.auraOuter)
-              .withValues(alpha: (level >= 6 ? 0.54 : 0.36) * alpha),
-      );
+      final ringPulse = reduceMotion ? 0.0 : math.sin(clockSeconds * 2.8) * 0.05;
+      final auraR = r * (1.36 + ringPulse + speakingEnergy * 0.08);
+      final haloPaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = level >= 5 ? 0.90 : 0.65
+        ..shader = SweepGradient(
+          colors: [
+            (level >= 5 ? palette.accentGold : palette.auraOuter).withValues(alpha: 0.0),
+            (level >= 5 ? palette.accentGold : palette.auraOuter)
+                .withValues(alpha: (level >= 6 ? 0.44 : 0.28) * alpha),
+            (level >= 5 ? palette.accentGold : palette.auraOuter).withValues(alpha: 0.0),
+            (level >= 5 ? palette.accentGold : palette.auraOuter)
+                .withValues(alpha: (level >= 6 ? 0.44 : 0.28) * alpha),
+            (level >= 5 ? palette.accentGold : palette.auraOuter).withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: auraR));
+      canvas.drawCircle(center, auraR, haloPaint);
     }
 
-    // Level 6: subtle radiant golden light rays behind the royal heart.
+    // Level 6: delicate golden radiant rays behind the royal heart.
     if (level >= 6) {
-      final rot = reduceMotion ? 0.0 : clockSeconds * 0.45;
+      final rot = reduceMotion ? 0.0 : clockSeconds * 0.40;
       final rayPaint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
-        ..strokeWidth = compact ? 0.80 : 1.0;
+        ..strokeWidth = compact ? 0.65 : 0.80;
       const rayCount = 8;
       for (int i = 0; i < rayCount; i++) {
         final angle = rot + (i * math.pi * 2 / rayCount);
-        final inner = r * 1.02;
-        final outer = r * (i.isEven ? 1.56 : 1.34);
+        final inner = r * 1.06;
+        final outer = r * (i.isEven ? 1.50 : 1.30);
         rayPaint.color = palette.accentGold.withValues(
-          alpha: (i.isEven ? 0.44 : 0.25) * alpha,
+          alpha: (i.isEven ? 0.36 : 0.20) * alpha,
         );
         canvas.drawLine(
           Offset(center.dx + math.cos(angle) * inner, center.dy + math.sin(angle) * inner),
@@ -835,46 +934,46 @@ class _CoupleHeartPainter extends CustomPainter {
     double alpha,
   ) {
     final heartPath = _buildHeartPath(center, r);
-    final bounds = Rect.fromCircle(center: center, radius: r * 1.2);
+    final bounds = Rect.fromCircle(center: center, radius: r * 1.25);
 
-    // 3D spherical radial gradient fill.
+    // Rich candy-pink 3D spherical radial gradient fill.
     final bodyPaint = Paint()
       ..shader = RadialGradient(
-        center: const Alignment(-0.36, -0.44),
-        radius: 1.05,
+        center: const Alignment(-0.34, -0.44),
+        radius: 1.08,
         colors: [
           palette.highlight.withValues(alpha: alpha),
           palette.mid.withValues(alpha: alpha),
           palette.deep.withValues(alpha: alpha),
         ],
-        stops: const [0.0, 0.48, 1.0],
+        stops: const [0.0, 0.44, 1.0],
       ).createShader(bounds);
     canvas.drawPath(heartPath, bodyPaint);
 
-    // Level 3+: crystal facets + animated diagonal specular shine sweep clipped inside heart.
+    // Level 3+: subtle crystal facets + animated diagonal sheen sweep.
     if (level >= 3) {
       canvas.save();
       canvas.clipPath(heartPath);
 
       final facetLeft = Path()
         ..moveTo(center.dx, center.dy - r * 0.42)
-        ..lineTo(center.dx - r * 0.52, center.dy - r * 0.84)
-        ..lineTo(center.dx - r * 0.96, center.dy + r * 0.02)
+        ..lineTo(center.dx - r * 0.54, center.dy - r * 0.86)
+        ..lineTo(center.dx - r * 1.0, center.dy + r * 0.04)
         ..lineTo(center.dx, center.dy + r * 0.16)
         ..close();
       canvas.drawPath(
         facetLeft,
-        Paint()..color = Colors.white.withValues(alpha: 0.18 * alpha),
+        Paint()..color = Colors.white.withValues(alpha: 0.14 * alpha),
       );
 
       final facetBottom = Path()
         ..moveTo(center.dx, center.dy + r * 0.16)
-        ..lineTo(center.dx + r * 0.88, center.dy - r * 0.05)
-        ..lineTo(center.dx, center.dy + r * 0.92)
+        ..lineTo(center.dx + r * 0.90, center.dy - r * 0.04)
+        ..lineTo(center.dx, center.dy + r * 0.90)
         ..close();
       canvas.drawPath(
         facetBottom,
-        Paint()..color = palette.deep.withValues(alpha: 0.24 * alpha),
+        Paint()..color = palette.deep.withValues(alpha: 0.18 * alpha),
       );
 
       if (!reduceMotion) {
@@ -886,14 +985,14 @@ class _CoupleHeartPainter extends CustomPainter {
             end: Alignment.bottomRight,
             colors: [
               Colors.white.withValues(alpha: 0.0),
-              Colors.white.withValues(alpha: 0.46 * alpha),
+              Colors.white.withValues(alpha: 0.38 * alpha),
               Colors.white.withValues(alpha: 0.0),
             ],
             stops: const [0.0, 0.5, 1.0],
           ).createShader(
             Rect.fromCenter(
               center: Offset(sweepX, center.dy),
-              width: r * 0.72,
+              width: r * 0.68,
               height: r * 2.2,
             ),
           );
@@ -902,36 +1001,43 @@ class _CoupleHeartPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // Crisp glossy upper-left highlight pill across every level.
-    final glossCenter = Offset(center.dx - r * 0.38, center.dy - r * 0.36);
+    // Soft translucent candy-gloss highlight on upper-left lobe.
+    final glossCenter = Offset(center.dx - r * 0.38, center.dy - r * 0.34);
     canvas.save();
     canvas.translate(glossCenter.dx, glossCenter.dy);
-    canvas.rotate(-0.48);
+    canvas.rotate(-0.56);
     canvas.drawOval(
-      Rect.fromCenter(center: Offset.zero, width: r * 0.46, height: r * 0.22),
-      Paint()..color = Colors.white.withValues(alpha: 0.62 * alpha),
+      Rect.fromCenter(center: Offset.zero, width: r * 0.54, height: r * 0.22),
+      Paint()..color = Colors.white.withValues(alpha: 0.54 * alpha),
     );
     canvas.restore();
 
-    // Rim stroke (soft pink for L1-L4, royal gold bevel for L5-L6).
+    // Soft right-lobe specular glint.
+    canvas.drawCircle(
+      Offset(center.dx + r * 0.38, center.dy - r * 0.42),
+      r * 0.09,
+      Paint()..color = Colors.white.withValues(alpha: 0.34 * alpha),
+    );
+
+    // Subtle rim stroke (pastel pink for L1-L4, warm gold filigree bevel for L5-L6).
     final rimPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = level >= 5 ? (compact ? 1.05 : 1.3) : (compact ? 0.70 : 0.85)
+      ..strokeWidth = level >= 5 ? (compact ? 0.95 : 1.15) : (compact ? 0.55 : 0.70)
       ..color = (level >= 5 ? palette.accentGold : palette.rim)
-          .withValues(alpha: (level >= 5 ? 0.92 : 0.68) * alpha);
+          .withValues(alpha: (level >= 5 ? 0.88 : 0.55) * alpha);
     canvas.drawPath(heartPath, rimPaint);
 
-    // Level 5+: delicate gold center jewel accent.
+    // Level 5+: delicate gold jewel dot at heart cleft.
     if (level >= 5) {
-      final jewel = Offset(center.dx, center.dy - r * 0.12);
+      final jewel = Offset(center.dx, center.dy - r * 0.14);
       canvas.drawCircle(
         jewel,
-        r * 0.14,
+        r * 0.12,
         Paint()..color = palette.accentGold.withValues(alpha: 0.85 * alpha),
       );
       canvas.drawCircle(
         jewel,
-        r * 0.07,
+        r * 0.06,
         Paint()..color = Colors.white.withValues(alpha: 0.92 * alpha),
       );
     }
@@ -944,9 +1050,9 @@ class _CoupleHeartPainter extends CustomPainter {
     _HeartPalette palette,
     double alpha,
   ) {
-    final baseY = center.dy - r * 0.76;
-    final crownW = r * 0.84;
-    final crownH = r * 0.44;
+    final baseY = center.dy - r * 0.78;
+    final crownW = r * 0.80;
+    final crownH = r * 0.40;
 
     final crownPath = Path()
       ..moveTo(center.dx - crownW * 0.44, baseY)
@@ -981,13 +1087,13 @@ class _CoupleHeartPainter extends CustomPainter {
       crownPath,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.6
+        ..strokeWidth = 0.55
         ..color = Colors.white.withValues(alpha: 0.78 * alpha),
     );
 
     canvas.drawCircle(
       Offset(center.dx, baseY - crownH),
-      r * 0.08,
+      r * 0.075,
       Paint()..color = Colors.white.withValues(alpha: 0.95 * alpha),
     );
   }
@@ -1001,16 +1107,17 @@ class _CoupleHeartPainter extends CustomPainter {
     double alpha,
   ) {
     final tailRatio = tailSpan / math.max(r, 1.0);
-    // Sparkles placed around both curved ribbon tails (left-down, right-up) and heart.
+    // Hero diamond star tucked right inside the hollow under the left arch
+    // (like the reference) + balanced sparkles along both curved ribbons.
     final specs = [
-      (dx: -tailRatio * 0.85, dy: 0.42, phase: 0.0, scale: 0.27, gold: false),
-      (dx: tailRatio * 0.85, dy: -0.46, phase: 1.5, scale: 0.27, gold: false),
-      (dx: -tailRatio * 0.65, dy: -0.58, phase: 0.8, scale: 0.28, gold: false),
-      (dx: tailRatio * 0.68, dy: 0.52, phase: 2.2, scale: 0.25, gold: false),
-      (dx: 0.0, dy: -1.18, phase: 1.2, scale: 0.28, gold: true),
-      (dx: -tailRatio * 1.02, dy: 0.14, phase: 2.7, scale: 0.24, gold: true),
-      (dx: tailRatio * 1.02, dy: -0.18, phase: 0.4, scale: 0.29, gold: true),
-      (dx: 0.0, dy: 1.12, phase: 2.0, scale: 0.25, gold: true),
+      (dx: -tailRatio * 0.70, dy: 0.02, phase: 0.0, scale: 0.38, gold: false),
+      (dx: tailRatio * 0.72, dy: -0.34, phase: 1.5, scale: 0.30, gold: false),
+      (dx: -tailRatio * 0.48, dy: 0.84, phase: 0.8, scale: 0.24, gold: false),
+      (dx: tailRatio * 0.54, dy: 0.78, phase: 2.2, scale: 0.24, gold: false),
+      (dx: -tailRatio * 0.96, dy: -0.52, phase: 2.7, scale: 0.24, gold: true),
+      (dx: tailRatio * 0.96, dy: 0.24, phase: 0.4, scale: 0.28, gold: true),
+      (dx: 0.0, dy: -1.16, phase: 1.2, scale: 0.26, gold: true),
+      (dx: 0.0, dy: 1.16, phase: 2.0, scale: 0.24, gold: true),
     ];
 
     final count = switch (level) {
@@ -1023,27 +1130,41 @@ class _CoupleHeartPainter extends CustomPainter {
 
     for (int i = 0; i < count; i++) {
       final s = specs[i];
-      final twinkle = 0.25 +
-          0.75 * math.pow(0.5 + 0.5 * math.sin(clockSeconds * 3.6 + s.phase), 2);
+      final twinkle = 0.30 +
+          0.70 * math.pow(0.5 + 0.5 * math.sin(clockSeconds * 3.4 + s.phase), 2);
       final pos = Offset(center.dx + s.dx * r, center.dy + s.dy * r);
       final color = (s.gold && level >= 5 ? palette.accentGold : Colors.white)
-          .withValues(alpha: twinkle * 0.92 * alpha);
-      _drawFourPointStar(canvas, pos, r * s.scale * (0.7 + twinkle * 0.45), color);
+          .withValues(alpha: twinkle * 0.96 * alpha);
+      _drawDiamondStar(canvas, pos, r * s.scale * (0.72 + twinkle * 0.40), color);
     }
   }
 
-  void _drawFourPointStar(Canvas canvas, Offset c, double radius, Color color) {
-    if (radius <= 0.4) return;
-    final p = Paint()
-      ..color = color
-      ..strokeWidth = 0.92
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(c.dx - radius, c.dy), Offset(c.dx + radius, c.dy), p);
-    canvas.drawLine(Offset(c.dx, c.dy - radius), Offset(c.dx, c.dy + radius), p);
-    final diag = radius * 0.42;
-    p.strokeWidth = 0.62;
-    canvas.drawLine(Offset(c.dx - diag, c.dy - diag), Offset(c.dx + diag, c.dy + diag), p);
-    canvas.drawLine(Offset(c.dx + diag, c.dy - diag), Offset(c.dx - diag, c.dy + diag), p);
+  /// Crisp concave 4-point diamond star (✦) with razor-tapered tips and a soft
+  /// pinpoint glow, avoiding blocky thick '+' crosses.
+  void _drawDiamondStar(Canvas canvas, Offset c, double radius, Color color) {
+    if (radius <= 0.5) return;
+    final waist = radius * 0.20;
+    final star = Path()
+      ..moveTo(c.dx, c.dy - radius)
+      ..quadraticBezierTo(c.dx + waist * 0.4, c.dy - waist * 0.4, c.dx + radius, c.dy)
+      ..quadraticBezierTo(c.dx + waist * 0.4, c.dy + waist * 0.4, c.dx, c.dy + radius)
+      ..quadraticBezierTo(c.dx - waist * 0.4, c.dy + waist * 0.4, c.dx - radius, c.dy)
+      ..quadraticBezierTo(c.dx - waist * 0.4, c.dy - waist * 0.4, c.dx, c.dy - radius)
+      ..close();
+
+    // Soft pinpoint radial glow behind the star.
+    canvas.drawCircle(
+      c,
+      radius * 0.85,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            color.withValues(alpha: color.a * 0.55),
+            color.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: c, radius: radius * 0.85)),
+    );
+    canvas.drawPath(star, Paint()..color = color);
   }
 
   @override
