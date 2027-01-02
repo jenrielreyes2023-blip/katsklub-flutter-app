@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import '../services/pixel_buddy_settings.dart';
 import 'gold_shimmer_text.dart';
-import 'pixel_name_buddy.dart';
 import 'rainbow_shimmer_text.dart';
 
 class SpecialNameText extends StatelessWidget {
@@ -38,84 +36,30 @@ class SpecialNameText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cleanUsername = username.trim().toLowerCase();
-    final Widget nameText;
     if (cleanUsername == 'human_equality') {
-      nameText = RainbowShimmerText(
+      return RainbowShimmerText(
         text: displayName,
         style: style,
         maxLines: maxLines,
         overflow: overflow,
         textAlign: textAlign,
       );
-    } else if (cleanUsername == 'gemini' || isAdmin) {
-      nameText = GoldShimmerText(
+    }
+    if (cleanUsername == 'gemini' || isAdmin) {
+      return GoldShimmerText(
         text: displayName,
         style: style,
         maxLines: maxLines,
         overflow: overflow,
         textAlign: textAlign,
       );
-    } else {
-      nameText = Text(
-        displayName,
-        style: style,
-        maxLines: maxLines,
-        overflow: overflow,
-        textAlign: textAlign,
-      );
     }
-
-    if (!isPixelBuddyEligible(
-      username: username,
-      isAdmin: isAdmin,
-      isAuthor: isAuthor,
-      roleTitle: roleTitle,
-    )) {
-      return nameText;
-    }
-
-    return ValueListenableBuilder<bool>(
-      valueListenable: PixelBuddySettings.enabled,
-      builder: (context, buddiesEnabled, _) {
-        if (!buddiesEnabled) return nameText;
-        return _buildWithBuddy(nameText);
-      },
-    );
-  }
-
-  Widget _buildWithBuddy(Widget nameText) {
-    final buddySize = (style.fontSize ?? 14).clamp(10.0, 18.0) * 0.95;
-
-    if (isPixelBuddyOwner(username: username, roleTitle: roleTitle)) {
-      final heartSize = buddySize * 1.1;
-      return Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Padding(
-            padding: EdgeInsets.only(top: heartSize * 0.35),
-            child: nameText,
-          ),
-          Positioned(
-            top: -heartSize * 0.25,
-            right: -heartSize * 0.15,
-            child: PixelNameBuddy(
-              username: username,
-              size: heartSize,
-              spriteIndex: kOwnerHeartSpriteIndex,
-            ),
-          ),
-        ],
-      );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Flexible(child: nameText),
-        const SizedBox(width: 3),
-        PixelNameBuddy(username: username, size: buddySize),
-      ],
+    return Text(
+      displayName,
+      style: style,
+      maxLines: maxLines,
+      overflow: overflow,
+      textAlign: textAlign,
     );
   }
 }
