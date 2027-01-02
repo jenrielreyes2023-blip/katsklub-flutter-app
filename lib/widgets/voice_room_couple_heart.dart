@@ -409,12 +409,6 @@ class _CoupleHeartPainter extends CustomPainter {
     return 1.0;
   }
 
-  double _floatBobOffset() {
-    if (reduceMotion) return 0.0;
-    final amp = compact ? 0.65 : 1.0;
-    return math.sin(clockSeconds * 2.1) * amp;
-  }
-
   /// Plump, soft rounded heart silhouette with cute wide upper lobes.
   Path _buildHeartPath(Offset center, double r) {
     final cx = center.dx;
@@ -467,8 +461,7 @@ class _CoupleHeartPainter extends CustomPainter {
       isHostPair: isHostPair,
     );
 
-    final bob = _floatBobOffset();
-    final center = Offset(layout.center.dx, layout.center.dy + bob);
+    final center = layout.center;
     final t = reduceMotion ? 1.0 : entranceProgress.clamp(0.0, 1.0);
     final isEntrance = !reduceMotion && t < 1.0;
 
@@ -625,24 +618,21 @@ class _CoupleHeartPainter extends CustomPainter {
     _HeartPalette palette,
     double alpha,
   ) {
-    final sway = reduceMotion
-        ? 0.0
-        : math.sin(clockSeconds * (level >= 6 ? 3.0 : 2.2)) * (compact ? 0.35 : 0.55);
     final speakBoost = speakingEnergy * 0.22;
 
     // Left graceful arch: upper-left -> smooth arch over left wing -> downward tip.
     final leftStartX = center.dx - r * 0.92;
     final leftStart = Offset(leftStartX, center.dy - r * 0.34);
-    final leftTip = Offset(center.dx - tailSpan, center.dy + r * 0.14 + sway);
+    final leftTip = Offset(center.dx - tailSpan, center.dy + r * 0.14);
     final leftMidX = leftStartX + (leftTip.dx - leftStartX) * 0.54;
-    final leftCtrl = Offset(leftMidX, center.dy - r * 0.98 - sway * 0.4);
+    final leftCtrl = Offset(leftMidX, center.dy - r * 0.98);
 
     // Right graceful scoop: lower-right -> smooth scoop under right side -> upward tip.
     final rightStartX = center.dx + r * 0.62;
     final rightStart = Offset(rightStartX, center.dy + r * 0.58);
-    final rightTip = Offset(center.dx + tailSpan, center.dy - r * 0.12 - sway);
+    final rightTip = Offset(center.dx + tailSpan, center.dy - r * 0.12);
     final rightMidX = rightStartX + (rightTip.dx - rightStartX) * 0.56;
-    final rightCtrl = Offset(rightMidX, center.dy + r * 1.12 + sway * 0.4);
+    final rightCtrl = Offset(rightMidX, center.dy + r * 1.12);
 
     final halfWidth = (compact ? 0.72 : 0.95) + (level - 1) * 0.06;
     _drawTaperedGlowingArc(
