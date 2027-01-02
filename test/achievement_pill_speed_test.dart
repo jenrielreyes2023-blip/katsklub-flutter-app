@@ -90,6 +90,49 @@ void main() {
     });
   }
 
+  testWidgets('three earned pills load together and freeze during a drag',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: ListView(
+        children: const [
+          ProfileAchievementPillGroup(
+            achievementKeys: ['ach_streak', 'ach_charm', 'ach_gift'],
+          ),
+          SizedBox(height: 2000),
+        ],
+      ),
+    ));
+    List<Object?> frames() => tester
+        .widgetList<RawImage>(find.byType(RawImage))
+        .map((image) => image.image)
+        .toList();
+    for (var i = 0; i < 200 && frames().contains(null); i++) {
+      await work(tester);
+      await tester.pump();
+    }
+    final first = frames();
+    expect(first, hasLength(3));
+    expect(first, everyElement(isNotNull));
+    for (var i = 0; i < 80; i++) {
+      await work(tester);
+      await tester.pump(const Duration(milliseconds: 4));
+    }
+    final gesture = await tester.startGesture(const Offset(200, 300));
+    await gesture.moveBy(const Offset(0, -24));
+    await tester.pump();
+    final held = frames();
+    for (var i = 0; i < 3; i++) {
+      expect(held[i], isNot(same(first[i])));
+    }
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(frames(), held);
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(frames(), isNot(held));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('frames are kept as the file has them', (tester) async {
     await open(tester);
     final image = tester.widget<RawImage>(find.byType(RawImage)).image!;

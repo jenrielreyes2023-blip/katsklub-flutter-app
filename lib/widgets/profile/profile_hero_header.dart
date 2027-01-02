@@ -14,6 +14,7 @@ import '../../screens/shop_screen.dart';
 import '../../services/daily_rewards_service.dart';
 import '../../services/feed_service.dart';
 import '../../theme/app_text_styles.dart';
+import '../../utils/animated_image_utils.dart';
 import '../../utils/screen_scale.dart';
 import '../../widgets/daily_rewards_overlay.dart';
 import '../../widgets/kats_top_bar.dart';
@@ -125,6 +126,8 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   final CoupleState? couple;
   final ValueChanged<CoupleState>? onOpenCouple;
   ProfileRingCard? _ringCard;
+  SpecialNameText? _cachedName;
+  late final bool _isVideoCover = isVideoCoverUrl(user.coverUrl);
   Widget? _cachedStaticCover;
   String? _cachedStaticCoverKey;
 
@@ -134,7 +137,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   @override
   double get maxExtent => coverHeight + belowCover + bottomPad;
 
-  Widget _staticCoverMediaWidget(bool isDark) {
+  Widget _coverMedia(BuildContext context, bool isDark, bool expanded) {
     final cacheKey = '${user.coverUrl}|$coverHeight|$isDark';
     if (_cachedStaticCoverKey != cacheKey) {
       _cachedStaticCoverKey = cacheKey;
@@ -171,7 +174,42 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
         ),
       );
     }
-    return _cachedStaticCover!;
+    final cover = _cachedStaticCover!;
+    if (!_isVideoCover) return cover;
+    return ValueListenableBuilder<bool>(
+      valueListenable: Scrollable.of(context).position.isScrollingNotifier,
+      child: cover,
+      builder: (_, scrolling, child) => TickerMode(
+        enabled: expanded && !scrolling,
+        child: child!,
+      ),
+    );
+  }
+
+  Widget _profileName(BuildContext context) {
+    final size = 18.sp;
+    final color = Theme.of(context).colorScheme.onSurface;
+    final cached = _cachedName;
+    if (cached != null &&
+        cached.style.fontSize == size &&
+        cached.style.color == color) {
+      return cached;
+    }
+    return _cachedName = SpecialNameText(
+      username: (user.username ?? '').trim(),
+      displayName: user.displayName,
+      style: TextStyle(
+        fontFamily: 'SF Pro Rounded',
+        fontSize: size,
+        fontWeight: FontWeight.w800,
+        color: color,
+        letterSpacing: -0.35,
+        height: 1.15,
+      ),
+      isAdmin: user.isAdmin,
+      isAuthor: user.isAuthor,
+      roleTitle: user.roleTitle,
+    );
   }
 
   String _formatCount(int value) {
@@ -303,7 +341,6 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
     final resolvedTitleColor =
         baseTitleStyle.color ?? Theme.of(context).colorScheme.onSurface;
     final postsLabel = postCount == null ? '...' : _formatCount(postCount!);
-    final usernameText = (user.username ?? '').trim();
 
     return SizedBox(
       height: currentExtent,
@@ -348,7 +385,11 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                                   left: 0,
                                   right: 0,
                                   height: coverHeight,
-                                  child: _staticCoverMediaWidget(isDark),
+                                  child: _coverMedia(
+                                    context,
+                                    isDark,
+                                    coverVisibleHeight > minExtent,
+                                  ),
                                 ),
                               ],
                             ),
@@ -527,21 +568,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Flexible(
-                          child: SpecialNameText(
-                            username: usernameText,
-                            displayName: user.displayName,
-                            style: TextStyle(
-                              fontFamily: 'SF Pro Rounded',
-                              fontSize: 18.sp,
-                              fontWeight: FontWeight.w800,
-                              color: Theme.of(context).colorScheme.onSurface,
-                              letterSpacing: -0.35,
-                              height: 1.15,
-                            ),
-                            isAdmin: user.isAdmin,
-                            isAuthor: user.isAuthor,
-                            roleTitle: user.roleTitle,
-                          ),
+                          child: _profileName(context),
                         ),
                         if (user.isVerified) ...[
                           const SizedBox(width: 4),

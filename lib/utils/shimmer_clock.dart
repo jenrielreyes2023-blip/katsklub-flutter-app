@@ -27,12 +27,12 @@ class SharedShimmerClock extends ChangeNotifier {
 
   Ticker? _ticker;
   int _refCount = 0;
-  int _lastNotifiedMicros = 0;
-  double _value = 0.0;
+  int? _lastNotifiedMicros;
+  int _phaseMicros = 0;
   bool _paused = false;
   Timer? _resumeTimer;
 
-  double get value => _value;
+  double get value => _phaseMicros / _cycleMicros;
 
   bool get isPaused => _paused;
 
@@ -61,7 +61,6 @@ class SharedShimmerClock extends ChangeNotifier {
 
   void _pause() {
     _resumeTimer?.cancel();
-    if (_refCount == 0) return;
     _paused = true;
     _ticker?.stop();
   }
@@ -71,24 +70,19 @@ class SharedShimmerClock extends ChangeNotifier {
     _resumeTimer?.cancel();
     _resumeTimer = Timer(const Duration(milliseconds: 120), () {
       _paused = false;
-      if (_refCount > 0) {
-        _lastNotifiedMicros = -_minFrameStepMicros;
-        if (_ticker != null && !_ticker!.isActive) {
-          _ticker!.start();
-        }
-      }
+      if (_refCount > 0) _start();
     });
   }
 
   void retain() {
     _refCount++;
-    if (_refCount == 1) {
-      _lastNotifiedMicros = -_minFrameStepMicros;
-      _ticker ??= Ticker(_onTick);
-      if (!_paused && !_ticker!.isActive) {
-        _ticker!.start();
-      }
-    }
+    if (_refCount == 1 && !_paused) _start();
+  }
+
+  void _start() {
+    _lastNotifiedMicros = null;
+    _ticker ??= Ticker(_onTick);
+    _ticker!.start();
   }
 
   void release() {
@@ -101,11 +95,12 @@ class SharedShimmerClock extends ChangeNotifier {
 
   void _onTick(Duration elapsed) {
     final micros = elapsed.inMicroseconds;
-    if (micros - _lastNotifiedMicros < _minFrameStepMicros) {
-      return;
-    }
+    // A restarted ticker counts from zero. Keep the last painted phase.
+    final previous = _lastNotifiedMicros ??= micros;
+    final delta = micros - previous;
+    if (delta < _minFrameStepMicros) return;
     _lastNotifiedMicros = micros;
-    _value = (micros % _cycleMicros) / _cycleMicros;
+    _phaseMicros = (_phaseMicros + delta) % _cycleMicros;
     notifyListeners();
   }
 }

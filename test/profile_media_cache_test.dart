@@ -8,9 +8,17 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:katsklub_flutter/models/user.dart';
+import 'package:katsklub_flutter/providers/theme_provider.dart';
+import 'package:katsklub_flutter/screens/profile_screen.dart';
 import 'package:katsklub_flutter/services/profile_media_cache.dart';
+import 'package:katsklub_flutter/utils/shimmer_clock.dart';
+import 'package:katsklub_flutter/widgets/gold_shimmer_text.dart';
 import 'package:katsklub_flutter/widgets/profile_cover_media.dart';
 import 'package:katsklub_flutter/widgets/user_avatar_with_frame.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
@@ -43,6 +51,7 @@ class _Downloads extends FileService {
 class _Player extends VideoPlayerPlatform {
   final List<DataSource> opened = <DataSource>[];
   bool broken = false;
+  bool playing = false;
 
   @override
   Future<void> init() async {}
@@ -73,9 +82,15 @@ class _Player extends VideoPlayerPlatform {
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}
   @override
-  Future<void> play(int playerId) async {}
+  Future<void> play(int playerId) async {
+    playing = true;
+  }
+
   @override
-  Future<void> pause(int playerId) async {}
+  Future<void> pause(int playerId) async {
+    playing = false;
+  }
+
   @override
   Future<void> dispose(int playerId) async {}
   @override
@@ -131,6 +146,75 @@ void main() {
   }
 
   const cover = ProfileCoverMedia(coverUrl: _cover, height: 200);
+
+  testWidgets('profile scroll holds the cover and the painted name in place',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final client = MockClient((_) async => http.Response('{}', 404));
+    await http.runWithClient(() async {
+      await show(
+        tester,
+        ChangeNotifierProvider(
+          create: (_) => ThemeProvider(),
+          child: ProfileScreen(
+            refreshToken: 0,
+            user: User.fromJson(const {
+              'id': '101',
+              'username': 'kat',
+              'fullName': 'Kat',
+              'isAdmin': true,
+              'coverUrl': _cover,
+            }),
+          ),
+        ),
+        ms: 350,
+      );
+      expect(player.playing, isTrue);
+      expect(find.descendant(
+        of: find.byType(ProfileCoverMedia),
+        matching: find.byType(CircularProgressIndicator),
+      ), findsNothing);
+      final name = find.descendant(
+        of: find.byType(GoldShimmerText),
+        matching: find.byType(Text),
+      ).first;
+      final scroll = Scrollable.of(tester.element(name)).position;
+      final clock = SharedShimmerClock.gold;
+      final gesture = await tester.startGesture(const Offset(200, 400));
+      await gesture.moveBy(const Offset(0, -24));
+      await tester.pump();
+      final paint = tester.widget<Text>(name).style!.foreground;
+      final phase = clock.value;
+      expect(phase, greaterThan(0));
+      for (var i = 0; i < 5; i++) {
+        await gesture.moveBy(const Offset(0, -4));
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(player.playing, isFalse);
+        expect(tester.widget<Text>(name).style!.foreground, same(paint));
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+      await gesture.up();
+      await tester.pump();
+      expect(player.playing, isTrue);
+      await tester.pump(const Duration(milliseconds: 121));
+      expect(clock.value, phase);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(clock.value, closeTo((phase + 0.02) % 1, 0.001));
+
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(player.playing, isFalse);
+      scroll.jumpTo(0);
+      await tester.pump();
+      expect(player.playing, isTrue);
+      expect(player.opened, hasLength(1));
+      await close(tester);
+    }, () => client);
+  });
 
   testWidgets('a live cover streams once and plays from the phone after that',
       (tester) async {

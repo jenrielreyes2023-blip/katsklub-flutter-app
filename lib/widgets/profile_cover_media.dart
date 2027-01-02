@@ -143,6 +143,7 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
   bool _isInitialized = false;
   bool _hasError = false;
   bool _isVisible = true;
+  bool _playbackEnabled = true;
   bool _isAppResumed = true;
   int _initGeneration = 0;
 
@@ -156,6 +157,13 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _initPlayer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _playbackEnabled = TickerMode.valuesOf(context).enabled;
+    _syncPlayback();
   }
 
   @override
@@ -221,6 +229,10 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
       }
       await ctrl.setVolume(0.0);
       await ctrl.setLooping(true);
+      if (!mounted || gen != _initGeneration) {
+        ctrl.dispose();
+        return;
+      }
       _controller = ctrl;
       setState(() {
         _isInitialized = true;
@@ -250,7 +262,7 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
   void _syncPlayback() {
     final ctrl = _controller;
     if (ctrl == null || !_isInitialized) return;
-    final shouldPlay = _isVisible && _isAppResumed;
+    final shouldPlay = _playbackEnabled && _isVisible && _isAppResumed;
     if (shouldPlay && !ctrl.value.isPlaying) {
       ctrl.play();
     } else if (!shouldPlay && ctrl.value.isPlaying) {
@@ -292,27 +304,18 @@ class _LiveCoverVideoViewState extends State<_LiveCoverVideoView>
       child: SizedBox(
         width: widget.width ?? double.infinity,
         height: widget.height,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            widget.placeholder,
-            if (ready)
-              AnimatedOpacity(
-                opacity: 1.0,
-                duration: const Duration(milliseconds: 220),
-                child: ClipRect(
-                  child: FittedBox(
-                    fit: widget.fit,
-                    child: SizedBox(
-                      width: videoSize.width,
-                      height: videoSize.height,
-                      child: VideoPlayer(ctrl),
-                    ),
+        child: ready
+            ? ClipRect(
+                child: FittedBox(
+                  fit: widget.fit,
+                  child: SizedBox(
+                    width: videoSize.width,
+                    height: videoSize.height,
+                    child: VideoPlayer(ctrl),
                   ),
                 ),
-              ),
-          ],
-        ),
+              )
+            : widget.placeholder,
       ),
     );
   }

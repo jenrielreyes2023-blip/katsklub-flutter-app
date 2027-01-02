@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -249,6 +250,24 @@ class _ProfileAchievementPillGroupState
   late final AnimationController _controller;
   late final Animation<double> _sparkAnimation;
   bool _isVisible = true;
+
+  // Interleave the pills one frame at a time. A long animation must not
+  // block the first frame of another badge or queue several decodes at once.
+  Future<void>? _decodeTail;
+
+  Future<ui.FrameInfo?> _nextFrame(ui.Codec codec) async {
+    final previous = _decodeTail;
+    final done = Completer<void>();
+    _decodeTail = done.future;
+    try {
+      if (previous != null) await previous;
+      if (!mounted) return null;
+      return await codec.getNextFrame();
+    } finally {
+      done.complete();
+      if (_decodeTail == done.future) _decodeTail = null;
+    }
+  }
 
   static bool _themeUsesAnimation(_ProfileAchievementTheme theme) {
     final style = theme.style;
@@ -578,15 +597,21 @@ class _TimedWebpPillState extends State<_TimedWebpPill>
   }
 
   Future<void> _load() async {
+    final group =
+        context.findAncestorStateOfType<_ProfileAchievementPillGroupState>();
     final generation = ++_generation;
     _clear();
     syncMotion();
     ui.Codec? codec;
     try {
       final bytes = await loadAchievementPill(widget.url);
+      if (!mounted || generation != _generation) return;
       codec = await ui.instantiateImageCodec(bytes);
       for (var i = 0; i < codec.frameCount; i++) {
-        final frame = await codec.getNextFrame();
+        final frame = group == null
+            ? await codec.getNextFrame()
+            : await group._nextFrame(codec);
+        if (frame == null) return;
         if (!mounted || generation != _generation) {
           frame.image.dispose();
           return;
