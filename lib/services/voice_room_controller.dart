@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/couple_heart.dart';
 import '../models/user.dart';
 import '../models/voice_room.dart';
 import '../config/api_config.dart';
@@ -149,6 +150,8 @@ class VoiceRoomController extends ChangeNotifier {
   double _hostSoundLevel = 0.0;
   /// Dedicated tick notifier for 200ms Zego sound levels so only seat widgets rebuild (not the full 5k-line VoiceRoomScreen).
   final ValueNotifier<int> soundLevelTick = ValueNotifier<int>(0);
+  final CoupleHeartEntranceTracker coupleHeartEntranceTracker =
+      CoupleHeartEntranceTracker();
   void Function(dynamic)? _onSocketConnect;
   Timer? _flirtClearTimer;
   Timer? _chatRateLimitTimer;
@@ -2088,6 +2091,7 @@ class VoiceRoomController extends ChangeNotifier {
     _isMuted = _preferredMicMuted;
     _isHostMuted = isUserHost ? _preferredMicMuted : false;
     _hostSoundLevel = 0.0;
+    coupleHeartEntranceTracker.clear();
     _messages.clear();
 
     bool initialSeatServerMuted = false;
@@ -2337,6 +2341,7 @@ class VoiceRoomController extends ChangeNotifier {
     socket.off('voice_room:sync_state');
     socket.off('voice_room:host_presence');
     socket.off('voice_room:seat_updated');
+    socket.off('voice_room:couple_updated');
     socket.off('voice_room:seat_reaction');
     socket.off('voice_room:seat_mute_changed');
     socket.off('voice_room:seat_lock_changed');
@@ -2437,7 +2442,16 @@ class VoiceRoomController extends ChangeNotifier {
               .map((u) => VoiceRoomUser.fromJson(Map<String, dynamic>.from(u)))
               .toList();
         }
+        var updatedHost = _currentRoom!.host;
+        if (data['hostCouple'] is Map) {
+          final hc = Map<String, dynamic>.from(data['hostCouple']);
+          final hcUserId = int.tryParse(hc['userId']?.toString() ?? '');
+          if (hcUserId == null || hcUserId == updatedHost.id) {
+            updatedHost = applyCouplePayloadToUser(updatedHost, hc);
+          }
+        }
         _currentRoom = _currentRoom!.copyWith(
+          host: updatedHost,
           seats: syncedSeats,
           isHostInRoom: hostPresent,
           audienceCount: data['audienceCount'] is int ? data['audienceCount'] : _currentRoom!.audienceCount,
@@ -2748,6 +2762,10 @@ class VoiceRoomController extends ChangeNotifier {
       final id = data['id']?.toString() ?? 'sr_${++_seatReactionSeq}';
       if (seatIndex == null || emoji.isEmpty) return;
       _showSeatReaction(seatIndex, emoji, id);
+    });
+
+    socket.on('voice_room:couple_updated', (data) {
+      _handleCoupleUpdated(data);
     });
 
     socket.on('voice_room:seat_updated', (data) {
@@ -3160,6 +3178,19 @@ class VoiceRoomController extends ChangeNotifier {
         notifyListeners();
       }
     });
+  }
+
+  void _handleCoupleUpdated(dynamic data) {
+    if (data is! Map || _currentRoom == null) return;
+    final updated = applyCoupleUpdatesToRoom(
+      _currentRoom!,
+      Map<String, dynamic>.from(data),
+    );
+    if (updated != null) {
+      _currentRoom = updated;
+      soundLevelTick.value++;
+      notifyListeners();
+    }
   }
 
   void _playGiftAnimation(VoiceRoomGift gift, VoiceRoomUser sender, VoiceRoomUser receiver) {
@@ -3951,6 +3982,7 @@ class VoiceRoomController extends ChangeNotifier {
     _isSpeakerMuted = _preferredSpeakerMuted;
     _isHostMuted = false;
     _hostSoundLevel = 0.0;
+    coupleHeartEntranceTracker.clear();
     soundLevelTick.value++;
     _messages.clear();
     _recentJoinTimestamps.clear();

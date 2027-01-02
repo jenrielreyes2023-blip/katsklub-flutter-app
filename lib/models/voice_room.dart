@@ -1,3 +1,4 @@
+import 'couple_heart.dart';
 import 'levels.dart';
 
 class VoiceRoomUser {
@@ -12,6 +13,9 @@ class VoiceRoomUser {
   final int charmPoints;
   final int? explicitCharmLevel;
   final String? gender;
+  final int? couplePartnerId;
+  final int coupleHeartPoints;
+  final int coupleHeartLevel;
 
   VoiceRoomUser({
     required this.id,
@@ -25,7 +29,45 @@ class VoiceRoomUser {
     this.charmPoints = 0,
     this.explicitCharmLevel,
     this.gender,
+    this.couplePartnerId,
+    this.coupleHeartPoints = 0,
+    this.coupleHeartLevel = 0,
   });
+
+  VoiceRoomUser copyWith({
+    int? id,
+    String? username,
+    String? fullName,
+    String? avatarUrl,
+    String? avatarFrame,
+    String? coverUrl,
+    String? location,
+    String? roleTitle,
+    int? charmPoints,
+    int? explicitCharmLevel,
+    String? gender,
+    int? couplePartnerId,
+    int? coupleHeartPoints,
+    int? coupleHeartLevel,
+    bool clearCouple = false,
+  }) {
+    return VoiceRoomUser(
+      id: id ?? this.id,
+      username: username ?? this.username,
+      fullName: fullName ?? this.fullName,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
+      avatarFrame: avatarFrame ?? this.avatarFrame,
+      coverUrl: coverUrl ?? this.coverUrl,
+      location: location ?? this.location,
+      roleTitle: roleTitle ?? this.roleTitle,
+      charmPoints: charmPoints ?? this.charmPoints,
+      explicitCharmLevel: explicitCharmLevel ?? this.explicitCharmLevel,
+      gender: gender ?? this.gender,
+      couplePartnerId: clearCouple ? null : (couplePartnerId ?? this.couplePartnerId),
+      coupleHeartPoints: clearCouple ? 0 : (coupleHeartPoints ?? this.coupleHeartPoints),
+      coupleHeartLevel: clearCouple ? 0 : (coupleHeartLevel ?? this.coupleHeartLevel),
+    );
+  }
 
   /// Some room events only carry the level, without the points.
   int get charmLevel {
@@ -41,6 +83,30 @@ class VoiceRoomUser {
     final rawCover = json['coverUrl'] ?? json['cover_url'];
     final rawLocation = json['location'] ?? json['region'];
     final rawCharmLevel = json['charmLevel'] ?? json['charm_level'];
+    final rawPartnerId = json['couplePartnerId'] ?? json['couple_partner_id'];
+    final parsedPartnerId = rawPartnerId is int
+        ? (rawPartnerId > 0 ? rawPartnerId : null)
+        : () {
+            final v = int.tryParse(rawPartnerId?.toString() ?? '');
+            return (v != null && v > 0) ? v : null;
+          }();
+    final rawHeartPts = json['coupleHeartPoints'] ?? json['couple_heart_points'];
+    final parsedHeartPts = parsedPartnerId == null
+        ? 0
+        : (rawHeartPts is int
+                ? rawHeartPts
+                : int.tryParse(rawHeartPts?.toString() ?? '') ?? 0)
+            .clamp(0, 1 << 30);
+    final rawHeartLevel = json['coupleHeartLevel'] ?? json['couple_heart_level'];
+    final rawParsedLevel = rawHeartLevel is int
+        ? rawHeartLevel
+        : int.tryParse(rawHeartLevel?.toString() ?? '') ?? 0;
+    final parsedHeartLevel = parsedPartnerId == null
+        ? 0
+        : (rawParsedLevel > 0
+            ? rawParsedLevel.clamp(kMinCoupleHeartLevel, kMaxCoupleHeartLevel)
+            : coupleHeartLevelForPoints(parsedHeartPts));
+
     return VoiceRoomUser(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id']?.toString() ?? '') ?? 0,
       username: json['username']?.toString() ?? '',
@@ -57,6 +123,9 @@ class VoiceRoomUser {
           ? rawCharmLevel
           : int.tryParse(rawCharmLevel?.toString() ?? ''),
       gender: json['gender']?.toString(),
+      couplePartnerId: parsedPartnerId,
+      coupleHeartPoints: parsedHeartPts,
+      coupleHeartLevel: parsedHeartLevel,
     );
   }
 
@@ -72,6 +141,9 @@ class VoiceRoomUser {
         'charmPoints': charmPoints,
         'charmLevel': charmLevel,
         'gender': gender,
+        'couplePartnerId': couplePartnerId,
+        'coupleHeartPoints': coupleHeartPoints,
+        'coupleHeartLevel': coupleHeartLevel,
       };
 }
 

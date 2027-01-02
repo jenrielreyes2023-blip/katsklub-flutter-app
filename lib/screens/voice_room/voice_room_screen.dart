@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -12,6 +13,7 @@ import 'voice_room_level_screen.dart';
 import '../user_profile_screen.dart';
 import '../../config/api_config.dart';
 import '../../config/voice_room_backgrounds.dart';
+import '../../models/couple_heart.dart';
 import '../../models/user.dart';
 import '../../models/voice_room.dart';
 import '../../services/auth_service.dart';
@@ -38,6 +40,7 @@ import '../../widgets/voice_room_profile_card.dart';
 import '../../widgets/voice_room_tools_sheet.dart';
 import '../../widgets/voice_room_video_picker_sheet.dart';
 import '../../widgets/voice_room_video_stage.dart';
+import '../../widgets/voice_room_couple_heart.dart';
 import '../../widgets/voice_seat_widget.dart';
 
 /// Full-Screen WePlay-Style Interactive Voice Room Screen
@@ -106,6 +109,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
   bool _loadingRecommendedRooms = false;
   int? _recommendedFetchedForRoomId;
   bool _switchingRoom = false;
+  bool _isAppBackgrounded = false;
 
   @override
   void initState() {
@@ -128,6 +132,10 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final backgrounded = state != AppLifecycleState.resumed;
+    if (backgrounded != _isAppBackgrounded && mounted) {
+      setState(() => _isAppBackgrounded = backgrounded);
+    }
     if (state == AppLifecycleState.resumed && mounted) {
       WakelockPlus.enable().catchError((_) {});
     }
@@ -601,7 +609,28 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     );
   }
 
-  Widget _buildVideoSeatPair(Widget leftSeat, Widget rightSeat) {
+  double _pairSpeakingEnergy(
+    VoiceSeat left,
+    VoiceSeat right, {
+    bool leftAway = false,
+  }) {
+    final leftLevel =
+        (left.user != null && !leftAway && !left.isMuted) ? left.soundLevel : 0.0;
+    final rightLevel =
+        (right.user != null && !right.isMuted) ? right.soundLevel : 0.0;
+    final maxLevel = math.max(leftLevel, rightLevel);
+    if (maxLevel <= 6.0) return 0.0;
+    return ((maxLevel - 6.0) / 40.0).clamp(0.0, 1.0);
+  }
+
+  Widget _buildVideoSeatPair(
+    Widget leftSeat,
+    Widget rightSeat, {
+    CoupleHeartPair? couplePair,
+    required CoupleHeartEntranceTracker entranceTracker,
+    double speakingEnergy = 0.0,
+    bool isPaused = false,
+  }) {
     // Slim 29.w circles (34.w seat footprint) + 32.w center slot (37.w circle-to-circle)
     // leaves a generous 20.w (25.w circle-to-circle) gap between adjacent pairs in a 3-pair row.
     return SizedBox(
@@ -641,17 +670,28 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               SizedBox(
                 width: 32.w,
                 height: 29.w,
-                child: Center(
-                  child: SizedBox(
-                    width: 24.w,
-                    height: 14.h,
-                    child: CustomPaint(
-                      painter: SoundWavePainter(
-                        color: Colors.white.withValues(alpha: 0.38),
+                child: couplePair != null
+                    ? IgnorePointer(
+                        child: VoiceRoomCoupleHeartConnector(
+                          key: ValueKey('couple_heart_${couplePair.slotId}'),
+                          pair: couplePair,
+                          entranceTracker: entranceTracker,
+                          speakingEnergy: speakingEnergy,
+                          compact: true,
+                          isPaused: isPaused,
+                        ),
+                      )
+                    : Center(
+                        child: SizedBox(
+                          width: 24.w,
+                          height: 14.h,
+                          child: CustomPaint(
+                            painter: SoundWavePainter(
+                              color: Colors.white.withValues(alpha: 0.38),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
               ),
               rightSeat,
             ],
@@ -665,13 +705,18 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
     VoiceSeat seatA,
     VoiceSeat seatB, {
     bool showHeartbeat = false,
+    CoupleHeartPair? couplePair,
+    required CoupleHeartEntranceTracker entranceTracker,
+    double speakingEnergy = 0.0,
+    bool isPaused = false,
   }) {
+    final showBackdrop = showHeartbeat || couplePair != null;
     return SizedBox(
       width: 135.w,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          if (showHeartbeat)
+          if (showBackdrop)
             Positioned(
               top: 0,
               left: 40.w,
@@ -709,19 +754,29 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
               SizedBox(
                 width: 35.w,
                 height: 42.w,
-                child: showHeartbeat
-                    ? Center(
-                        child: SizedBox(
-                          width: 24.w,
-                          height: 16.h,
-                          child: CustomPaint(
-                            painter: SoundWavePainter(
-                              color: Colors.white.withValues(alpha: 0.35),
-                            ),
-                          ),
+                child: couplePair != null
+                    ? IgnorePointer(
+                        child: VoiceRoomCoupleHeartConnector(
+                          key: ValueKey('couple_heart_${couplePair.slotId}'),
+                          pair: couplePair,
+                          entranceTracker: entranceTracker,
+                          speakingEnergy: speakingEnergy,
+                          isPaused: isPaused,
                         ),
                       )
-                    : null,
+                    : (showHeartbeat
+                        ? Center(
+                            child: SizedBox(
+                              width: 24.w,
+                              height: 16.h,
+                              child: CustomPaint(
+                                painter: SoundWavePainter(
+                                  color: Colors.white.withValues(alpha: 0.35),
+                                ),
+                              ),
+                            ),
+                          )
+                        : null),
               ),
               VoiceSeatWidget(
                 key: ValueKey('voice_seat_${seatB.seatIndex}'),
@@ -908,6 +963,16 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                       isMuted: controller.isHostMuted,
                       soundLevel: controller.hostSoundLevel,
                     );
+                    final hostAway = controller.isHostInRoom != true;
+                    final couplePairs = resolveRoomCoupleHeartPairs(
+                      room,
+                      isHostInRoom: !hostAway,
+                    );
+                    final entranceTracker =
+                        controller.coupleHeartEntranceTracker;
+                    entranceTracker.syncActivePairs(couplePairs);
+                    final heartsPaused =
+                        _isAppBackgrounded || controller.isMinimized;
                     final ownerPartnerSeat = seats.firstWhere(
                       (s) => s.seatIndex == 8,
                       orElse: () => VoiceSeat(seatIndex: 8),
@@ -988,9 +1053,40 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  _buildVideoSeatPair(hostSeatWidget, guestSeat(0)),
-                                  _buildVideoSeatPair(guestSeat(1), guestSeat(2)),
-                                  _buildVideoSeatPair(guestSeat(3), guestSeat(4)),
+                                  _buildVideoSeatPair(
+                                    hostSeatWidget,
+                                    guestSeat(0),
+                                    couplePair: couplePairs['video_host_0'],
+                                    entranceTracker: entranceTracker,
+                                    speakingEnergy: _pairSpeakingEnergy(
+                                      liveHostSeat,
+                                      seatAt(0),
+                                      leftAway: hostAway,
+                                    ),
+                                    isPaused: heartsPaused,
+                                  ),
+                                  _buildVideoSeatPair(
+                                    guestSeat(1),
+                                    guestSeat(2),
+                                    couplePair: couplePairs['video_1_2'],
+                                    entranceTracker: entranceTracker,
+                                    speakingEnergy: _pairSpeakingEnergy(
+                                      seatAt(1),
+                                      seatAt(2),
+                                    ),
+                                    isPaused: heartsPaused,
+                                  ),
+                                  _buildVideoSeatPair(
+                                    guestSeat(3),
+                                    guestSeat(4),
+                                    couplePair: couplePairs['video_3_4'],
+                                    entranceTracker: entranceTracker,
+                                    speakingEnergy: _pairSpeakingEnergy(
+                                      seatAt(3),
+                                      seatAt(4),
+                                    ),
+                                    isPaused: heartsPaused,
+                                  ),
                                 ],
                               ),
                               SizedBox(height: 6.h),
@@ -998,9 +1094,39 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  _buildVideoSeatPair(guestSeat(5), guestSeat(6)),
-                                  _buildVideoSeatPair(guestSeat(7), guestSeat(8)),
-                                  _buildVideoSeatPair(guestSeat(9), guestSeat(10)),
+                                  _buildVideoSeatPair(
+                                    guestSeat(5),
+                                    guestSeat(6),
+                                    couplePair: couplePairs['video_5_6'],
+                                    entranceTracker: entranceTracker,
+                                    speakingEnergy: _pairSpeakingEnergy(
+                                      seatAt(5),
+                                      seatAt(6),
+                                    ),
+                                    isPaused: heartsPaused,
+                                  ),
+                                  _buildVideoSeatPair(
+                                    guestSeat(7),
+                                    guestSeat(8),
+                                    couplePair: couplePairs['video_7_8'],
+                                    entranceTracker: entranceTracker,
+                                    speakingEnergy: _pairSpeakingEnergy(
+                                      seatAt(7),
+                                      seatAt(8),
+                                    ),
+                                    isPaused: heartsPaused,
+                                  ),
+                                  _buildVideoSeatPair(
+                                    guestSeat(9),
+                                    guestSeat(10),
+                                    couplePair: couplePairs['video_9_10'],
+                                    entranceTracker: entranceTracker,
+                                    speakingEnergy: _pairSpeakingEnergy(
+                                      seatAt(9),
+                                      seatAt(10),
+                                    ),
+                                    isPaused: heartsPaused,
+                                  ),
                                 ],
                               ),
                             ],
@@ -1008,6 +1134,15 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                         ),
                       );
                     }
+                    final hostCouplePair = couplePairs['normal_host_8'];
+                    final seat0 = seats.isNotEmpty ? seats[0] : VoiceSeat(seatIndex: 0);
+                    final seat1 = seats.length > 1 ? seats[1] : VoiceSeat(seatIndex: 1);
+                    final seat2 = seats.length > 2 ? seats[2] : VoiceSeat(seatIndex: 2);
+                    final seat3 = seats.length > 3 ? seats[3] : VoiceSeat(seatIndex: 3);
+                    final seat4 = seats.length > 4 ? seats[4] : VoiceSeat(seatIndex: 4);
+                    final seat5 = seats.length > 5 ? seats[5] : VoiceSeat(seatIndex: 5);
+                    final seat6 = seats.length > 6 ? seats[6] : VoiceSeat(seatIndex: 6);
+                    final seat7 = seats.length > 7 ? seats[7] : VoiceSeat(seatIndex: 7);
                     return Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -1019,7 +1154,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                   child: Stack(
                                     clipBehavior: Clip.none,
                                     children: [
-                                      if (room.normalPartnerSeat)
+                                      if (room.normalPartnerSeat || hostCouplePair != null)
                                         Positioned(
                                           top: 0,
                                           left: 48.w,
@@ -1056,22 +1191,39 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                           SizedBox(
                                             width: 26.w,
                                             height: 52.w,
-                                            child: room.normalPartnerSeat
-                                                ? Center(
-                                                    child: SizedBox(
-                                                      width: 24.w,
-                                                      height: 16.h,
-                                                      child: CustomPaint(
-                                                        painter:
-                                                            SoundWavePainter(
-                                                          color: Colors.white
-                                                              .withValues(
-                                                                  alpha: 0.4),
-                                                        ),
+                                            child: hostCouplePair != null
+                                                ? IgnorePointer(
+                                                    child: VoiceRoomCoupleHeartConnector(
+                                                      key: const ValueKey(
+                                                          'couple_heart_normal_host_8'),
+                                                      pair: hostCouplePair,
+                                                      entranceTracker: entranceTracker,
+                                                      speakingEnergy:
+                                                          _pairSpeakingEnergy(
+                                                        liveHostSeat,
+                                                        ownerPartnerSeat,
+                                                        leftAway: hostAway,
                                                       ),
+                                                      isHostPair: true,
+                                                      isPaused: heartsPaused,
                                                     ),
                                                   )
-                                                : null,
+                                                : (room.normalPartnerSeat
+                                                    ? Center(
+                                                        child: SizedBox(
+                                                          width: 24.w,
+                                                          height: 16.h,
+                                                          child: CustomPaint(
+                                                            painter:
+                                                                SoundWavePainter(
+                                                              color: Colors.white
+                                                                  .withValues(
+                                                                      alpha: 0.4),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      )
+                                                    : null),
                                           ),
                                           VoiceSeatWidget(
                                             key: const ValueKey('voice_seat_8'),
@@ -1102,15 +1254,25 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     _buildSeatCluster(
-                                      seats.isNotEmpty ? seats[0] : VoiceSeat(seatIndex: 0),
-                                      seats.length > 1 ? seats[1] : VoiceSeat(seatIndex: 1),
+                                      seat0,
+                                      seat1,
                                       showHeartbeat: room.normalPartnerSeat,
+                                      couplePair: couplePairs['normal_0_1'],
+                                      entranceTracker: entranceTracker,
+                                      speakingEnergy:
+                                          _pairSpeakingEnergy(seat0, seat1),
+                                      isPaused: heartsPaused,
                                     ),
                                     SizedBox(width: 35.w),
                                     _buildSeatCluster(
-                                      seats.length > 2 ? seats[2] : VoiceSeat(seatIndex: 2),
-                                      seats.length > 3 ? seats[3] : VoiceSeat(seatIndex: 3),
+                                      seat2,
+                                      seat3,
                                       showHeartbeat: room.normalPartnerSeat,
+                                      couplePair: couplePairs['normal_2_3'],
+                                      entranceTracker: entranceTracker,
+                                      speakingEnergy:
+                                          _pairSpeakingEnergy(seat2, seat3),
+                                      isPaused: heartsPaused,
                                     ),
                                   ],
                                 ),
@@ -1120,15 +1282,25 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen>
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     _buildSeatCluster(
-                                      seats.length > 4 ? seats[4] : VoiceSeat(seatIndex: 4),
-                                      seats.length > 5 ? seats[5] : VoiceSeat(seatIndex: 5),
+                                      seat4,
+                                      seat5,
                                       showHeartbeat: room.normalPartnerSeat,
+                                      couplePair: couplePairs['normal_4_5'],
+                                      entranceTracker: entranceTracker,
+                                      speakingEnergy:
+                                          _pairSpeakingEnergy(seat4, seat5),
+                                      isPaused: heartsPaused,
                                     ),
                                     SizedBox(width: 35.w),
                                     _buildSeatCluster(
-                                      seats.length > 6 ? seats[6] : VoiceSeat(seatIndex: 6),
-                                      seats.length > 7 ? seats[7] : VoiceSeat(seatIndex: 7),
+                                      seat6,
+                                      seat7,
                                       showHeartbeat: room.normalPartnerSeat,
+                                      couplePair: couplePairs['normal_6_7'],
+                                      entranceTracker: entranceTracker,
+                                      speakingEnergy:
+                                          _pairSpeakingEnergy(seat6, seat7),
+                                      isPaused: heartsPaused,
                                     ),
                                   ],
                                 ),
