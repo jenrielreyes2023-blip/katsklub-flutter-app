@@ -24,11 +24,20 @@ class _RingEffectsState extends State<RingEffects>
   late final _listener = ImageStreamListener(_onImage);
   ImageStream? _stream;
   ImageInfo? _frame;
+  bool _enabled = false;
+  Duration _elapsed = Duration.zero;
   RingView get _view => widget.design.views[widget.angle];
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _enabled = TickerMode.valuesOf(context).enabled;
+    if (!_enabled && _clock.isAnimating) {
+      _elapsed += _clock.lastElapsedDuration ?? Duration.zero;
+      _clock.stop();
+    } else if (_enabled && _frame != null && !_clock.isAnimating) {
+      _clock.repeat();
+    }
     _load();
   }
 
@@ -52,7 +61,7 @@ class _RingEffectsState extends State<RingEffects>
   void _onImage(ImageInfo info, bool sync) {
     _frame?.dispose();
     _frame = info;
-    if (!_clock.isAnimating) _clock.repeat();
+    if (_enabled && !_clock.isAnimating) _clock.repeat();
     if (!sync) setState(() {});
   }
 
@@ -70,7 +79,7 @@ class _RingEffectsState extends State<RingEffects>
     if (image == null) return const SizedBox.expand();
     return RepaintBoundary(
       child: CustomPaint(
-        painter: _RingPainter(widget.design, widget.angle, image, _clock),
+        painter: _RingPainter(widget.design, widget.angle, image, _clock, _elapsed),
         child: const SizedBox.expand(),
       ),
     );
@@ -85,13 +94,14 @@ double _fade(double u) => (min(u, 1 - u) * 6).clamp(0.0, 1.0);
 double _pulse(double x) => pow(.5 + .5 * cos(x), 3).toDouble();
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.design, this.angle, this.image, this.clock)
+  _RingPainter(this.design, this.angle, this.image, this.clock, this.elapsed)
       : super(repaint: clock);
 
   final RingDesign design;
   final int angle;
   final ui.Image image;
   final AnimationController clock;
+  final Duration elapsed;
   RingView get view => design.views[angle];
   bool get side => angle == 1;
 
@@ -102,7 +112,8 @@ class _RingPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size size) {
     if (size.isEmpty) return;
-    final t = (clock.lastElapsedDuration?.inMicroseconds ?? 0) / 1000000 + .5;
+    final time = elapsed + (clock.lastElapsedDuration ?? Duration.zero);
+    final t = time.inMicroseconds / 1000000 + .5;
     // A 100-unit square holds the jewelry. The outer margin accommodates the trails.
     final scale = size.shortestSide / 132;
     c.save();

@@ -92,7 +92,19 @@ class _SparklingLuxuryRingState extends State<_SparklingLuxuryRing>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 3000),
-  )..repeat();
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_controller.isAnimating == enabled) return;
+    if (enabled) {
+      _controller.repeat();
+    } else {
+      _controller.stop();
+    }
+  }
 
   @override
   void dispose() {

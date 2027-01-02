@@ -124,6 +124,7 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
   /// The couple ring, once it is known.
   final CoupleState? couple;
   final ValueChanged<CoupleState>? onOpenCouple;
+  ProfileRingCard? _ringCard;
   Widget? _cachedStaticCover;
   String? _cachedStaticCoverKey;
 
@@ -271,8 +272,15 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
     // On the lower left edge of the avatar when proposing; compact Blessing
     // banner locked directly to avatarTop so it scrolls and fades with the avatar.
     final ringSize = 29.r;
-    final bannerHeight = 29.r;
-    final bannerWidth = bannerHeight * 3.35;
+    final hasPartner = couple?.couple != null;
+    final ringState = couple;
+    if (ringState != null && !ringState.isEmpty && _ringCard?.size != ringSize) {
+      _ringCard = ProfileRingCard(
+        state: ringState,
+        size: ringSize,
+        onTap: () => onOpenCouple?.call(ringState),
+      );
+    }
     final bannerTop = avatarTop + 6.r;
     final double coverBottomSolidHeight =
         math.min(20.h + 2.0, coverVisibleHeight * 0.28);
@@ -652,43 +660,22 @@ class ProfileHeroSliverDelegate extends SliverPersistentHeaderDelegate {
               ),
             ),
 
-          if (couple case final couple?
-              when !couple.isEmpty && heroContentOpacity > 0.01)
-            couple.couple != null
-                ? Positioned(
-                    right: 16.w + avatarSize + 6.w,
-                    top: bannerTop,
-                    width: bannerWidth,
-                    height: bannerHeight,
-                    child: IgnorePointer(
-                      ignoring: heroContentOpacity < 0.15,
-                      child: Opacity(
-                        opacity: heroContentOpacity,
-                        child: CoupleRingButton(
-                          state: couple,
-                          size: bannerHeight,
-                          onTap: () => onOpenCouple?.call(couple),
-                        ),
-                      ),
-                    ),
-                  )
-                : Positioned(
-                    right: 16.w + avatarSize - ringSize * .72,
-                    top: avatarTop + avatarSize - ringSize * 1.02,
-                    width: ringSize,
-                    height: ringSize * 1.15,
-                    child: IgnorePointer(
-                      ignoring: heroContentOpacity < 0.15,
-                      child: Opacity(
-                        opacity: heroContentOpacity,
-                        child: CoupleRingButton(
-                          state: couple,
-                          size: ringSize,
-                          onTap: () => onOpenCouple?.call(couple),
-                        ),
-                      ),
-                    ),
-                  ),
+          if (_ringCard != null && heroContentOpacity > 0.01)
+            Positioned(
+              right: 16.w + avatarSize + (hasPartner ? 6.w : -ringSize * .72),
+              top: hasPartner
+                  ? bannerTop
+                  : avatarTop + avatarSize - ringSize * 1.02,
+              width: hasPartner ? ringSize * 3.35 : ringSize,
+              height: hasPartner ? ringSize : ringSize * 1.15,
+              child: IgnorePointer(
+                ignoring: heroContentOpacity < 0.15,
+                child: Opacity(
+                  opacity: heroContentOpacity,
+                  child: _ringCard,
+                ),
+              ),
+            ),
 
           // 5. Floating -> Pinned Top Bar (TikTok style over slim cover photo)
           Positioned(

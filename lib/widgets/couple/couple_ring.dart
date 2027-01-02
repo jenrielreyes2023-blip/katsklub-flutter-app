@@ -8,6 +8,34 @@ import '../gifts/gift_parts.dart';
 import 'animated_ring_picture.dart';
 import 'ring_picture.dart';
 
+class ProfileRingCard extends StatelessWidget {
+  const ProfileRingCard({
+    super.key,
+    required this.state,
+    required this.size,
+    required this.onTap,
+  });
+
+  final CoupleState state;
+  final double size;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = RepaintBoundary(
+      child: CoupleRingButton(state: state, size: size, onTap: onTap),
+    );
+    final scroll = Scrollable.maybeOf(context)?.position.isScrollingNotifier;
+    if (scroll == null) return card;
+    return ValueListenableBuilder<bool>(
+      valueListenable: scroll,
+      child: card,
+      builder: (_, scrolling, child) =>
+          TickerMode(enabled: !scrolling, child: child!),
+    );
+  }
+}
+
 /// Shows the glowing Blessing couple banner next to the profile avatar when the
 /// user has a partner, or the compact crystal-flame ring button when proposing
 /// or answering a proposal.
@@ -136,12 +164,12 @@ class _BlessingCoupleBanner extends StatefulWidget {
 }
 
 class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   AnimationController? _wingCtrl;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     _syncController();
   }
 
@@ -159,10 +187,18 @@ class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
       _wingCtrl = AnimationController(
         vsync: this,
         duration: const Duration(milliseconds: 2800),
-      )..repeat();
+      );
     } else if (!needsAnim && _wingCtrl != null) {
       _wingCtrl!.dispose();
       _wingCtrl = null;
+    }
+    final enabled = TickerMode.valuesOf(context).enabled;
+    final ctrl = _wingCtrl;
+    if (ctrl == null || ctrl.isAnimating == enabled) return;
+    if (enabled) {
+      ctrl.repeat();
+    } else {
+      ctrl.stop();
     }
   }
 
@@ -188,45 +224,26 @@ class _BlessingCoupleBannerState extends State<_BlessingCoupleBanner>
     final avatarLeft = frameWidth * (art.frameHoleX - art.frameHoleRadius);
     final avatarTop = frameHeight * art.frameHoleY - avatarRadius;
 
-    Widget buildPill() {
-      final ctrl = _wingCtrl;
-      if (ctrl == null) {
-        return CustomPaint(
-          painter: _BlessingPillPainter(
-            art: art,
-            pillTop: pillTop,
-            pillHeight: pillHeight,
-            pillLeft: ringWidth * 0.24,
-            pillRight: width - frameWidth * 0.10,
-            trimStart: ringWidth * 0.94,
-            trimEnd: width - frameWidth * 0.88,
-          ),
-        );
-      }
-      return AnimatedBuilder(
-        animation: ctrl,
-        builder: (_, __) => CustomPaint(
-          painter: _BlessingPillPainter(
-            art: art,
-            animPhase: ctrl.value,
-            pillTop: pillTop,
-            pillHeight: pillHeight,
-            pillLeft: ringWidth * 0.24,
-            pillRight: width - frameWidth * 0.10,
-            trimStart: ringWidth * 0.94,
-            trimEnd: width - frameWidth * 0.88,
-          ),
-        ),
-      );
-    }
-
     return SizedBox(
       width: width,
       height: height,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Positioned.fill(child: buildPill()),
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _BlessingPillPainter(
+                art: art,
+                animation: _wingCtrl,
+                pillTop: pillTop,
+                pillHeight: pillHeight,
+                pillLeft: ringWidth * 0.24,
+                pillRight: width - frameWidth * 0.10,
+                trimStart: ringWidth * 0.94,
+                trimEnd: width - frameWidth * 0.88,
+              ),
+            ),
+          ),
           // Left: equipped couple ring artwork (animated for luxury rings)
           Positioned(
             left: 0,
@@ -575,17 +592,17 @@ class _FrameNeedleGlintPainter extends CustomPainter {
 class _BlessingPillPainter extends CustomPainter {
   const _BlessingPillPainter({
     required this.art,
-    this.animPhase,
+    required this.animation,
     required this.pillTop,
     required this.pillHeight,
     required this.pillLeft,
     required this.pillRight,
     required this.trimStart,
     required this.trimEnd,
-  });
+  }) : super(repaint: animation);
 
   final CoupleRingArt art;
-  final double? animPhase;
+  final Animation<double>? animation;
   final double pillTop;
   final double pillHeight;
   final double pillLeft;
@@ -628,7 +645,7 @@ class _BlessingPillPainter extends CustomPainter {
     canvas.drawRRect(rrect, innerGlow);
 
     // 2. Glowing border fading on the left and wrapping the right arc
-    final u = animPhase;
+    final u = animation?.value;
     final borderShader = LinearGradient(
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
@@ -765,7 +782,7 @@ class _BlessingPillPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BlessingPillPainter oldDelegate) =>
       oldDelegate.art.key != art.key ||
-      oldDelegate.animPhase != animPhase ||
+      oldDelegate.animation != animation ||
       oldDelegate.pillTop != pillTop ||
       oldDelegate.pillHeight != pillHeight ||
       oldDelegate.pillLeft != pillLeft ||
